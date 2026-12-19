@@ -11,6 +11,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Queue } from 'bullmq';
 import knexFactory, { Knex } from 'knex';
+import * as moment from 'moment-timezone';
 import { ClsService } from 'nestjs-cls';
 import { events } from '@/common/events/events';
 import {
@@ -530,6 +531,62 @@ describe('Evenbooks provider events of a suspended company (e2e)', () => {
       debit: 210,
       credit: 210,
     });
+  });
+
+  it('keeps a held payment failed while the books are closed through today, then posts it once', async () => {
+    const checkout = await openCheckout(230);
+    const paid = checkout.event('payment.succeeded');
+    const { timezone } = await knex('tenants_metadata')
+      .where({ tenantId })
+      .first();
+    const today = moment.tz(new Date(), timezone).format('YYYY-MM-DD');
+    const tomorrow = moment(today).add(1, 'day').format('YYYY-MM-DD');
+    await queue.pause();
+    await suspend();
+    expect(await deliver(paid)).toBe('held');
+    await reactivate();
+
+    // Closed through today, and then through a later day: no open day yet.
+    for (const [closingDate, attempts] of [
+      [today, 1],
+      [tomorrow, 2],
+    ] as const) {
+      await withLock(
+        ['/closing-date', { closingDate, mode: 'warn' }],
+        ['/closing-date'],
+        async () => {
+          await held().retryNow(tenantId);
+          await replay();
+        },
+      );
+      const [failed] = await heldRows();
+      expect(failed).toMatchObject({
+        eventId: paid.id,
+        status: 'failed',
+        attempts,
+        lastError: 'BOOKS_CLOSED_THROUGH_TODAY',
+      });
+      // Nothing is posted, not even on a later day.
+      expect(await recorded(paid.id)).toEqual([]);
+      expect(await dueAmount(checkout.invoiceId)).toBe(230);
+      expect((await checkout.intent()).payment_received_id).toBeFalsy();
+    }
+
+    // The day is open now: the retry posts it, once, on the day it was paid.
+    await held().retryNow(tenantId);
+    await replay();
+    await replay();
+    expect(await heldRows()).toEqual([]);
+    expect(await recorded(paid.id)).toEqual([[paid.id, 'posted']]);
+    await expectOnePayment(checkout, 230);
+    const { payment_received_id } = await checkout.intent();
+    expect(await ledger('PaymentReceive', payment_received_id)).toEqual({
+      days: [today],
+      debit: 230,
+      credit: 230,
+    });
+    expect(await deliver(paid)).toBe('duplicate');
+    expect(await dueAmount(checkout.invoiceId)).toBe(0);
   });
 
   it('posts a held invoice checkout after a lock on sales', async () => {
