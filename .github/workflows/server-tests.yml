@@ -218,7 +218,9 @@ jobs:
 
       - name: Start server in background
         run: |
-          cd packages/server && NODE_ENV=production node dist/main > /tmp/bigcapital-server.log 2>&1 &
+          # `exec`, so the pid is the server itself and "Stop server" really stops
+          # it. Left running, it takes jobs from the queues of the tests.
+          (cd packages/server && NODE_ENV=production exec node dist/main > /tmp/bigcapital-server.log 2>&1) &
           echo $! > /tmp/bigcapital-server.pid
 
           SERVER_READY=false
