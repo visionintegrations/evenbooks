@@ -64,6 +64,8 @@ async function mockEngine(page: Page, systemStatus: number, delayMs = 0) {
           forced_by_env: false,
           has_exceptions: false,
         });
+      if (path === '/api/ob/system/app-name')
+        return json(route, { name: 'Birch Books', is_default: false, default_name: 'Evenbooks' });
       if (path === '/api/ob/system/companies/1/suspend')
         return json(route, { errors: [{ statusCode: 409, type: 'SUSPEND_DISABLED', message: 'off' }] }, 409);
       if (path === '/api/ob/system/feedback/4/resend') {
@@ -136,6 +138,8 @@ test('System page shows companies and an out-of-date backup', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'System', level: 1 })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Companies' })).toContainText('Birch Cafe');
   await expect(page.getByText('Out of date')).toBeVisible();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Birch Books');
+  await expect(page.getByText('The default is Evenbooks.')).toBeVisible();
 });
 
 test('System page looks like any unknown address when the engine says 404', async ({ page }) => {
