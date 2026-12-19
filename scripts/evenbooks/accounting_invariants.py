@@ -2121,8 +2121,10 @@ def cb_ledger_contacts(a, kind):
     return {r["id"]: float(r["total"]["amount"]) for r in rep.get(f"{kind}s") or []}
 
 
-def cb_drift(a, cached_accounts, cached_customers=(), cached_vendors=()):
-    """Lists every cached balance that differs from the ledger (home-currency accounts and contacts only)."""
+def cb_drift(a, cached_accounts, cached_customers=(), cached_vendors=(), fx_rates=None):
+    """Lists every cached balance that differs from the ledger. A home-currency row is compared with the home
+    ledger. A foreign row is cached in its own currency; it is compared only when `fx_rates` gives the one rate
+    ({(kind, id): rate}) every ledger line of it was posted at, so the own-currency ledger is home / rate."""
     groups = [("account", cached_accounts, "amount", cb_ledger_accounts(a))]
     if cached_customers:
         groups.append(("customer", cached_customers, "balance", cb_ledger_contacts(a, "customer")))
@@ -2131,10 +2133,52 @@ def cb_drift(a, cached_accounts, cached_customers=(), cached_vendors=()):
     drift = []
     for kind, rows, column, ledger in groups:
         for row in rows:
-            cached, want = float(a4_get(row, column) or 0), ledger.get(a4_get(row, "id"), 0.0)
+            row_id = a4_get(row, "id")
+            cached, want = float(a4_get(row, column) or 0), ledger.get(row_id, 0.0)
+            rate = (fx_rates or {}).get((kind, row_id))
+            if rate:
+                want = want / float(rate)
             if not near(cached, want):
-                drift.append(f"{kind} {a4_get(row, 'id')}: cached={cached} ledger={want}")
+                drift.append(f"{kind} {row_id}: cached={cached} ledger={want}")
     return drift
+
+
+def cb_fx_checks(fc):
+    """Cached balances of a foreign account and a foreign customer, every line at one rate (1.25): the cache is
+    in the account's own currency and must equal the home ledger divided by the rate through post and void."""
+    tag, rate = secrets.token_hex(2), 1.25
+    new_id = lambda path, body: a4_get(call("POST", path, body, auth), "id")
+    fbank = new_id("/accounts", {"name": f"CB FX Bank {tag}", "accountType": "bank", "currencyCode": fc})
+    cust = new_id("/customers", {"customerType": "business", "displayName": f"CB FX Customer {tag}",
+                                 "currencyCode": fc})
+    rates = {("account", fbank): rate, ("customer", cust): rate}
+
+    def state():
+        acc, c = call("GET", f"/accounts/{fbank}", auth=auth), call("GET", f"/customers/{cust}", auth=auth)
+        return cb_drift(auth, [acc], [c], fx_rates=rates), float(a4_get(acc, "amount") or 0), \
+            float(a4_get(c, "balance") or 0)
+
+    inv = a4_get(a4_invoice(cust, 100, invoiceNo=f"CBFX-{tag}", dueDate=d, exchangeRate=rate), "id")
+    drift, bank_amt, cust_bal = state()
+    check("CB foreign account and customer: cached balances equal the ledger at the rate after an invoice "
+          "(bank 0.00, customer 100.00 in the foreign currency)",
+          not drift and near(bank_amt, 0) and near(cust_bal, 100), f"drift={drift} bank={bank_amt} customer={cust_bal}")
+    pay = a4_get(call("POST", "/payments-received", {
+        "customerId": cust, "paymentDate": d, "depositAccountId": fbank, "exchangeRate": rate,
+        "paymentReceiveNo": f"CBFX-P-{tag}", "entries": [{"invoiceId": inv, "paymentAmount": 60}]}, auth), "id")
+    drift, bank_amt, cust_bal = state()
+    check("CB foreign account and customer: cached balances equal the ledger at the rate after a part payment "
+          "into the foreign bank (bank 60.00, customer 40.00 in the foreign currency)",
+          not drift and near(bank_amt, 60) and near(cust_bal, 40), f"drift={drift} bank={bank_amt} customer={cust_bal}")
+    call("POST", f"/payments-received/{pay}/void", {"reason": "invariants"}, auth)
+    drift, bank_amt, cust_bal = state()
+    check("CB foreign account and customer: cached balances equal the ledger after the payment is voided "
+          "(bank 0.00, customer 100.00)", not drift and near(bank_amt, 0) and near(cust_bal, 100),
+          f"drift={drift} bank={bank_amt} customer={cust_bal}")
+    call("POST", f"/sale-invoices/{inv}/void", {"reason": "invariants"}, auth)
+    drift, bank_amt, cust_bal = state()
+    check("CB foreign account and customer: cached balances equal the ledger after the invoice is voided (both 0.00)",
+          not drift and near(bank_amt, 0) and near(cust_bal, 0), f"drift={drift} bank={bank_amt} customer={cust_bal}")
 
 
 def cb_writeoff_checks(tag):
@@ -9187,8 +9231,100 @@ def aging_asof_checks():
           near(delta[as_of]["ar_1_30"], 570) and near(delta[as_of]["ap_1_30"], 110), f"{delta[as_of]}")
 
 
+def aging_asof_followup_checks(fc):
+    """Credits, a refund, a void and foreign currency, all dated after the report date (20 days ago). The
+    report for that date must not change when they are posted; today's report must see them. A/R and A/P
+    aging, open invoices, the statement and the balance sheet are compared by their change."""
+    doc_day, as_of, later = a4_add_days(d, -40), a4_add_days(d, -20), a4_add_days(d, -5)
+    tag = secrets.token_hex(2)
+    new_id = lambda r: r.get("id") or (r.get("data") or {}).get("id")
+    mk_cust = lambda cur: new_id(call("POST", "/customers", {"customerType": "business", "currencyCode": cur,
+                                                             "displayName": f"Asof2 {cur} Customer {tag}"}, auth))
+    mk_vend = lambda cur: new_id(call("POST", "/vendors", {"displayName": f"Asof2 {cur} Vendor {tag}",
+                                                           "currencyCode": cur}, auth))
+    line = lambda amount: [{"index": 1, "itemId": item_id, "rate": amount, "quantity": 1}]
+    cust, vend, fcust, fvend = mk_cust("USD"), mk_vend("USD"), mk_cust(fc), mk_vend(fc)
+    days = (as_of, d)
+    states = lambda c, v: {day: aging_asof_state(day, c, v) for day in days}
+    before = states(cust, vend)
+    due = a4_add_days(doc_day, 10)
+
+    # Customer: invoice 200; credit memo 40 (dated with the invoice) refunded later; credit memo 30 dated and
+    # applied later; an invoice of 80 voided today (it never counts, on either date).
+    inv = a4_get(a4_invoice(cust, 200, invoiceDate=doc_day, dueDate=due, invoiceNo=f"ASOF2-{tag}"), "id")
+    voided = a4_get(a4_invoice(cust, 80, invoiceDate=doc_day, dueDate=due, invoiceNo=f"ASOF2-V-{tag}"), "id")
+    cm_refunded = new_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": doc_day, "open": True,
+                                                        "creditNoteNumber": f"ASOF2-CM1-{tag}",
+                                                        "entries": line(40)}, auth))
+    cm_applied = new_id(call("POST", "/credit-notes", {"customerId": cust, "creditNoteDate": later, "open": True,
+                                                       "creditNoteNumber": f"ASOF2-CM2-{tag}",
+                                                       "entries": line(30)}, auth))
+    # Vendor: bill 110; vendor credit 25 dated and applied later.
+    bill = new_id(call("POST", "/bills", {"vendorId": vend, "billDate": doc_day, "dueDate": due, "open": True,
+                                          "billNumber": f"ASOF2-B-{tag}", "exchangeRate": 1,
+                                          "entries": line(110)}, auth))
+    vc = new_id(call("POST", "/vendor-credits", {"vendorId": vend, "vendorCreditDate": later, "open": True,
+                                                 "vendorCreditNumber": f"ASOF2-VC-{tag}", "entries": line(25)}, auth))
+    # A void takes the document out of every report for every date (the ledger rows go), aging and balance
+    # sheet alike, so it is done before the snapshot; the checks below show it never counts on either date.
+    call("POST", f"/sale-invoices/{voided}/void", {"reason": "as-of void check"}, auth)
+    unsettled = states(cust, vend)
+    call("POST", f"/credit-notes/{cm_applied}/apply-invoices", {"entries": [{"invoiceId": inv, "amount": 30}]}, auth)
+    call("POST", f"/credit-notes/{cm_refunded}/refunds",
+         {"fromAccountId": bank["id"], "amount": 40, "date": later}, auth)
+    call("POST", f"/vendor-credits/{vc}/apply-to-bills", {"entries": [{"billId": bill, "amount": 25}]}, auth)
+
+    after = states(cust, vend)
+    delta = {day: {k: after[day][k] - before[day][k] for k in after[day]} for day in days}
+
+    # Foreign currency, read apart from the group above: invoice 100 at 1.10 and bill 100 at 1.10, each part-paid later at 1.12.
+    fbefore_snapshot = states(fcust, fvend)
+    finv = a4_get(a4_invoice(fcust, 100, invoiceDate=doc_day, dueDate=due, invoiceNo=f"ASOF2-F-{tag}",
+                             exchangeRate=1.1), "id")
+    fbill = new_id(call("POST", "/bills", {"vendorId": fvend, "billDate": doc_day, "dueDate": due, "open": True,
+                                           "billNumber": f"ASOF2-FB-{tag}", "exchangeRate": 1.1,
+                                           "entries": line(100)}, auth))
+    fbefore = fbefore_snapshot
+    funsettled = states(fcust, fvend)
+    call("POST", "/payments-received", {"customerId": fcust, "paymentDate": later, "depositAccountId": bank["id"],
+                                        "exchangeRate": 1.12, "paymentReceiveNo": f"ASOF2-FP-{tag}",
+                                        "entries": [{"invoiceId": finv, "paymentAmount": 60}]}, auth)
+    call("POST", "/bill-payments", {"vendorId": fvend, "paymentAccountId": bank["id"], "paymentDate": later,
+                                    "exchangeRate": 1.12, "paymentNumber": f"ASOF2-FBP-{tag}",
+                                    "entries": [{"billId": fbill, "paymentAmount": 40}]}, auth)
+
+    fafter = states(fcust, fvend)
+    fdelta = {day: {k: fafter[day][k] - fbefore[day][k] for k in fafter[day]} for day in days}
+    check("aging as of (credits, refund): later credit use and refund leave the back-dated report as it was",
+          all(near(after[as_of][k], unsettled[as_of][k]) for k in unsettled[as_of]),
+          f"{unsettled[as_of]} -> {after[as_of]}"[:400])
+    x = delta[as_of]
+    # Documents: 200. The ledger also holds the open 40 credit memo (the 30 one does not exist yet).
+    check("aging as of (credits, refund, void): A/R aging == open invoices == 200; balance sheet A/R is 200 less the "
+          "open 40 credit", all(near(x[k], 200) for k in ("ar", "open_ar")) and near(x["bs_ar"], 160), f"{x}")
+    x = delta[d]
+    check("aging as of (credits, refund, void): today A/R aging == open invoices == statement == balance sheet "
+          "A/R == 170 (200 less the 30 credit; the refunded credit and the voided invoice are gone)",
+          all(near(x[k], 170) for k in ("ar", "open_ar", "statement", "bs_ar")), f"{x}")
+    check("aging as of (vendor credit): A/P aging == unpaid bills == balance sheet A/P == 110 as of the report date, "
+          "85 today", all(near(delta[as_of][k], 110) for k in ("ap", "open_ap", "bs_ap"))
+          and all(near(delta[d][k], 85) for k in ("ap", "open_ap", "bs_ap")), f"{delta}")
+    check("aging as of (foreign currency): later payments leave the back-dated reports as they were",
+          all(near(fafter[as_of][k], funsettled[as_of][k]) for k in funsettled[as_of]),
+          f"{funsettled[as_of]} -> {fafter[as_of]}"[:400])
+    for day, ar, ap in ((as_of, 110, 110), (d, 44, 66)):
+        x = fdelta[day]
+        check(f"aging as of (foreign currency): {day} A/R aging == open invoices == balance sheet A/R == {ar} and "
+              f"A/P aging == unpaid bills == balance sheet A/P == {ap} in home currency",
+              all(near(x[k], ar) for k in ("ar", "open_ar", "bs_ar"))
+              and all(near(x[k], ap) for k in ("ap", "open_ap", "bs_ap")), f"{day} {x}")
+
+
+
 try:
     aging_asof_checks()
+    aging_asof_followup_checks(fx_ctx["fc"])
+    cb_fx_checks(fx_ctx["fc"])
 except Exception as e:  # reported as a failed check
     check("aging as of: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end aging as of a past date ----
