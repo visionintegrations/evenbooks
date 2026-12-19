@@ -1,6 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { isEmpty } from 'class-validator';
 import { Knex } from 'knex';
 import { ERRORS } from '@/modules/Auth/Auth.constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -95,16 +94,13 @@ export class CompanyCreationService {
 
   /** What applies when the setting is `setting`. */
   describe(setting: CompanyCreationState['setting']): CompanyCreationState {
-    const restrictions = this.restrictions();
     const forcedByEnv = this.isForcedByEnv();
 
     return {
       state: !forcedByEnv && setting === 'open' ? 'open' : 'closed',
       setting,
       forcedByEnv,
-      hasExceptions:
-        !!restrictions.allowedEmails?.length ||
-        !!restrictions.allowedDomains?.length,
+      hasExceptions: this.hasExceptions(),
     };
   }
 
@@ -138,7 +134,7 @@ export class CompanyCreationService {
     }
     const { allowedEmails, allowedDomains } = this.restrictions();
 
-    if (isEmpty(allowedEmails) && isEmpty(allowedDomains)) {
+    if (!this.hasExceptions()) {
       return 'closed';
     }
     const domain = email.split('@').pop();
@@ -175,6 +171,12 @@ export class CompanyCreationService {
       throw new Error('the stored value is not valid');
     }
     return row.value;
+  }
+
+  private hasExceptions(): boolean {
+    const { allowedEmails, allowedDomains } = this.restrictions();
+
+    return !!allowedEmails?.length || !!allowedDomains?.length;
   }
 
   private restrictions(): SignupRestrictions {

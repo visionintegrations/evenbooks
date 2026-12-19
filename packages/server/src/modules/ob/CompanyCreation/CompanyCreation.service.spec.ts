@@ -60,12 +60,7 @@ describe('whether a company may be created', () => {
     [
       [null, {}, null, null],
       ['open', {}, null, null],
-      [
-        'closed',
-        {},
-        'SIGNUP_RESTRICTED_NOT_ALLOWED',
-        'COMPANY_CREATION_CLOSED',
-      ],
+      ['closed', {}, 'SIGNUP_RESTRICTED', 'COMPANY_CREATION_CLOSED'],
       ['closed', LISTED, null, null],
       ['closed', DOMAIN, null, null],
       [
@@ -75,12 +70,7 @@ describe('whether a company may be created', () => {
         'COMPANY_CREATION_CLOSED',
       ],
       ['open', OTHER, null, null],
-      [
-        'open',
-        FORCED,
-        'SIGNUP_RESTRICTED_NOT_ALLOWED',
-        'COMPANY_CREATION_CLOSED',
-      ],
+      ['open', FORCED, 'SIGNUP_RESTRICTED', 'COMPANY_CREATION_CLOSED'],
       [null, { ...FORCED, ...LISTED }, null, null],
       [
         gone(),
@@ -126,6 +116,33 @@ describe('the state shown', () => {
     });
     const meta = await new GetAuthMetaService(config, service).getAuthMeta();
     expect(meta.signupDisabled).toBe(state === 'closed');
+  });
+});
+
+describe('whether the sign-up page says some emails are let in', () => {
+  const LISTS = {
+    allowedEmails: [EMAIL],
+    allowedDomains: ['example.test'],
+  };
+  it.each([
+    ['closed', LISTS, true],
+    ['closed', { allowedEmails: [EMAIL] }, true],
+    ['closed', { allowedDomains: ['example.test'] }, true],
+    ['open', { ...LISTS, disabled: true }, true],
+    ['closed', {}, false],
+    ['open', LISTS, false],
+    [gone(), LISTS, false],
+    ['nonsense', LISTS, false],
+  ] as const)('%s with %j: %s', async (value, env, expected) => {
+    const { config, service } = build(value as any, env);
+    const meta = await new GetAuthMetaService(config, service).getAuthMeta();
+
+    // The whole answer: never the emails or domains themselves.
+    expect(meta).toEqual({
+      signupDisabled: value !== 'open' || 'disabled' in env,
+      signupHasExceptions: expected,
+      googleEnabled: false,
+    });
   });
 });
 

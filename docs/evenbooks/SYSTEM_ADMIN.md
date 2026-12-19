@@ -33,10 +33,11 @@ Until you set it, company creation is open.
 
 While it is closed:
 
-- sign-up, Google sign-up and "Add a company" are refused, and the sign-up page is hidden;
+- sign-up, Google sign-up and "Add a company" are refused, and the sign-up page has no form;
 - existing companies and users are not affected, and a company that was already created can still be set up;
 - invitations to an existing company can still be accepted;
-- emails and domains in `SIGNUP_ALLOWED_EMAILS` and `SIGNUP_ALLOWED_DOMAINS` are still let in.
+- emails and domains in `SIGNUP_ALLOWED_EMAILS` and `SIGNUP_ALLOWED_DOMAINS` are still let in. The sign-up page then keeps its form
+  and says that only approved emails are accepted; it never shows the list.
 
 `SIGNUP_DISABLED=true` in `.env` always wins: company creation is closed, and `"open"` is refused with
 `FORCED_BY_ENV` until you change `.env` and restart the server. It also stops existing users from adding a company.

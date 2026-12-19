@@ -33,8 +33,17 @@ describe('engine onboarding calls (M8 P1)', () => {
       auth = req.headers.get('authorization');
       return { body: M.metaSignupDisabled };
     });
-    expect(await authMeta()).toEqual({ signupDisabled: true, googleEnabled: false });
+    expect(await authMeta()).toEqual({
+      signupDisabled: true,
+      signupHasExceptions: false,
+      googleEnabled: false,
+    });
     expect(auth).toBeNull();
+  });
+
+  it('reads that some emails can still sign up', async () => {
+    stubEngine(() => ({ body: M.metaSignupExceptions }));
+    expect(await authMeta()).toMatchObject({ signupDisabled: true, signupHasExceptions: true });
   });
 
   it('signs up with a trimmed camelCase body', async () => {
