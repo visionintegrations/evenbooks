@@ -170,7 +170,7 @@ $DC exec garage /garage layout assign <node-id> -z dc1 -c 10G
 $DC exec garage /garage layout apply --version 1
 $DC exec garage /garage key create bigcapital        # prints Key ID and Secret key
 $DC exec garage /garage bucket create bigcapital
-$DC exec garage /garage bucket allow --read --write --owner --key bigcapital --bucket bigcapital
+$DC exec garage /garage bucket allow --read --write --owner --key bigcapital bigcapital
 ```
 
 Put the Key ID and Secret key into `.env` as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, then recreate the server

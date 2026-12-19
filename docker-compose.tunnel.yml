@@ -1,0 +1,141 @@
+# Evenbooks overlay for a small single-host deployment behind a Cloudflare Tunnel (and, optionally, Cloudflare Access).
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.evenbooks.yml -f docker-compose.tunnel.yml up -d \
+#     redis mysql garage gotenberg database_migration server webapp web proxy cloudflared
+#
+# What it changes (see docs/evenbooks/DEPLOY_TUNNEL.md):
+#   - Publishes NO host port at all, not even on loopback: `proxy` has its `ports` removed. `cloudflared` reaches
+#     `proxy` over the compose network (set the tunnel's public hostname service to http://proxy:80).
+#   - Pins cloudflared and reads its token from `.env.cloudflared` (TUNNEL_TOKEN=...), so the token is not in the
+#     `.env` that the server loads.
+#   - Never builds on the host: mysql and redis use prebuilt images (scripts/evenbooks/ship-images.sh builds them).
+#   - Memory limits, log rotation, restart policies and health checks sized for a 4 GB host.
+#   - ClickHouse and the upstream auto-update (Watchtower) service sit behind profiles, so a plain `up -d` never starts
+#     them. ClickHouse is only used when CLICKHOUSE_ENABLED=true, which this deployment does not set.
+#   - The server trusts two proxy hops (Envoy and cloudflared) for the client address; see TRUST_PROXY below.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # No published ports (base file publishes 80 and 443). `!reset` drops the inherited list.
+  proxy:
+    ports: !reset []
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 128m
+    # Envoy's image has bash but no curl: probe the listener with a bash TCP connect.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/80"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 128m
+    # TUNNEL_TOKEN comes from this file (chmod 600, never committed). The tunnel's public hostname must point at
+    # http://proxy:80; routing and the Access policy live in the Cloudflare dashboard, not here.
+    env_file:
+      - .env.cloudflared
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:2000 run
+    healthcheck:
+      test:
+        ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      - proxy
+    networks:
+      - bigcapital_network
+
+  server:
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1g
+    environment:
+      # Cap V8's heap below the container limit so it garbage-collects instead of being OOM-killed.
+      - NODE_OPTIONS=--max-old-space-size=640
+      # Two hops: Envoy and cloudflared. Cloudflare appends the real client to X-Forwarded-For, cloudflared passes
+      # it on and Envoy appends cloudflared's address, so with 2 trusted hops req.ip is the real client.
+      - TRUST_PROXY=${TRUST_PROXY:-2}
+
+  database_migration:
+    logging: *logging
+
+  webapp:
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 64m
+
+  web:
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 64m
+
+  mysql:
+    image: ${EVENBOOKS_MYSQL_IMAGE:-evenbooks-mysql:1}
+    build: !reset null
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1g
+    # MariaDB 10.2 tuned for a few companies on 4 GB: a 384M buffer pool and no performance schema. Each company is a
+    # database and the server opens a small pool per company, so 200 connections leave room to grow.
+    command:
+      - mysqld
+      - --innodb-buffer-pool-size=384M
+      - --performance-schema=OFF
+      - --max-connections=200
+      - --max-allowed-packet=64M
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent',
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  redis:
+    image: ${EVENBOOKS_REDIS_IMAGE:-evenbooks-redis:1}
+    build: !reset null
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 192m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  garage:
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 256m
+
+  gotenberg:
+    restart: unless-stopped
+    logging: *logging
+    # Chromium renders PDFs; it is the one bursty service.
+    mem_limit: 768m
+
+  # Not needed unless CLICKHOUSE_ENABLED=true. Start it deliberately with `--profile analytics`.
+  clickhouse:
+    profiles: ["analytics"]
+    restart: unless-stopped
+    logging: *logging
+    mem_limit: 1g
+
+  # Upstream Watchtower would replace the Evenbooks images with upstream's. It can never start from this stack.
+  auto-update:
+    profiles: ["never"]
