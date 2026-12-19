@@ -6229,7 +6229,19 @@ def m7s_checks():
         if payment_id:
             break
         time.sleep(2)
+    # The held notice is deleted just after the payment commits; until then a redelivery is held again. An admin run
+    # can't see the row, so there a `held` answer is sent again. Both wait at most 30 seconds.
+    waiting = None
+    gone_by = time.time() + 30
+    while use_sql:
+        waiting = m7s_sql(f"SELECT COUNT(*) FROM OB_HELD_WEBHOOKS WHERE tenant_id = {tenant_id};")[0][0]
+        if waiting == "0" or not payment_id or time.time() > gone_by:
+            break
+        time.sleep(1)
     again = m7_deliver(delivery)
+    while use_admin and not use_sql and again[1].get("result") == "held" and time.time() < gone_by:
+        time.sleep(1)
+        again = m7_deliver(delivery)
     paid = [i for i in m7_intents(inv) if i.get("payment_received_id")] if payment_id else []
     payments = a6_call("GET", f"/sale-invoices/{inv}/payments")[1]
     payments = payments.get("data", payments) if isinstance(payments, dict) else payments
