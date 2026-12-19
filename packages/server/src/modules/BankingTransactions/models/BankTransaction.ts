@@ -1,9 +1,6 @@
 import { Model } from 'objection';
 import { BaseModel } from '@/models/Model';
-import {
-  getCashflowAccountTransactionsTypes,
-  getCashflowTransactionType,
-} from '../utils';
+import { getCashflowTransactionType } from '../utils';
 import { CASHFLOW_DIRECTION, CASHFLOW_TRANSACTION_TYPE } from '../constants';
 import { BankTransactionLine } from './BankTransactionLine';
 import { Account } from '@/modules/Accounts/models/Account.model';
@@ -220,7 +217,8 @@ export class BankTransaction extends BaseModel {
       },
 
       /**
-       * Cashflow transaction may belongs to matched bank transaction.
+       * Cashflow transaction may belongs to matched bank transaction. The links hold
+       * the document type, not the subtype (`OwnerContribution`).
        */
       matchedBankTransaction: {
         relation: Model.HasManyRelation,
@@ -230,8 +228,7 @@ export class BankTransaction extends BaseModel {
           to: 'matched_bank_transactions.referenceId',
         },
         filter: (query) => {
-          const referenceTypes = getCashflowAccountTransactionsTypes();
-          query.whereIn('reference_type', referenceTypes);
+          query.where('reference_type', 'CashflowTransaction');
         },
       },
     };

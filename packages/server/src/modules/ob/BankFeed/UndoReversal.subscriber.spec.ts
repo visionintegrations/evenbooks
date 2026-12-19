@@ -162,6 +162,30 @@ describe('UndoReversalSubscriber (C1u)', () => {
     expect(tables.matchedBankTransactions.map((r) => r.id)).toEqual([7]);
   });
 
+  it('releases the lines of one side of a transfer and leaves the other side matched', async () => {
+    const link = (id: number, line: number) => ({
+      id,
+      uncategorizedTransactionId: line,
+      referenceType: 'CashflowTransaction',
+      referenceId: 4,
+    });
+    const tables: Record<string, any[]> = {
+      matchedBankTransactions: [link(1, 7), link(2, 9), link(3, 30)],
+      uncategorizedCashflowTransactions: [
+        { id: 7, accountId: 1 },
+        { id: 9, accountId: 1 },
+        { id: 30, accountId: 2 },
+      ],
+      obDocumentVoids: [],
+    };
+    await sub.voidCreatedPaymentOnUnmatch({
+      uncategorizedTransactionId: 7,
+      trx: fakeTrx(tables),
+    } as any);
+    expect(unmatchMatchedTransaction.mock.calls.map((c) => c[0])).toEqual([9]);
+    expect(voidDocument).not.toHaveBeenCalled();
+  });
+
   it('does not void again when a nested group unmatch already voided the payment', async () => {
     const tables: Record<string, any[]> = {
       matchedBankTransactions: [

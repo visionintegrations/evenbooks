@@ -86,6 +86,7 @@ export class MatchBankTransactions {
         await getMatchedTransactionsService.getMatchedTransaction(
           matchedTransaction.referenceId,
           trx,
+          uncategorizedTransactions.map((t) => t.accountId),
         );
       if (!foundMatchedTransaction) {
         throw new ServiceError(ERRORS.RESOURCE_ID_MATCHING_TRANSACTION_INVALID);

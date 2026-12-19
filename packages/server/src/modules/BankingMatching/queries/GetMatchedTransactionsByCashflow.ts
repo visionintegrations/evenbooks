@@ -5,35 +5,64 @@ import { BankTransaction } from '@/modules/BankingTransactions/models/BankTransa
 import { TransformerInjectable } from '@/modules/Transformer/TransformerInjectable.service';
 import { Inject, Injectable } from '@nestjs/common';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { UncategorizedBankTransaction } from '@/modules/BankingTransactions/models/UncategorizedBankTransaction';
+import { cashflowNormalOn } from '@/modules/ob/BankFeed/cashflowSides';
 
 @Injectable()
 export class GetMatchedTransactionsByCashflow extends GetMatchedTransactionsByType {
   constructor(
-    private readonly transformer: TransformerInjectable,
+    protected readonly transformer: TransformerInjectable,
 
     @Inject(BankTransaction.name)
-    private readonly bankTransactionModel: TenantModelProxy<
+    protected readonly bankTransactionModel: TenantModelProxy<
       typeof BankTransaction
+    >,
+
+    @Inject(UncategorizedBankTransaction.name)
+    protected readonly uncategorizedModel: TenantModelProxy<
+      typeof UncategorizedBankTransaction
     >,
   ) {
     super();
   }
 
   /**
-   * Retrieve the matched transactions of cash flow.
+   * Retrieve the transactions that can match lines of the given bank account. A transfer
+   * is offered on both of its accounts, on each until it is matched there.
    * @param {number} tenantId
    * @param {GetMatchedTransactionsFilter} filter
    * @returns
    */
   async getMatchedTransactions(
     filter: Omit<GetMatchedTransactionsFilter, 'transactionType'>,
-  ) {
+  ): Promise<any> {
+    // Lines of several accounts together never match one transaction.
+    if (filter.accountIds?.length !== 1) return [];
+    const [accountId] = filter.accountIds;
+
     const transactions = await this.bankTransactionModel()
       .query()
+      .withGraphFetched('creditAccount')
       .onBuild((q) => {
-        // Not matched to bank transaction.
-        q.withGraphJoined('matchedBankTransaction');
-        q.whereNull('matchedBankTransaction.id');
+        q.where((account) =>
+          account
+            .where('cashflowAccountId', accountId)
+            .orWhere('creditAccountId', accountId),
+        );
+        // Not matched to a bank transaction of this account.
+        q.whereNotExists(
+          this.bankTransactionModel()
+            .relatedQuery('matchedBankTransaction')
+            .whereIn(
+              'uncategorizedTransactionId',
+              this.uncategorizedModel()
+                .query()
+                .where('accountId', accountId)
+                .select('id'),
+            ),
+        );
+        // Not voided.
+        q.whereNot('amount', 0);
 
         // Not categorized.
         q.modify('notCategorized');
@@ -50,30 +79,19 @@ export class GetMatchedTransactionsByCashflow extends GetMatchedTransactionsByTy
         q.orderBy('date', 'DESC');
       });
 
-    return this.transformer.transform(
-      transactions,
-      new GetMatchedTransactionCashflowTransformer(),
-    );
+    const candidates = [];
+    for (const transaction of transactions) {
+      const transactionNormal = cashflowNormalOn(transaction, accountId);
+      if (!transactionNormal) continue;
+      const pojo = await this.toPojo(transaction);
+      candidates.push({ ...pojo, transactionNormal });
+    }
+    return candidates;
   }
 
-  /**
-   * Retrieves the matched transaction of cash flow.
-   * @param {number} tenantId
-   * @param {number} transactionId
-   * @returns
-   */
-  async getMatchedTransaction(transactionId: number) {
-    const transactions = await this.bankTransactionModel()
-      .query()
-      .findById(transactionId)
-      .withGraphJoined('matchedBankTransaction')
-      .whereNull('matchedBankTransaction.id')
-      .modify('notCategorized')
-      .modify('published')
-      .throwIfNotFound();
-
+  protected toPojo(transaction: BankTransaction) {
     return this.transformer.transform(
-      transactions,
+      transaction,
       new GetMatchedTransactionCashflowTransformer(),
     );
   }

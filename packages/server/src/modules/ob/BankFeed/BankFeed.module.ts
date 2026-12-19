@@ -24,6 +24,7 @@ import {
   BillPaymentMatchType,
   PaymentReceivedMatchType,
 } from './PaymentMatchType.service';
+import { CashflowMatchType } from './CashflowMatchType.service';
 import { ExpenseMatchType } from './ExpenseMatchType.service';
 import { MatchedPaymentGuardSubscriber } from './MatchedPaymentGuard.subscriber';
 import { BankFeedCommonService } from './BankFeedCommon.service';
@@ -94,6 +95,7 @@ const models = [
     CreditCardCreditMatchType,
     BillPaymentMatchType,
     PaymentReceivedMatchType,
+    CashflowMatchType,
     ExpenseMatchType,
     MatchedPaymentGuardSubscriber,
     ReconcileExtrasService,

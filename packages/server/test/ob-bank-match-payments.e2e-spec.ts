@@ -645,3 +645,142 @@ describe('Evenbooks C1 match types are stored in one spelling (e2e)', () => {
     },
   );
 });
+
+/** Money put into a bank account by the owner, recorded as a bank transaction. */
+const createContribution = async (
+  accountId: number,
+  amount: number,
+): Promise<Matchable> => {
+  const res = await api().post('/banking/transactions', {
+    date: today,
+    transactionNumber: `C1M-${uniq()}`,
+    referenceNo: 'C1M',
+    transactionType: 'owner_contribution',
+    description: 'C1M',
+    amount,
+    creditAccountId: 1014,
+    cashflowAccountId: accountId,
+    publish: true,
+    branchId: 1,
+  });
+  expect(res.status).toBe(201);
+  return { id: Number(body(res).id), type: 'CashflowTransaction' };
+};
+
+describe('Evenbooks C1 a bank transaction matches once (e2e)', () => {
+  it('is offered under the type the match takes, and not once matched', async () => {
+    const bankId = await bankAccount('C1M Cashflow');
+    const record = await createContribution(bankId, 35);
+    const first = await importLine(bankId, '35.00');
+    const second = await importLine(bankId, '35.00');
+    const recordKey = `CashflowTransaction:${record.id}`;
+    expect(await offeredRecords(first)).toContain(recordKey);
+
+    expect(OK).toContain((await match(first, record as any)).status);
+    expect(await offeredRecords(second)).not.toContain(recordKey);
+    const again = await match(second, record as any);
+    expect(again.status).toBe(400);
+    expect(errorType(again)).toBe('BANK_FEED_MATCH_ALREADY_MATCHED');
+    expect(await balance(bankId)).toBe(3500);
+
+    const undo = await api().post(
+      `/ob/bank-feed/transactions/${first}/undo`,
+      {},
+    );
+    expect(OK).toContain(undo.status);
+    expect(await offeredRecords(second)).toContain(recordKey);
+    expect(await balance(bankId)).toBe(3500);
+  });
+
+  it('lets one of two simultaneous matches through', async () => {
+    const bankId = await bankAccount('C1M Cashflow Race');
+    for (let round = 0; round < 4; round += 1) {
+      const record = await createContribution(bankId, 30);
+      const lines = [
+        await importLine(bankId, '30.00'),
+        await importLine(bankId, '30.00'),
+      ];
+      const results = await Promise.all(
+        lines.map((id) => matchLines([id], record)),
+      );
+      expect(results.filter((r) => OK.includes(r.status))).toHaveLength(1);
+      const refused = results.find((r) => !OK.includes(r.status));
+      expect(refused.status).toBe(400);
+      expect(errorType(refused)).toBe('BANK_FEED_MATCH_ALREADY_MATCHED');
+      expect(await linesIn(bankId, 'review')).toHaveLength(round + 1);
+    }
+  });
+
+  it('offers and matches a transfer once on each of its two accounts', async () => {
+    const fromId = await bankAccount('C1M From');
+    const toId = await bankAccount('C1M To');
+    const res = await api().post('/banking/transactions', {
+      date: today,
+      transactionNumber: `C1M-${uniq()}`,
+      transactionType: 'transfer_to_account',
+      description: 'C1M',
+      amount: 70,
+      creditAccountId: toId,
+      cashflowAccountId: fromId,
+      publish: true,
+      branchId: 1,
+    });
+    expect(res.status).toBe(201);
+    const transfer: Matchable = {
+      id: Number(body(res).id),
+      type: 'CashflowTransaction',
+    };
+    const transferKey = `CashflowTransaction:${transfer.id}`;
+    const elsewhere = await importLine(await bankAccount('C1M Third'), '70.00');
+    const out = [
+      await importLine(fromId, '-70.00'),
+      await importLine(fromId, '-70.00'),
+    ];
+    const into = [
+      await importLine(toId, '70.00'),
+      await importLine(toId, '70.00'),
+    ];
+    const wrongWay = await importLine(toId, '-70.00');
+    expect(await offeredRecords(out[0])).toContain(transferKey);
+    expect(await offeredRecords(into[0])).toContain(transferKey);
+    expect(await offeredRecords(elsewhere)).not.toContain(transferKey);
+
+    const refused = async (lines: number[], code?: string) => {
+      const r = await matchLines(lines, transfer);
+      expect(r.status).toBe(400);
+      if (code) expect(errorType(r)).toBe(code);
+    };
+    await refused([elsewhere], 'BANK_FEED_MATCH_ACCOUNT_MISMATCH');
+    await refused([out[0], into[0]], 'BANK_FEED_MATCH_ACCOUNT_MISMATCH');
+    await refused([wrongWay]);
+
+    const tb = await trialBalance();
+    expect(OK).toContain((await matchLines([out[0]], transfer)).status);
+    expect(await offeredRecords(out[1])).not.toContain(transferKey);
+    expect(await offeredRecords(into[0])).toContain(transferKey);
+    await refused([out[1]], 'BANK_FEED_MATCH_ALREADY_MATCHED');
+
+    expect(OK).toContain((await matchLines([into[0]], transfer)).status);
+    await refused([into[1]], 'BANK_FEED_MATCH_ALREADY_MATCHED');
+
+    // Undoing one side leaves the other account's match and the transfer alone.
+    const undo = await api().post(
+      `/ob/bank-feed/transactions/${out[0]}/undo`,
+      {},
+    );
+    expect(OK).toContain(undo.status);
+    expect(await linesIn(fromId, 'review')).toEqual(out);
+    expect(await linesIn(toId, 'categorized')).toEqual([into[0]]);
+    expect(await offeredRecords(out[1])).toContain(transferKey);
+    expect(await balance(fromId)).toBe(-7000);
+    expect(await balance(toId)).toBe(7000);
+    expect(await trialBalance()).toEqual(tb);
+  });
+
+  it('refuses a match that is one cent off', async () => {
+    const bankId = await bankAccount('C1M Cashflow Cent');
+    const record = await createContribution(bankId, 35);
+    const res = await matchLines([await importLine(bankId, '35.01')], record);
+    expect(res.status).toBe(400);
+  });
+});

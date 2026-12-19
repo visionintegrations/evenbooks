@@ -26,6 +26,7 @@ import {
  *   bill is open again. A document the user matched directly is left as it is.
  * - Several lines matched together are all linked to the same records, so unmatching one line
  *   unmatches the whole group: every line is back in For review and a created payment is voided once.
+ *   The two sides of a transfer are separate matches: undoing one leaves the other account's alone.
  *
  * Both run inside the engine's transaction. See docs/evenbooks/design/c1-undo-as-reversal.md.
  */
@@ -117,9 +118,28 @@ export class UndoReversalSubscriber {
           referenceId: row.referenceId,
         })
         .select('uncategorizedTransactionId');
-      linked.forEach((r) => lines.add(Number(r.uncategorizedTransactionId)));
+      let ids = linked.map((r) => Number(r.uncategorizedTransactionId));
+      if (row.referenceType === CASHFLOW_REFERENCE) {
+        ids = await this.linesOnAccountOf(lineId, ids, trx);
+      }
+      ids.forEach((id) => lines.add(id));
     }
     lines.delete(lineId);
     return [...lines];
+  }
+
+  /** Of the given lines, those on the same bank account as a line. */
+  private async linesOnAccountOf(
+    lineId: number,
+    ids: number[],
+    trx: Knex.Transaction,
+  ): Promise<number[]> {
+    const lines = await trx('uncategorizedCashflowTransactions')
+      .whereIn('id', [lineId, ...ids])
+      .select('id', 'accountId');
+    const accountId = lines.find((l) => Number(l.id) === lineId)?.accountId;
+    return lines
+      .filter((l) => l.accountId === accountId)
+      .map((l) => Number(l.id));
   }
 }
