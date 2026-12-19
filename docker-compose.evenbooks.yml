@@ -41,6 +41,8 @@ services:
       - SYSTEM_BACKUP_STATUS_FILE=/backup-status/backup-status.json
       # Shown in the system admin status (docs/evenbooks/SYSTEM_ADMIN.md). Empty = shown as "unknown".
       - EVENBOOKS_VERSION=${EVENBOOKS_VERSION:-}
+      # The container runs from /app, so the relative default path of the system migrations does not resolve.
+      - SYSTEM_DB_MIGRATION_DIR=/app/packages/server/src/database/system/migrations
     labels:
       - "com.centurylinklabs.watchtower.enable=false"
     # The backup scripts' status file; mount the directory (the file is replaced atomically). Created empty if missing.

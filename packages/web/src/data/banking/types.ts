@@ -209,6 +209,8 @@ export interface ReconcileRow extends ReconcileRowKey {
   type: string;
   refNo: string;
   memo: string;
+  /** Customer or vendor name from the engine; null when the transaction has none (or several). */
+  payee: string | null;
   /** Money out of the account (credit), cents. */
   payment: Cents;
   /** Money into the account (debit), cents. */

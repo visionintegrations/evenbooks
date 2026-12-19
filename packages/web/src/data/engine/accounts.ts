@@ -20,6 +20,7 @@ export interface RawAccount {
   isSystemAccount?: boolean | number;
   predefined?: boolean | number;
   currencyCode?: string | null;
+  slug?: string | null;
 }
 
 const BALANCE_SHEET_ROOTS = ['asset', 'liability', 'equity'];
@@ -40,6 +41,7 @@ export function mapAccount(a: RawAccount & { accountRootType?: string }): Accoun
     balanceSheet,
     system: bool(a.predefined),
     currency: str(a.currencyCode) ?? null,
+    slug: str(a.slug) ?? null,
   };
 }
 

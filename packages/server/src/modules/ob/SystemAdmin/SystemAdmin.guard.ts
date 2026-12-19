@@ -12,13 +12,23 @@ import { SystemAdminAuditService } from './SystemAdminAudit.service';
 
 const SYSTEM_ADMIN_ACTION = 'SYSTEM_ADMIN_ACTION';
 
-/** The name of the route's action in the audit. Required on every route. */
+/** The name of the route's action in the audit. Required on every read. */
 export const SystemAdminAction = (action: string) =>
   SetMetadata(SYSTEM_ADMIN_ACTION, action);
 
+const SYSTEM_ADMIN_WRITE = 'SYSTEM_ADMIN_WRITE';
+
+/**
+ * On a route that changes something, instead of `SystemAdminAction`: the
+ * service records the change through `SystemAdminWriteService`, with its
+ * reason and result.
+ */
+export const SystemAdminWriteRoute = () =>
+  SetMetadata(SYSTEM_ADMIN_WRITE, true);
+
 /**
  * Backstop on the controller: refuses a request the middleware did not let
- * in, and records each use before the route runs.
+ * in, and records each read before the route runs.
  */
 @Injectable()
 export class SystemAdminGuard implements CanActivate {
@@ -37,8 +47,15 @@ export class SystemAdminGuard implements CanActivate {
       SYSTEM_ADMIN_ACTION,
       context.getHandler(),
     );
-    if (!actor || !action) {
+    const isWrite = this.reflector.get<boolean>(
+      SYSTEM_ADMIN_WRITE,
+      context.getHandler(),
+    );
+    if (!actor || (!action && !isWrite)) {
       throw unknownRoute(req);
+    }
+    if (isWrite) {
+      return true;
     }
     try {
       await this.audit.recordUse(actor, action);

@@ -321,6 +321,8 @@ export interface Account {
   system: boolean;
   /** M8-FX: the account's currency code; null when the engine reports none (home). */
   currency?: string | null;
+  /** Engine system-account slug (e.g. `undeposited-funds`); null/absent for user accounts. */
+  slug?: string | null;
 }
 
 export interface AccountInput {
