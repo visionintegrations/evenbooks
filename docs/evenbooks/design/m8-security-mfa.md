@@ -5,7 +5,7 @@ Status: decided 2026-12-14 (Q1-Q8 below). M8a (engine) is implemented; M8b (web)
 
 ## Headline: the engine already has MFA
 
-Upstream Bigcapital shipped two-factor sign-in before the fork (`git log` on `modules/Auth/two-factor`: `480e22b56
+The upstream engine shipped two-factor sign-in before the fork (`git log` on `modules/Auth/two-factor`: `480e22b56
 feat(server): add TOTP two-factor authentication`, then WebAuthn/passkeys, Google re-auth, inactive-account fixes). It
 covers almost everything this milestone asked for: TOTP with encrypted secrets, hashed one-time recovery codes, a
 pending sign-in challenge, per-challenge and per-user lockout, an org "require for everyone" switch, a guard that
@@ -73,7 +73,7 @@ system migration, `database/system/migrations/20261220000001_ob_auth_security.js
   carry `iat_ms` (issue time in milliseconds) and are compared exactly; older tokens without it fall back to `iat` at
   whole seconds. A fresh token handed back after a change is minted after the bump, so it stays valid. Bumped on:
   MFA disabled (including removing the last passkey), MFA reset by an admin, password reset, password change, recovery codes regenerated (optional), and
-  "sign out everywhere". Upstream edit (one line in `verifyPayload` + the bump calls); logged in `UPSTREAM_DIFF.md`.
+  "sign out everywhere". Upstream edit (one line in `verifyPayload` + the bump calls); noted in the commit message.
 - `ob_auth_events` (system DB): `id`, `user_id`, `actor_user_id` (null for self), `tenant_id` (null when the event is
   not tied to one company), `event` (string), `ip`, `user_agent` (truncated 255), `created_at`. Index
   `(tenant_id, created_at)`, `(user_id, created_at)`. Auth events live here, not in tenant `audit_logs`, because the
@@ -102,8 +102,8 @@ Recovery codes: unchanged (SHA-256 of 80-bit random codes is sound; slow hashing
 3. User types the 6-digit code -> `POST /setup/confirm {code}` -> `{recovery_codes: [...]}`.
 4. Recovery-code screen: copy, download `.txt`, print; a "I saved these" checkbox before Done. Codes are shown once.
 
-Issuer label: `TWO_FACTOR_ISSUER` defaults to `Evenbooks` in config, but `.env.example:22` still says `Bigcapital`
-(rebrand miss; that text appears in people's authenticator apps). Fix via `rebrand.py`.
+Issuer label: `TWO_FACTOR_ISSUER` defaults to `Evenbooks` in config, but `.env.example:22` used to say the upstream name
+(rebrand miss; that text appears in people's authenticator apps). Fix via the branding pass.
 
 ### 2.3 Sign-in challenge (existing, plus Google)
 
@@ -191,7 +191,7 @@ is unknown; store the email hash only), `mfa_challenge_failed`, `mfa_locked_out`
 `mfa_reset_by_admin` (actor), `recovery_code_used`, `recovery_codes_regenerated`, `webauthn_added/removed`,
 `org_mfa_required_changed` (actor, tenant), `password_reset_requested`, `password_reset_completed`,
 `sessions_revoked`, `api_key_created/revoked`. Written from event subscribers (`events.auth.*` already exists for
-sign-in) so upstream services barely change; where no event exists, one emit line each (logged in `UPSTREAM_DIFF.md`).
+sign-in) so upstream services barely change; where no event exists, one emit line each (noted in the commit message).
 Never store codes, secrets or tokens.
 
 ## 3. Security review plan (run in M8c; nothing reviewed yet)
@@ -223,20 +223,20 @@ Each item: method, then what counts as a finding. Findings go to `docs/evenbooks
 - **R4:** no `helmet`/CORS config in `main.ts`; no security headers found under `docker/`.
 - **R5:** no formula escaping visible in `modules/Export`.
 - **R6:** throttler storage is in-memory; per-user MFA lockout is DB-backed (fine), but per-IP limits reset per process.
-- **R7:** `.env.example` `TWO_FACTOR_ISSUER=Bigcapital` (rebrand miss); MFA secrets fall back to a key derived from
+- **R7:** `.env.example` `TWO_FACTOR_ISSUER` (fixed: it now says Evenbooks); MFA secrets fall back to a key derived from
   `APP_JWT_SECRET`, so rotating the JWT secret silently breaks MFA unless a dedicated key is set.
 - **R8:** `TwoFactorEnforcementGuard` returns early for non-HTTP contexts (sockets).
 
 ## 4. PR split
 
-Each PR targets `main` from a feature branch, has an `UPSTREAM_DIFF.md` row per upstream file, and runs the targeted
+Each PR targets `main` from a feature branch, has a note in the commit message per upstream file, and runs the targeted
 tests, the e2e suite and the invariants script against a live stack before merge.
 
 ### M8a MFA engine gaps (`modules/ob/Security` + small upstream edits)
 
 Contents: system migration (`tokens_valid_after`, `ob_auth_events`), revocation check in `verifyPayload`, admin reset,
 member security list, events API and subscribers, Google callback challenge (R1) and token-out-of-URL, disable refused
-when required, recovery-code-used email, production key requirement + re-encrypt CLI, RFC 6238 vectors, issuer rebrand.
+when required, recovery-code-used email, production key requirement + re-encrypt CLI, RFC 6238 vectors, issuer rename.
 
 Acceptance:
 
@@ -292,7 +292,7 @@ These are access rules, not accounting rules, but they protect the books and the
 every live stack, so a short section belongs there. If the operator runs the script against a stack where they want no
 throwaway MFA data, `EVENBOOKS_SKIP_MFA=1` skips it.
 
-## 5. Upstream files touched (each gets an `UPSTREAM_DIFF.md` row)
+## 5. Upstream files touched (each gets a note in the commit message)
 
 `Auth/commands/AuthSignin.service.ts` (revocation check, bump on reset), `Auth/Auth.controller.ts` (Google callback),
 `Auth/two-factor/TwoFactor.service.ts` (bump + event on disable, refuse when required), `Auth/commands/AuthResetPassword.service.ts`

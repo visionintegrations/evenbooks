@@ -172,7 +172,7 @@ jobs:
           PLAYWRIGHT_TEST_API_URL: http://localhost:3000
           PLAYWRIGHT_TEST_BASE_URL: http://localhost:4000
 
-      # Evenbooks: accounting invariants against the live API (see docs/evenbooks/UPSTREAM_DIFF.md).
+      # Evenbooks: accounting invariants against the live API (see the git history).
       - name: Evenbooks accounting invariants
         if: ${{ !cancelled() && steps.start_server.outcome == 'success' }}
         run: python3 scripts/evenbooks/accounting_invariants.py http://localhost:3000 test-results/invariants

@@ -575,7 +575,7 @@ export const TrialBalanceSheetResponseExample = {
     account_ids: [null],
   },
   meta: {
-    organization_name: 'BIGCAPITAL, INC',
+    organization_name: 'MAPLE STREET SUPPLY, INC',
     base_currency: 'USD',
     date_format: 'DD MMM yyyy',
     is_cost_compute_running: false,

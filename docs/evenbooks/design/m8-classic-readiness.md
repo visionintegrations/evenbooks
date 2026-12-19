@@ -92,9 +92,8 @@ Start only when every row in Remaining gaps is closed or marked out of scope.
    `package.json` scripts `dev:webapp`, `build:webapp`, `e2e:webapp` and `screenshot:webapp`, and refresh the lockfile.
    The lerna scopes `@bigcapital/utils`, `@bigcapital/pdf-templates` and `@bigcapital/sdk-ts` stay: other packages
    still use them.
-7. **Scripts and hooks:** drop the `packages/webapp` rules from `rebrand.py` (`src/lang`, `index.html`,
+7. **Scripts and hooks:** drop the `packages/webapp` rules from the branding rules (`src/lang`, `index.html`,
    `manifest.json`, `constants/*`); take `webapp` out of the stop list in `scripts/evenbooks/restore.py` (docstring
    and error message); fix the Prettier version comment in `.husky/pre-commit`.
-8. **UPSTREAM_DIFF.md:** mark the `packages/webapp` rows as removed and add one row for the package deletion, so
-   upstream syncs skip that tree.
+8. **History:** note the `packages/webapp` removal in the commit message, so later engine merges skip that tree.
 9. **Docs:** update `AGENTS.md`, `PLAN.md`, the ADR-0002 note and `KNOWN_ISSUES.md`, and tick the ROADMAP row.

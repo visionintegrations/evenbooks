@@ -65,7 +65,7 @@ report-layout parser, since these exports are indented hierarchies, not flat lis
 TB `TrialBalanceSheetService.trialBalanceSheet`, P&L `ProfitLossSheetService`, BS `BalanceSheetInjectable`
 (already exported), A/R and A/P via `ARAgingSummaryService` / `APAgingSummaryService` with
 `agingDaysBefore: 30, agingPeriods: 3` so buckets line up with the five QuickBooks columns. Upstream touch: add the
-TB and aging services to their modules' `exports` (one line each; log in `UPSTREAM_DIFF.md`). Queries pass
+TB and aging services to their modules' `exports` (one line each; log in the git history). Queries pass
 `noneZero: false`, `basis`, dates, home currency, raw (unformatted) amounts.
 
 Engine amounts are JS numbers over `decimal(13,3)` columns. Each value is converted once with
@@ -185,7 +185,7 @@ capped (50,000 lines). Rate: one run in progress per user (409 `TIEOUT_BUSY`).
 10. CSV export is formula-injection safe.
 11. Web `/tie-out` set-up and results screens work end to end, with drill-down links and the unmatched mapper.
 12. `# --- M3 ---` invariant section passes on a live stack, plus the existing suite; Playwright e2e passes.
-13. Upstream edits (module exports) are logged in `UPSTREAM_DIFF.md`; no QuickBooks text or trade dress copied.
+13. Upstream edits (module exports) are noted in the commit message; no QuickBooks text or trade dress copied.
 
 ## Open questions
 

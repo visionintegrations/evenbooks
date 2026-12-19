@@ -5002,7 +5002,7 @@
     "/api/subscription/plans": {
       "get": {
         "operationId": "SubscriptionsController_getPlans",
-        "summary": "Get the Bigcapital Cloud plan catalog",
+        "summary": "Get the plan catalog",
         "parameters": [
           {
             "name": "Authorization",
@@ -19765,7 +19765,7 @@
                     }
                   ],
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -20597,7 +20597,7 @@
                     "previous_year_percentage_change": false
                   },
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -22365,7 +22365,7 @@
                     }
                   ],
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -23238,7 +23238,7 @@
                     ]
                   },
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -23871,7 +23871,7 @@
                     }
                   },
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -24167,7 +24167,7 @@
                     "none_zero": false
                   },
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -25048,7 +25048,7 @@
                     }
                   ],
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -25558,7 +25558,7 @@
                     }
                   ],
                   "meta": {
-                    "organizationName": "BIGCAPITAL, INC",
+                    "organizationName": "MAPLE STREET SUPPLY, INC",
                     "baseCurrency": "USD",
                     "dateFormat": "DD MMM yyyy",
                     "isCostComputeRunning": false,
@@ -26111,7 +26111,7 @@
                     "basis": "cash"
                   },
                   "meta": {
-                    "organization_name": "BIGCAPITAL, INC",
+                    "organization_name": "MAPLE STREET SUPPLY, INC",
                     "base_currency": "USD",
                     "date_format": "DD MMM yyyy",
                     "is_cost_compute_running": false,
@@ -26361,7 +26361,7 @@
                     "showDifferencePercentage": true
                   },
                   "meta": {
-                    "organizationName": "Bigcapital, Inc.",
+                    "organizationName": "Maple Street Supply, Inc.",
                     "baseCurrency": "USD",
                     "dateFormat": "YYYY MMM DD",
                     "sheetName": "Budget vs actual",
@@ -47698,7 +47698,7 @@
     }
   },
   "info": {
-    "title": "Bigcapital",
+    "title": "Evenbooks",
     "description": "Financial accounting software",
     "version": "1.0",
     "contact": {}
@@ -47930,7 +47930,7 @@
           "otpauthUrl": {
             "type": "string",
             "description": "otpauth:// URI to show as a QR code.",
-            "example": "otpauth://totp/Bigcapital:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Bigcapital&algorithm=SHA1&digits=6&period=30"
+            "example": "otpauth://totp/Evenbooks:user%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Evenbooks&algorithm=SHA1&digits=6&period=30"
           }
         },
         "required": [
@@ -72010,7 +72010,7 @@
           },
           "isBigcapitalCloud": {
             "type": "boolean",
-            "description": "Whether the app is running on Bigcapital Cloud",
+            "description": "Whether the app is running as a hosted cloud deployment",
             "example": true
           }
         },

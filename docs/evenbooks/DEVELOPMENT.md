@@ -1,17 +1,16 @@
-# AGENTS.md
+# Development guide
 
-## Repo overview
+Setup, commands and conventions for the engine (`packages/server`) and the shared packages. For project rules see
+`AGENTS.md`. The repo is a pnpm + Lerna monorepo. Package names keep their original `@bigcapital/*` identifiers.
 
-Bigcapital is a multi-tenant accounting SaaS. pnpm + Lerna monorepo (independent versioning).
-
-| Package | Path | Role |
-|---|---|---|
-| `@bigcapital/server` | `packages/server` | NestJS API + CLI. Multi-tenant with system DB + per-tenant DBs (MariaDB). Knex migrations, Objection.js ORM. |
-| `@bigcapital/webapp` | `packages/webapp` | React SPA. Vite, BlueprintJS, Redux, React Router v5. |
-| `@bigcapital/utils` | `shared/bigcapital-utils` | Shared utilities. tsup (CJS + ESM). |
-| `@bigcapital/pdf-templates` | `shared/pdf-templates` | PDF invoice/estimate templates. Webpack, Storybook. |
-| `@bigcapital/email-components` | `shared/email-components` | Email templates (react-email). Vite, Storybook. |
-| `@bigcapital/sdk-ts` | `shared/sdk-ts` | TypeScript client generated from OpenAPI spec. |
+| Package                        | Path                      | Role                                                                                                         |
+| ------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `@bigcapital/server`           | `packages/server`         | NestJS API + CLI. Multi-tenant with system DB + per-tenant DBs (MariaDB). Knex migrations, Objection.js ORM. |
+| `@bigcapital/webapp`           | `packages/webapp`         | React SPA. Vite, BlueprintJS, Redux, React Router v5.                                                        |
+| `@bigcapital/utils`            | `shared/bigcapital-utils` | Shared utilities. tsup (CJS + ESM).                                                                          |
+| `@bigcapital/pdf-templates`    | `shared/pdf-templates`    | PDF invoice/estimate templates. Webpack, Storybook.                                                          |
+| `@bigcapital/email-components` | `shared/email-components` | Email templates (react-email). Vite, Storybook.                                                              |
+| `@bigcapital/sdk-ts`           | `shared/sdk-ts`           | TypeScript client generated from OpenAPI spec.                                                               |
 
 ## Dev setup
 
@@ -27,28 +26,28 @@ Bigcapital is a multi-tenant accounting SaaS. pnpm + Lerna monorepo (independent
 
 Run from repo root unless noted.
 
-| What | Command |
-|---|---|
-| Install deps | `pnpm install` |
-| Start server (watch) | `pnpm run dev:server` |
-| Start webapp (Vite, port 4000) | `pnpm run dev:webapp` |
-| Build server + shared deps | `pnpm run build:server` |
-| Build all shared packages | `pnpm run build:shared` |
-| Build everything | `pnpm run build` |
-| Typecheck all packages | `pnpm run typecheck` |
-| Lint all | `pnpm run lint` (fix) / `pnpm run lint:check` (check only) |
-| Format all | `pnpm run format` (fix) / `pnpm run format:check` (check only) |
-| System DB migrations | `pnpm run system:migrate:latest` |
-| Tenant DB migrations | `pnpm run tenants:migrate:latest` |
-| Sync Stripe billing plans (Cloud) | `pnpm run stripe:sync-plans` |
-| Make new system migration | `pnpm run system:migrate:make <name>` |
-| Make new tenant migration | `pnpm run tenants:migrate:make <name>` |
-| Seed system DB | `pnpm run system:seed:latest` |
-| Seed tenant DB | `pnpm run tenants:seed:latest` |
-| Regenerate SDK from OpenAPI | `pnpm run generate:sdk-types` |
-| Playwright e2e | `pnpm run e2e:webapp` |
-| Server unit tests | `cd packages/server && pnpm run test` |
-| Server e2e tests | `cd packages/server && pnpm run test:e2e` |
+| What                                           | Command                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| Install deps                                   | `pnpm install`                                                 |
+| Start server (watch)                           | `pnpm run dev:server`                                          |
+| Start webapp (Vite, port 4000)                 | `pnpm run dev:webapp`                                          |
+| Build server + shared deps                     | `pnpm run build:server`                                        |
+| Build all shared packages                      | `pnpm run build:shared`                                        |
+| Build everything                               | `pnpm run build`                                               |
+| Typecheck all packages                         | `pnpm run typecheck`                                           |
+| Lint all                                       | `pnpm run lint` (fix) / `pnpm run lint:check` (check only)     |
+| Format all                                     | `pnpm run format` (fix) / `pnpm run format:check` (check only) |
+| System DB migrations                           | `pnpm run system:migrate:latest`                               |
+| Tenant DB migrations                           | `pnpm run tenants:migrate:latest`                              |
+| Sync Stripe billing plans (hosted deployments) | `pnpm run stripe:sync-plans`                                   |
+| Make new system migration                      | `pnpm run system:migrate:make <name>`                          |
+| Make new tenant migration                      | `pnpm run tenants:migrate:make <name>`                         |
+| Seed system DB                                 | `pnpm run system:seed:latest`                                  |
+| Seed tenant DB                                 | `pnpm run tenants:seed:latest`                                 |
+| Regenerate SDK from OpenAPI                    | `pnpm run generate:sdk-types`                                  |
+| Playwright e2e                                 | `pnpm run e2e:webapp`                                          |
+| Server unit tests                              | `cd packages/server && pnpm run test`                          |
+| Server e2e tests                               | `cd packages/server && pnpm run test:e2e`                      |
 
 ## Key gotchas
 
@@ -101,27 +100,9 @@ Webapp (camelCase)  ←  SDK response middleware  ←  API wire (snake_case)  �
 - **Object storage**: S3-compatible (Garage in dev) for attachments/documents. Configured via `S3_*` env vars with `S3_FORCE_PATH_STYLE=true` for Garage.
 - **PDF generation**: Gotenberg service (`:9000` in dev) using the server's `GET /public/` static files + pdf-templates.
 - **SDK generation**: `pnpm run generate:sdk-types` exports OpenAPI spec from server, generates TypeScript types via `openapi-typescript`, builds the SDK package. Run this after API schema changes.
-- **License**: AGPL for the open-source edition. Some modules under `modules/EE/` may be enterprise-only.
+- **Layout**: modules under `modules/EE/` are part of the same AGPL codebase. New Evenbooks modules live in `modules/ob/`.
 
-## PR workflow
+## Pull requests
 
-Use `gh` CLI (GitHub CLI). Install: `brew install gh` (macOS), then `gh auth login`.
-
-```bash
-# Create a draft PR (uses conventional commit format, targets develop)
-gh pr create --draft --title "type(scope): title" --body-file .github/pull_request_template.md --base develop
-
-# List your PRs
-gh pr list --author "@me"
-
-# Convert draft to ready for review
-gh pr ready <PR-NUMBER>
-
-# Add reviewers
-gh pr edit <PR-NUMBER> --add-reviewer user1,user2
-```
-
-- **PR template**: `.github/pull_request_template.md` — always use it via `--body-file`.
-- **Title format**: conventional commits (`feat(scope):`, `fix(scope):`, `chore:`, etc.).
-- **Target branch**: `develop` (not `main`).
-- **All PR content must be in English**.
+Work on a feature branch and open a PR into `main` with the `gh` CLI. Use Conventional Commit titles
+(`feat(scope):`, `fix(scope):`, `chore:`, ...). Write all PR content in English.

@@ -22,7 +22,7 @@ Evenbooks images.
 | `gotenberg`          | PDF rendering.                                                                                  |
 
 Never start the `auto-update` service in `docker-compose.prod.yml`. It runs Watchtower, which would replace the
-Evenbooks images with upstream Bigcapital ones. Start services by name, as shown below.
+Evenbooks images with the upstream engine's ones. Start services by name, as shown below.
 
 ## 1. Get the compose files
 

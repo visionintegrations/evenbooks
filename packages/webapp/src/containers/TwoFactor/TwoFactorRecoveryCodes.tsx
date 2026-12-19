@@ -41,7 +41,7 @@ export function TwoFactorRecoveryCodes({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'bigcapital-recovery-codes.txt';
+    link.download = 'evenbooks-recovery-codes.txt';
     document.body.appendChild(link);
     link.click();
     link.remove();

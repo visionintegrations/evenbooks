@@ -162,7 +162,7 @@ stays behind the stack proxy on 127.0.0.1:8088; nothing binds to 0.0.0.0.
   runs the closing-date / transactions-locking guard for the bill date, then calls `OpenBillService.openBill`
   with the same transaction. A second approve on an already approved, open bill returns the current state
   (`already_approved: true`) and posts nothing (double-click / concurrent approve are idempotent).
-- Upstream `OpenBillService.openBill` gained an optional `trx` argument (UPSTREAM_DIFF) so the open joins the
+- Upstream `OpenBillService.openBill` gained an optional `trx` argument (the git history) so the open joins the
   approval transaction. The gate also runs the purchases transactions-locking guard on `bill.onOpening`, which
   upstream does not check, so opening a draft dated inside a closed period is refused for every caller.
 - Bill payments and vendor credits already refuse bills that are not open (`BILLS_NOT_OPENED_YET`); pending bills

@@ -201,7 +201,7 @@ CLS context flag that the guard honours, because a flag that turns a guard off i
   `invoices_amount` / `invoiced_amount` and the invoices' / bills' `credited_amount` (`CreditNoteApplySync*`,
   `ApplyVendorCreditSync*`) use `@OnEvent` with the default `suppressErrors: true`, so a failure there is swallowed
   and leaves the link row without its balance update. P4b sets `suppressErrors: false` on them (one-word upstream
-  edit each, listed in UPSTREAM_DIFF) and the spec proves a thrown sync rolls everything back.
+  edit each, noted in the commit message) and the spec proves a thrown sync rolls everything back.
 - **Idempotency**: both routes use the engine's `Idempotency` module (`@Idempotent()` + `@IdempotencyTransaction()`,
   `Idempotency-Key` header, as `ob/SalesTax` payments do). The web sends one key per Save click, so a double click or
   a network retry returns the first result instead of applying credits twice.
@@ -301,7 +301,7 @@ invoices`, `refunds`), `/vendor-credits` (+ `bills-to-apply`, `apply-to-bills`, 
   timestamp at rebase (the C2 rename note explains why a dev DB then needs a reset). Migration specs as in
   `Payments.migrations.spec.ts`.
 
-## Upstream files that must change (each gets an `UPSTREAM_DIFF.md` row, one row per module)
+## Upstream files that must change (each gets a note in the commit message, one row per module)
 
 | File(s)                                                                                                                                     | Change                                                                                     | PR  |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --- |
@@ -527,10 +527,10 @@ ROADMAP P4 ☑.
 ## Docs updates (same PRs)
 
 - P4a: ROADMAP P4 row ◐ "Merged: P4a sales tax on receipts and credit memos; remaining credit on the total"; mark
-  the "Engine gap" bullet in `design/c2-sales-tax.md` closed; `UPGRADE.md` over-applied credits note; UPSTREAM_DIFF
+  the "Engine gap" bullet in `design/c2-sales-tax.md` closed; `UPGRADE.md` over-applied credits note; the git history
   rows.
 - P4b: ◐ "Merged: P4b refund receipts and atomic credit applications (engine)"; GAP_ANALYSIS row S9 (refund
-  receipts: yes); UPSTREAM_DIFF row for the sync subscribers.
+  receipts: yes); the git history row for the sync subscribers.
 - P4c: ◐ "Merged: P4c sales receipt and refund receipt screens"; `packages/web/README.md` status line.
 - P4d: ☑ "Merged: P4 credits (credit memo, vendor credit, credits in Receive payment and Pay bills)"; parity note's
   G7, G8, G10, G13 rows done; README status.

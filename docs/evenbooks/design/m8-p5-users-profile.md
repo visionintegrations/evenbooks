@@ -208,7 +208,7 @@ and of invite resend also gained `ParseIntPipe` (the roles routes already had it
   so user, invite and role changes were not limited to Admins (only activate/inactivate was owner-only). Role
   mutations were checked against `Role:create|edit|delete` only.
   Fix: `ob/Members` `MemberManagementGuard`, added with one `@UseGuards(...)` line per mutating route of
-  `UsersController`, `UsersInviteController` and `RolesController` (three upstream files, one `UPSTREAM_DIFF.md`
+  `UsersController`, `UsersInviteController` and `RolesController` (three upstream files, one the git history
   line each). Rule: `manage all` (Decisions 2 and 3); **one exception**: `PUT /api/users/:id` on your own row with
   role and email unchanged (so any user can save their own name). `GET /api/users` and `GET /api/users/:id` stay
   open: report schedules (`features/report-schedules/engine.ts`) list users for recipients.
@@ -401,7 +401,7 @@ Playwright (live engine, CI web e2e job with Mailpit):
    changes each write one `ob_auth_events` row with actor, target, the acting admin's company and a detail of
    ids and role names only (server e2e).
 9. Upstream edits are limited to decorator lines on `UsersController`, `UsersInviteController` and
-   `RolesController`, each listed in `UPSTREAM_DIFF.md`, plus the additive event names in Banking's
+   `RolesController`, each noted in the commit message, plus the additive event names in Banking's
    `Security.constants.ts` (approved by Banking); everything else is under `modules/ob/`.
 10. Server unit and e2e suites pass, the web e2e suite still passes (P1's invite spec included), and the invariant
     script passes against a live stack.

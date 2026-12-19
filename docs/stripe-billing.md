@@ -1,9 +1,9 @@
-# Stripe Billing (Bigcapital Cloud)
+# Stripe Billing (hosted cloud)
 
-Bigcapital Cloud uses Stripe Billing for organization subscriptions. Self-hosted
+The hosted cloud deployment uses Stripe Billing for organization subscriptions. Self-hosted
 installations remain free and never call Stripe.
 
-A deployment is considered Bigcapital Cloud once the required Stripe Billing
+A deployment is considered a hosted cloud deployment once the required Stripe Billing
 credentials (`STRIPE_BILLING_SECRET_KEY` and `STRIPE_BILLING_WEBHOOK_SECRET`)
 are configured. There is no separate Cloud deployment flag.
 
@@ -136,14 +136,14 @@ Set the printed `whsec_...` as `STRIPE_BILLING_WEBHOOK_SECRET`.
 
 ## API surface
 
-| Method | Route | Purpose |
-|---|---|---|
-| `GET` | `/api/subscription` | Current organization subscriptions |
-| `GET` | `/api/subscription/plans` | Plan catalog |
-| `POST` | `/api/subscription/stripe/checkout_session` | Create Stripe Checkout session |
-| `POST` | `/api/subscription/stripe/portal_session` | Create Stripe Customer Portal session |
-| `POST` | `/api/subscription/stripe/sync` | Sync a completed Checkout session |
-| `POST` | `/api/subscription/change` | Change plan with proration |
-| `POST` | `/api/subscription/cancel` | Cancel at period end |
-| `POST` | `/api/subscription/resume` | Resume a scheduled cancellation |
-| `POST` | `/api/webhooks/stripe-billing` | Stripe webhook receiver |
+| Method | Route                                       | Purpose                               |
+| ------ | ------------------------------------------- | ------------------------------------- |
+| `GET`  | `/api/subscription`                         | Current organization subscriptions    |
+| `GET`  | `/api/subscription/plans`                   | Plan catalog                          |
+| `POST` | `/api/subscription/stripe/checkout_session` | Create Stripe Checkout session        |
+| `POST` | `/api/subscription/stripe/portal_session`   | Create Stripe Customer Portal session |
+| `POST` | `/api/subscription/stripe/sync`             | Sync a completed Checkout session     |
+| `POST` | `/api/subscription/change`                  | Change plan with proration            |
+| `POST` | `/api/subscription/cancel`                  | Cancel at period end                  |
+| `POST` | `/api/subscription/resume`                  | Resume a scheduled cancellation       |
+| `POST` | `/api/webhooks/stripe-billing`              | Stripe webhook receiver               |

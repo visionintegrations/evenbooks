@@ -303,7 +303,7 @@ read customer Y invoice).
 
 **Upstream files**: `SaleInvoices/commands/SendInvoiceInvoiceMailCommon.service.ts` (ask an optional
 `OB_INVOICE_LINK_PROVIDER` injection token for the button URL, falling back to the upstream link). One line in
-`UPSTREAM_DIFF.md`.
+the git history.
 
 ### M7c (P1): Stripe adapter, refunds, processing fees
 

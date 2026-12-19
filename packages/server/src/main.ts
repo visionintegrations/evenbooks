@@ -36,7 +36,7 @@ async function bootstrap() {
   applyBankFeedBodyLimit(app);
 
   const config = new DocumentBuilder()
-    .setTitle('Bigcapital')
+    .setTitle('Evenbooks')
     .setDescription('Financial accounting software')
     .setVersion('1.0')
     .build();

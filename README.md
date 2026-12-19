@@ -11,8 +11,7 @@ the cent. It costs nothing, has no subscription, and you can self-host it with y
 
 ## What's here today
 
-Evenbooks is built on the accounting engine of [Bigcapital](https://github.com/bigcapitalhq/bigcapital)
-(AGPL-3.0). It provides:
+Evenbooks is built on an open-source accounting engine (AGPL-3.0). It provides:
 
 - a double-entry general ledger
 - invoices, estimates, bills and expenses
@@ -51,7 +50,7 @@ python scripts/evenbooks/accounting_invariants.py http://localhost   # seeds a d
 `http://localhost` opens the new web app; the classic app is at `http://localhost/classic` until it is removed.
 
 Bind `PUBLIC_PROXY_PORT` to `127.0.0.1:<port>` in `.env` if you do not want the app reachable from your network.
-Never start the `auto-update` service in the compose file: it would replace the Evenbooks images with upstream Bigcapital ones.
+Never start the `auto-update` service in the compose file: it would replace the Evenbooks images with the upstream engine's ones.
 
 Developer setup with hot reload is described in [AGENTS.md](AGENTS.md).
 
@@ -62,6 +61,6 @@ for conventions.
 
 ## Licence and credits
 
-Evenbooks is licensed under the **GNU AGPL-3.0** (see [LICENSE](LICENSE)). It is a fork of Bigcapital by
-Bigcapital Technologies; see [NOTICE](NOTICE). Evenbooks is not affiliated with or endorsed by Intuit Inc.
+Evenbooks is licensed under the **GNU AGPL-3.0** (see [LICENSE](LICENSE)). It is a fork of
+[Bigcapital](https://github.com/bigcapitalhq/bigcapital); see [NOTICE](NOTICE). Evenbooks is not affiliated with or endorsed by Intuit Inc.
 QuickBooks is a trademark of Intuit Inc. It is mentioned only to describe compatibility and migration.

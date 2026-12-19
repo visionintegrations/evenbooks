@@ -110,7 +110,7 @@ Because the ledger's primary key allows at most one option per category per row,
 
 `ItemEntry.dto.ts`, `Expense.dto.ts`, `ItemEntry.ts`, `ExpenseCategory.model.ts` (JSON attribute),
 `TrackingCategory.types.ts` (modules), six GL builders, `AccountTransaction.model.ts`, `SaleInvoice.ts`,
-`Bill.ts` (query hook), `App.module.ts`. Rows in `UPSTREAM_DIFF.md`.
+`Bill.ts` (query hook), `App.module.ts`. Rows in the git history.
 
 Also `Ledger/LedgerEntriesStorage.service.ts`: tags are inserted one row at a time (Objection array inserts are
 PostgreSQL-only, so on MySQL an entry with two tags threw), and entries are saved in a sequential loop instead

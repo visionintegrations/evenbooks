@@ -31,8 +31,8 @@ the ROADMAP entry, the matching `GAP_ANALYSIS.md` rows, and the relevant parts o
 4. **Where code goes:**
    - New modules go under `packages/server/src/modules/ob/<Name>/` (NestJS module registered in `App.module.ts`).
    - Prefer extending engine modules through events, subscribers and new services over editing them.
-   - When you must edit an upstream file, keep the edit minimal and add a row to `docs/evenbooks/UPSTREAM_DIFF.md`.
-   - Tenant DB migrations follow the engine's Knex migration conventions (see `docs/evenbooks/upstream/AGENTS.bigcapital.md`).
+   - When you must edit an upstream file, keep the edit minimal and add a row to the git history.
+   - Tenant DB migrations follow the engine's Knex migration conventions (see `docs/evenbooks/DEVELOPMENT.md`).
 5. **Verify for real.** Run all of these before you report done:
 
    - targeted unit tests, the server package's typecheck, lint and prettier on changed files
@@ -72,7 +72,7 @@ the ROADMAP entry, the matching `GAP_ANALYSIS.md` rows, and the relevant parts o
 ## Rules that override convenience
 
 - Accounting correctness beats speed. Every posted transaction balances, and voids/reversals keep the audit trail.
-- Never name real companies other than Evenbooks, Bigcapital, Intuit and QuickBooks. Fixtures use invented names.
+- Never name real companies other than Evenbooks, Intuit and QuickBooks. Fixtures use invented names.
 - No secrets in code or logs. Third-party calls only to sandbox endpoints.
 - If you are blocked by something that needs a human (credentials, a paid service, a product decision with no
   sensible default), stop and say so clearly. Don't fake it.

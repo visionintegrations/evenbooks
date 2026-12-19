@@ -1,7 +1,7 @@
 # AGENTS.md: Evenbooks
 
 Evenbooks is an open-source (AGPL-3.0) accounting platform. Its goal: **a QuickBooks Online user switches
-without learning a new product.** It is a fork of Bigcapital.
+without learning a new product.** It is a fork of an open-source accounting engine (see `NOTICE`).
 
 - Product plan and phases: `docs/evenbooks/PLAN.md`
 - Full brief: `docs/evenbooks/BUILD_PROMPT.md`
@@ -9,15 +9,15 @@ without learning a new product.** It is a fork of Bigcapital.
 
 ## Layout and ownership
 
-| Path                                           | Owner           | Notes                                                                                                                      |
-| ---------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `packages/server`                              | upstream engine | NestJS API. Edit upstream files only when unavoidable.                                                                     |
-| `packages/server/src/modules/ob/`              | **Evenbooks**   | New server modules (create it when the first module lands).                                                                |
-| `packages/web`                                 | **Evenbooks**   | New QuickBooks-familiar web app (`@evenbooks/web`; Phase 1 shell + mockups on sample data). Read `packages/web/README.md`. |
-| `packages/webapp`                              | upstream        | Old UI, served at `/classic` (image built for `/classic/`). Removed at 1.0. Don't invest in it beyond the rebrand.         |
-| `scripts/evenbooks/`                           | **Evenbooks**   | `rebrand.py` (idempotent; re-run after upstream syncs), `accounting_invariants.py`, `backup.py`/`restore.py`.              |
-| `docs/evenbooks/`                              | **Evenbooks**   | Plan, ADRs, upstream diff log, parity spec.                                                                                |
-| `docs/evenbooks/upstream/AGENTS.bigcapital.md` | upstream        | **Read this for engine dev setup, commands and conventions.**                                                              |
+| Path                              | Owner           | Notes                                                                                                                      |
+| --------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `packages/server`                 | upstream engine | NestJS API. Edit engine files only when unavoidable.                                                                       |
+| `packages/server/src/modules/ob/` | **Evenbooks**   | New server modules (create it when the first module lands).                                                                |
+| `packages/web`                    | **Evenbooks**   | New QuickBooks-familiar web app (`@evenbooks/web`; Phase 1 shell + mockups on sample data). Read `packages/web/README.md`. |
+| `packages/webapp`                 | upstream        | Old UI, served at `/classic` (image built for `/classic/`). Removed at 1.0. Don't invest in it beyond keeping it building. |
+| `scripts/evenbooks/`              | **Evenbooks**   | `accounting_invariants.py`, `backup.py`/`restore.py`.                                                                      |
+| `docs/evenbooks/`                 | **Evenbooks**   | Plan, ADRs, development guide, parity spec.                                                                                |
+| `docs/evenbooks/DEVELOPMENT.md`   | **Evenbooks**   | **Read this for engine dev setup, commands and conventions.**                                                              |
 
 ## Non-negotiable rules
 
@@ -27,9 +27,9 @@ without learning a new product.** It is a fork of Bigcapital.
    - Posted entries are voided or reversed, never hard-deleted.
    - Every new accounting rule gets a test first, plus a check in `scripts/evenbooks/accounting_invariants.py`.
 2. **Never claim done without running it.** Run the targeted tests, the e2e suite and the invariant script against a live stack.
-3. **Upstream discipline.** Prefer new modules over editing upstream files. Every upstream file you edit gets a
-   line in `docs/evenbooks/UPSTREAM_DIFF.md`. Keep internal identifiers (`@bigcapital/*` packages, `bigcapital_*`
-   DB names, env var names) unchanged. Only user-visible text is rebranded, via `scripts/evenbooks/rebrand.py`.
+3. **Engine discipline.** Prefer new modules over editing engine files, and say in the commit message why an engine
+   file had to change. Keep internal identifiers (`@bigcapital/*` packages, `bigcapital_*` DB names, env var names)
+   unchanged. Only user-visible text carries the Evenbooks name.
 4. **Familiarity, not trade dress.** Match QuickBooks Online's workflow, layout, field order and vocabulary. Never
    use Intuit/QuickBooks logos, icons, colors or copied artwork/text. "QuickBooks" appears only in factual
    compatibility/migration wording.
@@ -44,7 +44,7 @@ without learning a new product.** It is a fork of Bigcapital.
 ## Known gotchas
 
 - **Case-colliding paths:** upstream tracks `modules/ee/Workspaces/` beside `modules/EE/`. Evenbooks moved it into
-  `modules/EE/Workspaces/` (see UPSTREAM_DIFF) so Windows/macOS checkouts build. After an upstream sync, check
+  `modules/EE/Workspaces/` (see the git history) so Windows/macOS checkouts build. After merging engine changes, check
   again with `git ls-files | tr A-Z a-z | sort | uniq -d` (and the same check on directories).
 - **Prettier versions differ per package** (web 3.10.x, server/webapp 3.3.x; the root one is undeclared). Format by hand
   with `pnpm -C packages/<pkg> exec prettier`, never the root binary. The pre-commit hook already does this.
@@ -52,7 +52,6 @@ without learning a new product.** It is a fork of Bigcapital.
 
 ## Quick commands
 
-- Engine dev setup (pnpm, Node 22 via `.nvmrc`, docker deps): see `docs/evenbooks/upstream/AGENTS.bigcapital.md`.
+- Engine dev setup (pnpm, Node 22 via `.nvmrc`, docker deps): see `docs/evenbooks/DEVELOPMENT.md`.
 - Full stack in Docker: see `README.md`.
 - Invariants: `python scripts/evenbooks/accounting_invariants.py <api_base>`.
-- Re-apply branding after an upstream merge: `python scripts/evenbooks/rebrand.py`.

@@ -36,7 +36,7 @@ journals post; time and labor cost never write the GL.
    expenses and journals and filtered by the ledger model; a link table would duplicate them and would not reach
    `accounts_transactions`. We add columns to `projects` in an Evenbooks migration (precedent: `ob_customer_terms`
    alters `sales_invoices`) and make two small GL edits so invoices and bill item lines carry the tag (logged in
-   UPSTREAM_DIFF). `tasks`/`times` stay dormant and unused; check upstream activity on them at each sync.
+   the git history). `tasks`/`times` stay dormant and unused; check upstream activity on them at each sync.
 2. **Time is a new table `ob_time_activities`, non-posting.** Duration is stored as **integer minutes** (exact; hh:mm
    entry and start/end/break both reduce to minutes). Money is derived with fixed rules, never floats:
    `billable_hours = round_half_up(minutes / 60, 2)`, `billable_amount = round_half_up(billable_hours × bill_rate, 2)`,
@@ -221,7 +221,7 @@ labor cost and profit equal to the engine summary; voiding the invoice shows the
 _Tests_: vitest (duration parsing hh:mm / decimal / start-end-break, timesheet grid model, combobox options,
 drawer selection, abilities), stubbed-fetch wire tests, Playwright `e2e/projects-time.spec.ts` (the flow above).
 
-**Upstream files** (UPSTREAM_DIFF lines): `App.module.ts` (register modules); `Roles/AbilitySchema.ts` (+ i18n
+**Upstream files** (the git history lines): `App.module.ts` (register modules); `Roles/AbilitySchema.ts` (+ i18n
 `ability.json`); `SaleInvoices/ledger/InvoiceGLEntries.ts`; `SaleInvoices/SaleInvoiceCostGLEntries.ts`;
 `Bills/commands/BillsGL.ts`.
 

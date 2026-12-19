@@ -71,7 +71,7 @@ export class SubscriptionsController {
   }
 
   @Get('plans')
-  @ApiOperation({ summary: 'Get the Bigcapital Cloud plan catalog' })
+  @ApiOperation({ summary: 'Get the plan catalog' })
   @ApiResponse({
     status: 200,
     description: 'Plan catalog retrieved successfully',

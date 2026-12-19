@@ -13,7 +13,7 @@ Branch `ws/c3-reports`. Design note: `docs/evenbooks/design/c3-reports.md`. ROAD
   and `/api/ob/saved-reports` CRUD (migration `20261216120000_ob_saved_reports`). Money summed as BigInt thousandths.
 - Security review fixes (both done, with tests): `open-documents` / `document-list` check the A/R vs A/P
   (customers vs vendors) report ability by `type`; saved-report create/edit/delete need the new Report ability
-  `manage-saved-reports` (upstream `AbilitySchema.ts` + `i18n/en/ability.json`, logged in UPSTREAM_DIFF), and
+  `manage-saved-reports` (upstream `AbilitySchema.ts` + `i18n/en/ability.json`, noted in the commit message), and
   edit/delete only by the creator or an admin. Saved reports are readable org-wide (documented).
 - 9 Jest suites in `ob/Reports` (pure builders, permissions, ownership): all pass; server typecheck and eslint clean.
 - Invariants: section `# ---- C3 reports tie-out (Team Banking) ----` in `scripts/evenbooks/accounting_invariants.py`

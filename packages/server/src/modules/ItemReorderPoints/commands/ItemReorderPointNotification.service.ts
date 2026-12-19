@@ -2,7 +2,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isEmail } from 'class-validator';
 import { chunk } from 'lodash';
-import * as path from 'path';
 import { Item } from '@/modules/Items/models/Item';
 import { Mail } from '@/modules/Mail/Mail';
 import { MailTransporter } from '@/modules/Mail/MailTransporter.service';
@@ -177,22 +176,11 @@ export class ItemReorderPointNotificationService {
     const quantityOnHand = normalizeReorderPointValue(item.quantityOnHand) ?? 0;
     const reorderPoint = normalizeReorderPointValue(item.reorderPoint) ?? 0;
     const itemUrl = `${baseUrl}/items/${item.id}/edit`;
-    const logoPath = path.join(
-      global.__images_dirname || '',
-      '/bigcapital.png',
-    );
 
     const mail = new Mail()
       .setSubject(`Low stock alert: ${item.name}`)
       .setView('mail/ItemReorderPoint.html')
       .setTo(recipient)
-      .setAttachments([
-        {
-          filename: 'evenbooks-logo.png',
-          path: logoPath,
-          cid: 'evenbooks_logo',
-        },
-      ])
       .setData({
         companyName: tenant?.metadata?.name ?? '',
         itemName: item.name ?? '',
@@ -200,7 +188,6 @@ export class ItemReorderPointNotificationService {
         quantityOnHand: this.formatQuantity(quantityOnHand),
         reorderPoint: this.formatQuantity(reorderPoint),
         itemUrl,
-        root: logoPath,
       });
 
     await this.mailTransporter.send(mail);

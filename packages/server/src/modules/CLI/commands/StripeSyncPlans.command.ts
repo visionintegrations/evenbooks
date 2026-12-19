@@ -11,7 +11,7 @@ const STRIPE_API_VERSION = '2024-06-20' as Stripe.LatestApiVersion;
 @Command({
   name: 'stripe:sync-plans',
   description:
-    'Provision Stripe products and prices for the Bigcapital Cloud plan catalog.',
+    'Provision Stripe products and prices for the cloud plan catalog.',
 })
 export class StripeSyncPlansCommand extends BaseCommand {
   constructor(configService: ConfigService) {

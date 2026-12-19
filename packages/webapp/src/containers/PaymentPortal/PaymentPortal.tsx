@@ -197,7 +197,7 @@ export function PaymentPortal() {
         </Stack>
 
         <Text className={clsx(Classes.TEXT_MUTED, styles.buyNote)}>
-          By confirming your payment, you allow Bigcapital Technology, Inc. to
+          By confirming your payment, you allow Maple Street Supply, Inc. to
           charge you for this payment and save your payment information in
           accordance with their terms.
         </Text>
@@ -211,7 +211,7 @@ export function PaymentPortal() {
         ></Box>
 
         <Stack spacing={0} className={styles.footerText}>
-          © 2024 Bigcapital Technology, Inc.
+          © 2024 Maple Street Supply, Inc.
           <br />
           All rights reserved.
         </Stack>

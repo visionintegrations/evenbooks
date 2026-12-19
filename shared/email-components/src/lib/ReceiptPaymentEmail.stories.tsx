@@ -1,11 +1,11 @@
-import { Meta, StoryFn } from '@storybook/react';
+import { Meta, StoryFn } from "@storybook/react";
 import {
   ReceiptEmailTemplate,
   ReceiptEmailTemplateProps,
-} from './ReceiptPaymentEmail';
+} from "./ReceiptPaymentEmail";
 
 export default {
-  title: 'Email/ReceiptPaymentEmail',
+  title: "Email/ReceiptPaymentEmail",
   component: ReceiptEmailTemplate,
 } as Meta;
 
@@ -27,7 +27,7 @@ From your online payment page you can print a PDF or view your outstanding bills
 If you have any questions, please let us know.
 
 Thanks,
-Bigcapital`,
-  adjustment: '$100.00',
-  discount: '$100.00',
+Maple Street Supply`,
+  adjustment: "$100.00",
+  discount: "$100.00",
 };

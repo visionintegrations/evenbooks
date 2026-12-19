@@ -193,7 +193,7 @@ rights could link an arbitrary invoice into `qbo-csv`: a later migration commit 
 (hijack), and M2's conversion-date conflict check (`OpeningBalancesService.conflicts`, which excludes transactions
 linked under the migration source) would ignore it, letting an opening balance post over real activity.
 
-Change (Evenbooks-owned files, no UPSTREAM_DIFF line): add `isReservedSource(s)` = `/^qbo(-|$)/i` on the trimmed
+Change (Evenbooks-owned files, no the git history line): add `isReservedSource(s)` = `/^qbo(-|$)/i` on the trimmed
 value, exported from `ExternalIds.service.ts` next to `normaliseKey`; `migrationSource` keeps its stricter regex.
 In the controller (HTTP boundary only, so `QboImportService`/`OpeningBalancesService` calls to the service are
 unaffected) refuse with `400 EXTERNAL_SOURCE_RESERVED` ("Sources starting with qbo are reserved for QuickBooks

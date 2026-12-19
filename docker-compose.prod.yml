@@ -1,4 +1,4 @@
-# This is a production version of the Bigcapital docker-compose.yml file.
+# This is a production version of the docker-compose.yml file.
 #
 # Environment strategy:
 # - `.env` (next to this file) is the single source of truth. Services that

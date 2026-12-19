@@ -1,6 +1,6 @@
 # Evenbooks engine: REST API inventory
 
-_Written 2026-12-12 against `phase0/foundation` (upstream Bigcapital `e4ecd9f4a` + Evenbooks Phase 0). Audience: whoever builds
+_Written 2026-12-12 against `phase0/foundation` (upstream engine `e4ecd9f4a` + Evenbooks Phase 0). Audience: whoever builds
 `packages/web` and the integration API on top of the engine._
 
 **Sources.** Endpoint tables are generated from the committed OpenAPI document `shared/sdk-ts/openapi.json`
@@ -1178,7 +1178,7 @@ PDFs: `GET /{doc}/{id}` with `accept: application/pdf`.
 | Method | Path (under `/api`)                     | Summary                                                  | Notes |
 | ------ | --------------------------------------- | -------------------------------------------------------- | ----- |
 | GET    | `/subscription`                         | Get all subscriptions for the current tenant             |       |
-| GET    | `/subscription/plans`                   | Get the Bigcapital Cloud plan catalog                    |       |
+| GET    | `/subscription/plans`                   | Get the plan catalog                                     |       |
 | POST   | `/subscription/stripe/checkout_session` | Create a hosted checkout session for a subscription plan |       |
 | POST   | `/subscription/stripe/portal_session`   | Create a billing portal session                          |       |
 | POST   | `/subscription/stripe/sync`             | Synchronize a completed hosted checkout session          |       |

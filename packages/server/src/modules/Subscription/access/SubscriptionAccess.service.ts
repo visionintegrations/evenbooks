@@ -23,7 +23,7 @@ export class SubscriptionAccessService {
   ) {}
 
   /**
-   * Whether the current installation is Bigcapital Cloud.
+   * Whether the current installation is a hosted cloud deployment.
    */
   public isCloud(): boolean {
     return this.configService.get<boolean>('cloud.hostedOnCloud') === true;
@@ -67,7 +67,7 @@ export class SubscriptionAccessService {
     options: RequireSubscriptionFeatureOptions = {},
     isWrite: boolean = true,
   ): Promise<void> {
-    // Subscription plans only exist on Bigcapital Cloud. Self-hosted
+    // Subscription plans only exist on hosted deployments. Self-hosted
     // installations keep their existing feature-flag behavior.
     if (!this.isCloud()) {
       if (options.allowSelfHosted !== false) return;

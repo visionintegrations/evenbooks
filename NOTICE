@@ -6,8 +6,7 @@ Copyright (C) Bigcapital Technologies and contributors, licensed under the
 GNU Affero General Public License v3.0. Evenbooks is distributed under the same licence.
 
 Modified by the Evenbooks contributors starting 2026-12-12 (rebranding, new modules, new web
-application). Every modification is recorded in the git history and summarised in
-docs/evenbooks/UPSTREAM_DIFF.md.
+application). Every modification is recorded in the git history.
 
 If you run a modified version of Evenbooks as a network service, AGPL-3.0 section 13 requires
 you to offer your users the corresponding source code.

@@ -251,7 +251,7 @@ If every item above lands, the PR flips the Milestone 7 portal row from ‚óê to ‚
 running in CI." The open items in KNOWN_ISSUES (Stripe sandbox run, disputes, deposited-refund rule Q3) stay listed
 there as known limits. They do not block the row.
 
-## Upstream files edited (each gets a row in `UPSTREAM_DIFF.md`)
+## Upstream files edited (a note in the commit message)
 
 | File                                                                        | Change                                                      |
 | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -281,7 +281,7 @@ touched.
 7. Playwright additions (Viewed in `portal.spec.ts`, fee void in `online-refund.spec.ts`, strict-mode env in helpers).
 8. `web-e2e.yml` (section 3). Push, get two consecutive green runs, then remove the KNOWN_ISSUES quarantine entries.
    Update KNOWN_ISSUES: close the M7b "Viewed not built" line and the M7d "fee void has no web control" line, and
-   move the deferred items above into their sections. Add the `UPSTREAM_DIFF.md` rows and flip the `ROADMAP.md` row.
+   move the deferred items above into their sections. Add a note in the commit message and flip the `ROADMAP.md` row.
 9. Before calling it done (AGENTS rule 2): the targeted server specs, the web vitest, the full web Playwright suite
    on a slot with Gotenberg and the test provider, and `python scripts/evenbooks/accounting_invariants.py <api>`
    (all `m7*` checks green).

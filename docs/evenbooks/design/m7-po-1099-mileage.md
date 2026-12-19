@@ -535,7 +535,7 @@ Each slice adds its own section before the summary (keep-both on rebases):
   the same state as its charge. Live worked example: 120 mi × 0.80 → invoice posts A/R and income +96.00, the trip
   refuses edit/delete (`TRIP_BILLED`), and voiding the invoice reverses both and releases the trip.
 
-## Upstream files touched (each gets an `UPSTREAM_DIFF.md` row)
+## Upstream files touched (each gets a note in the commit message)
 
 | Slice | File                                                                                                   | Why                                                                                                         |
 | ----- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |

@@ -15,7 +15,7 @@ Branch `ws/c1-bank-feed`. Design: `docs/evenbooks/design/c1-bank-feed.md`. Writt
   - Rule settings: auto-add, exclude, split by % or amount, and a test endpoint.
   - Reconcile extras: service charge and interest postings, the report, and audit entries on finish/undo.
   - Endpoints: `/api/ob/bank-feed/*`, `/api/ob/bank-rules/*`, `/api/ob/reconciliations/:id/{adjustments,report}`.
-  - Upstream edits are logged in `UPSTREAM_DIFF.md` (2026-12-16 rows).
+  - Upstream edits are noted in the commit message (2026-12-16 rows).
 - **Tests**: 59 jest tests pass in `src/modules/ob/BankFeed` (parsers, posting utils, deposit-match guard).
   Server `tsc` and eslint are clean.
 - **Security review fixes** (commit d9caa6346):
@@ -63,7 +63,7 @@ Items 1-4 of the previous list are done (see "Done since the crash" below). What
 
 - **Match guard (blocker)**: `POST ob/bank-feed/transactions/:id/match` now runs `BankFeedPostingService.match()`:
   `lockReviewLine()` (FOR UPDATE, must be For review), then the engine match in the same transaction. The engine's
-  `MatchBankTransactions.matchTransaction` got an optional `trx` (logged in UPSTREAM_DIFF).
+  `MatchBankTransactions.matchTransaction` got an optional `trx` (noted in the commit message).
 - **Upload size**: `bodyLimit.ts` mounts a 7 MB JSON parser on `/api/ob/bank-feed/imports*` only (called from
   `main.ts` before Nest's global parsers). Gotcha: the wrapper must not be named `jsonParser`, or Nest thinks
   JSON parsing is already set up and skips its global parser, so every other route gets no body.

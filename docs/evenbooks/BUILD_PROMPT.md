@@ -20,18 +20,18 @@ platform.** That means the same navigation, "+ New" menu, form layouts, terminol
 workflow, with their QuickBooks data imported and tied out to the cent. Copy familiarity, not trade dress: our own
 name, logo, colors and icons. Mention "QuickBooks" only in factual statements such as "import from QuickBooks Online".
 
-## Strategy: fork Bigcapital's engine, build a new QuickBooks-familiar front end (ADR-001)
+## Strategy: fork the upstream engine, build a new QuickBooks-familiar front end (ADR-001)
 
 See `PLAN.md` for the evidence and the options weighed. In short:
 
-- Fork **Bigcapital** (`github.com/bigcapitalhq/bigcapital`, AGPL-3.0) with full history.
+- Fork the upstream open-source engine (AGPL-3.0) with full history.
 - **Keep its server**: NestJS, about 90 modules, a verified double-entry engine, 20+ reports, banking, reconciliation,
   recurring invoices, budgets, audit logs, webhooks.
 - **Build a new web app** (`packages/web`) shaped like QuickBooks Online on top of the server's REST/OpenAPI API.
   Serve the upstream Zoho-style UI at `/classic` until the new app covers everything, then remove it.
 - **Add the missing server modules** under `packages/server/src/modules/ob/`.
-- Rebrand every user-visible "Bigcapital" string. Turn third-party telemetry (PostHog, New Relic) off by default.
-- Keep upstream edits minimal and logged in `docs/UPSTREAM_DIFF.md`. Sync upstream monthly in its own PR.
+- Rename every user-visible upstream product name to Evenbooks. Turn third-party telemetry (PostHog, New Relic) off by default.
+- Keep upstream edits minimal and noted in the commit message. Sync upstream monthly in its own PR.
 - Watch `modules/EE/`: upstream says those modules "may be enterprise-only". Anything we depend on is AGPL in our
   fork today, so we own it from here on.
 
@@ -51,7 +51,7 @@ Alternatives considered and rejected:
    "+ New" menu groups, each form's fields and order, list columns and filters, report center and report names,
    banking tabs, settings, keyboard shortcuts, terminology). Map each item to an Evenbooks route and server API, and
    mark any server gap.
-3. Write `docs/GAP_ANALYSIS.md`: one row per feature in the catalogue below. Columns: _Bigcapital has it?
+3. Write `docs/GAP_ANALYSIS.md`: one row per feature in the catalogue below. Columns: _Upstream has it?
    (yes / partial / no)_, _evidence (file or screen)_, _work needed_, _priority (P0–P3)_. Verify every "yes" by
    using the feature, not by reading the README.
 4. Write `docs/ARCHITECTURE.md`: how `ob/` modules plug into the NestJS server, the tenancy model, job queue, PDF
@@ -174,7 +174,7 @@ invoicing and time entry on a phone. Dark mode. Design the whole information arc
 - Correctness first. Money is stored as integer minor units or fixed decimals, never floats. Every posted transaction must balance (DB-level check + service-level assertion). Posted entries are never hard-deleted: void or reverse them, and keep the audit trail.
 - **Accounting invariant test suite** that runs in CI: trial balance always nets to zero; AR/AP subledgers tie to their control accounts; bank reconciliation is idempotent; report totals equal the sum of their drill-downs; multi-currency revaluation round-trips.
 - TDD for every accounting rule. Playwright end-to-end tests for the core flows: estimate → deposit → invoice → payment → bank match → reconcile → P&L. Run them for real before claiming anything works.
-- Follow Bigcapital's existing code conventions. New features go in their own modules where possible.
+- Follow the engine's existing code conventions. New features go in their own modules where possible.
 - Secrets only in environment variables or a secret store. Nothing sensitive in git.
 - Repo instructions go in `AGENTS.md`. `CLAUDE.md` contains only `@AGENTS.md`.
 - Feature branches and PRs. Never commit straight to main.
