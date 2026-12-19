@@ -93,6 +93,8 @@ Three things differ:
   reactivation the owner has to ask again. If the deletion is already running, the suspend waits for it and answers
   `COMPANY_NOT_FOUND`.
 - Ledger analytics jobs are dropped, and the company's analytics are rebuilt within about 10 minutes of reactivation.
+  The company is marked for this in Redis. If that mark is lost, the rebuild waits for the daily run at 03:00 (server
+  time).
 - A job that does not say which company it is for never runs. After an hour it fails, and is kept with the failed jobs.
 
 Waiting jobs live in Redis only, and `backup.py` does not include Redis. After a restore, or if Redis loses its data,
