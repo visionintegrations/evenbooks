@@ -167,6 +167,7 @@ import { ObInventoryAdjustmentsModule } from '../ob/InventoryAdjustments/ObInven
 import { ObFormStylesModule } from '../ob/FormStyles/FormStyles.module';
 import { ObFxModule } from '../ob/Fx/Fx.module';
 import { ObCompaniesModule } from '../ob/Companies/Companies.module';
+import { ObSystemAdminModule } from '../ob/SystemAdmin/SystemAdmin.module';
 
 @Module({
   imports: [
@@ -378,6 +379,7 @@ import { ObCompaniesModule } from '../ob/Companies/Companies.module';
     ObFormStylesModule,
     ObFxModule,
     ObCompaniesModule,
+    ObSystemAdminModule,
   ],
   controllers: [AppController],
   providers: [
