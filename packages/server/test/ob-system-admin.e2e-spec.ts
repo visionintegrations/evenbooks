@@ -631,6 +631,7 @@ describe('System admin API (e2e)', () => {
       const key = `bc_${randomBytes(16).toString('hex')}`;
       await knex('api_keys').insert({
         keyHash: createHash('sha256').update(key).digest('hex'),
+        keyPrefix: key.slice(0, 8),
         name: 'Test',
         userId: member.id,
         tenantId: member.tenantId,
