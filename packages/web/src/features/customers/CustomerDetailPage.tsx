@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { withOverdueFromInvoices } from './customer-money-bar';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronDown, Mail, MapPin, Phone } from 'lucide-react';
@@ -77,6 +78,8 @@ function fromTxn(r: SalesTxnRow): TxnRow {
 export function CustomerDetailPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const customer = useQuery(q.customer(id));
+  // The engine's customer has no overdue figure; the transaction list below reads the same invoices.
+  const invoices = useQuery(q.invoices(id)).data;
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -88,7 +91,12 @@ export function CustomerDetailPage() {
   if (customer.isError)
     return <LoadError className="mt-10" error={customer.error} onRetry={() => void customer.refetch()} />;
   if (!customer.data) return <Loading label="Loading customer…" />;
-  const c = customer.data;
+  const c = sample
+    ? customer.data
+    : {
+        ...customer.data,
+        overdueBalance: withOverdueFromInvoices([customer.data], invoices, todayIso())[0]!.overdueBalance,
+      };
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">

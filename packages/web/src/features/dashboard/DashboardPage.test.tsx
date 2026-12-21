@@ -51,6 +51,17 @@ describe('Home with the real engine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('every shortcut opens a screen that exists, not the "not built yet" page', async () => {
+    engine();
+    const { container } = renderRoute(DashboardPage, { routePath: '/dashboard' });
+    await screen.findByText('No expenses this month.');
+    const hrefs = [...container.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(
+      expect.arrayContaining(['/invoices/new', '/expenses/new', '/receive-payment', '/pay-bills']),
+    );
+    expect(hrefs.filter((h) => h?.startsWith('/new/'))).toEqual([]);
+  });
+
   it('a new company shows zeros, the user name and next steps, and no sample figures', async () => {
     engine();
     const { container } = renderRoute(DashboardPage, { routePath: '/dashboard' });
