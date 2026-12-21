@@ -63,6 +63,9 @@ export function customerMoneyBar(
 /** Delivered, not fully paid. */
 export const isOpenInvoice = (i: InvoiceSummary): boolean => Boolean(i.delivered) && i.balance > 0;
 
+/** Credit not voided and not yet fully applied or refunded. */
+export const isOpenCredit = (m: CreditMemoSummary): boolean => !m.voided && m.remaining > 0;
+
 /** Open and due before `today`. */
 export const isOverdueInvoice = (i: InvoiceSummary, today: string): boolean =>
   isOpenInvoice(i) && i.dueDate < today;

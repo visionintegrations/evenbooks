@@ -77,4 +77,19 @@ describe('Combobox with thousands of options', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onChange).toHaveBeenCalledWith('2999');
   });
+
+  it('puts an exact name first when more names contain it than are drawn', () => {
+    const lees = Array.from({ length: 150 }, (_, i) => ({ value: String(i), label: `Ashlee ${i}` }));
+    render(
+      <Combobox
+        options={[...lees, { value: 'p', label: 'Lee Park' }, { value: 'x', label: 'Lee' }]}
+        value=""
+        onChange={() => {}}
+        ariaLabel="Pick"
+      />,
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: 'Pick' }), { target: { value: 'Lee' } });
+    const drawn = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(drawn.slice(0, 2)).toEqual(['Lee', 'Lee Park']);
+  });
 });

@@ -63,7 +63,17 @@ export function Combobox({
       : options;
   }, [options, text]);
   // Thousands of rows make opening and arrow keys slow, so only the first matches are drawn; typing finds the rest.
-  const visible = filtered.length > MAX_VISIBLE ? filtered.slice(0, MAX_VISIBLE) : filtered;
+  // When the list is cut, an exact name and then names starting with the text come first, so they are never cut off.
+  const visible = useMemo(() => {
+    if (filtered.length <= MAX_VISIBLE) return filtered;
+    const s = (text ?? '').trim().toLowerCase();
+    if (!s) return filtered.slice(0, MAX_VISIBLE);
+    const rank = (o: ComboOption) => {
+      const label = o.label.toLowerCase();
+      return label === s ? 0 : label.startsWith(s) ? 1 : 2;
+    };
+    return [...filtered].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_VISIBLE);
+  }, [filtered, text]);
   const total = visible.length + (onAddNew ? 1 : 0);
 
   const commit = (index: number) => {

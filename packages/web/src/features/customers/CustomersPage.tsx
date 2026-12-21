@@ -37,6 +37,7 @@ import {
   customerMoneyBar,
   hasForeignCustomer,
   withOverdueFromInvoices,
+  isOpenCredit,
   isOpenInvoice,
   isOverdueInvoice,
 } from './customer-money-bar';
@@ -119,7 +120,11 @@ export function CustomersPage() {
   const foreignCustomers = hasForeignCustomer(customers, fxSettings);
   // Every invoice and credit memo (all pages), so no older open balance or credit is left out.
   const invoices = useMemo(() => allInvoices.data ?? [], [allInvoices.data]);
-  const { data: credits = [] } = useQuery({ ...sfq.allCreditMemos(), enabled: foreignCustomers });
+  const { data: credits = [] } = useQuery({
+    ...sfq.allCreditMemos(),
+    enabled: foreignCustomers || !sample,
+    retry: false,
+  });
   const bar = useMemo(
     () =>
       customerMoneyBar(
@@ -170,7 +175,7 @@ export function CustomersPage() {
       amount: bar.open.amount,
       unconverted: bar.open.unconverted,
       count: allInvoices.data
-        ? allInvoices.data.filter(isOpenInvoice).length + credits.length
+        ? allInvoices.data.filter(isOpenInvoice).length + credits.filter(isOpenCredit).length
         : count(SEGMENT_FILTERS.open),
       tone: 'warning',
     },

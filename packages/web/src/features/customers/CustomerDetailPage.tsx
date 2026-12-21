@@ -78,12 +78,12 @@ function fromTxn(r: SalesTxnRow): TxnRow {
 export function CustomerDetailPage() {
   const { id } = useParams({ strict: false }) as { id: string };
   const customer = useQuery(q.customer(id));
-  // The engine's customer has no overdue figure; the transaction list below reads the same invoices.
-  const invoices = useQuery(q.invoices(id)).data;
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [sharing, setSharing] = useState(false);
   const sample = useIsSampleData();
+  // The engine's customer has no overdue figure. Every invoice (all pages), as the oldest are the likeliest overdue.
+  const invoices = useQuery({ ...q.allInvoices(), enabled: !sample }).data;
   const queryClient = useQueryClient();
   const modules = useQuery(sq.modules()).data;
   const fx = useQuery(fxQ.settings()).data;
@@ -91,12 +91,13 @@ export function CustomerDetailPage() {
   if (customer.isError)
     return <LoadError className="mt-10" error={customer.error} onRetry={() => void customer.refetch()} />;
   if (!customer.data) return <Loading label="Loading customer…" />;
-  const c = sample
-    ? customer.data
-    : {
-        ...customer.data,
-        overdueBalance: withOverdueFromInvoices([customer.data], invoices, todayIso())[0]!.overdueBalance,
-      };
+  const c = customer.data;
+  // Null until the invoices are read (or when they cannot be), so a missing figure never shows as $0.00.
+  const overdue = sample
+    ? c.overdueBalance
+    : invoices
+      ? withOverdueFromInvoices([c], invoices, todayIso())[0]!.overdueBalance
+      : null;
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
@@ -132,7 +133,9 @@ export function CustomerDetailPage() {
             <dt className="text-xs font-semibold uppercase tracking-wide text-muted">Open balance</dt>
             <dd className="num text-2xl font-semibold">{contactAmountText(c.openBalance, c.currency, fx)}</dd>
             <dt className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">Overdue</dt>
-            <dd className="num text-lg text-danger">{contactAmountText(c.overdueBalance, c.currency, fx)}</dd>
+            <dd className="num text-lg text-danger">
+              {overdue === null ? '–' : contactAmountText(overdue, c.currency, fx)}
+            </dd>
           </dl>
           <div className="flex gap-2">
             <Button onClick={() => setEditing(true)}>Edit</Button>

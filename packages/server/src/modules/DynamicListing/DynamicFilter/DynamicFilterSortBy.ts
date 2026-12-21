@@ -74,6 +74,7 @@ export class DynamicFilterSortBy extends DynamicFilterRoleAbstractor {
     if (typeof field.sortCustomQuery !== 'undefined') {
       return (builder) => {
         field.sortCustomQuery(builder, { ...this.sortRole, order: safeOrder });
+        builder.orderBy(`${this.tableName}.id`, safeOrder);
       };
     }
 

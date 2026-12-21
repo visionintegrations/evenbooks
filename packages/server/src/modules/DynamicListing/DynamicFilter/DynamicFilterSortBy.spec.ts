@@ -16,4 +16,26 @@ describe('DynamicFilterSortBy', () => {
       ['contacts.id', 'ASC'],
     ]);
   });
+
+  it('adds the id after a custom sort, such as status', () => {
+    const model = {
+      tableName: 'bills',
+      getField: () => ({
+        column: 'status',
+        fieldType: 'enumeration',
+        sortCustomQuery: (q, role) => q.orderByRaw(`status ${role.order}`),
+      }),
+    };
+    const sort = new DynamicFilterSortBy('status', 'desc');
+    sort.setModel(model as any);
+    const calls: string[] = [];
+    const builder = {
+      orderByRaw: (sql: string) => calls.push(sql),
+      orderBy: (column: string, order: string) =>
+        calls.push(`${column} ${order}`),
+    };
+
+    sort.buildQuery()(builder as any);
+    expect(calls).toEqual(['status DESC', 'bills.id DESC']);
+  });
 });
