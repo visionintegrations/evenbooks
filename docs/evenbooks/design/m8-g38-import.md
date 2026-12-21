@@ -196,7 +196,7 @@ expense payee must be a vendor; receipts closed, credit memos open, estimates de
   The dry run shows the `IMP-` number and refuses it (`DOCUMENT_NUMBER_EXISTS`) when a journal not imported from this
   source has it; an auto number is taken at commit, so the dry run shows none. Re-committing edits the linked journal
   without sending a number, so it keeps the one it got.
-- **Large files**: a commit stops starting new transactions after ~20 seconds and returns `next_batch_start` (the
+- **Large files**: a commit stops starting new transactions after ~10 seconds and returns `next_batch_start` (the
   index of the first transaction not processed; `null` when done). The client sends `batch_start` to continue; every
   request re-reads and re-validates the whole file (refusal is all-or-nothing, as before) and skips the transactions
   before `batch_start`. The web wizard loops until done. Safe to stop and resume because posting is idempotent.

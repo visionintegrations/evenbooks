@@ -86,6 +86,23 @@ describe('planTxnRows: journal entries', () => {
     expect(rows[1].data.totalCents).toBe(30000);
   });
 
+  it('shortens a memo or description over 255 characters and says so', () => {
+    const rows = plan('journal-entries', [
+      'Journal no,Date,Account,Debit,Credit,Description,Memo',
+      `J1,2025-01-01,Checking,5.00,,${'é'.repeat(256)},${'m'.repeat(300)}`,
+      `J1,2025-01-01,Sales,,5.00,${'🎵'.repeat(255)},`,
+    ]);
+    expect(codes(rows)).toEqual([[]]);
+    const [first, second] = rows[0].doc.lines;
+    expect(first.description).toBe(`${'é'.repeat(254)}…`);
+    expect(second.description).toBe('🎵'.repeat(255));
+    expect(rows[0].doc.memo).toBe(`${'m'.repeat(254)}…`);
+    expect(rows[0].warnings).toEqual([
+      'The memo is longer than 255 characters and will be shortened.',
+      'Row 2: the description is longer than 255 characters and will be shortened.',
+    ]);
+  });
+
   it('rejects unbalanced, one-sided, single-line and A/R lines without a name', () => {
     const rows = plan('journal-entries', [
       'Journal no,Date,Account,Debit,Credit,Name',

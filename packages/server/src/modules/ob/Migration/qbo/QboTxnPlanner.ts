@@ -609,6 +609,24 @@ function lineExtras(
   }
 }
 
+/** The engine's journal description, line note and ledger note columns are varchar(255). */
+const MAX_JOURNAL_TEXT = 255;
+
+function journalText(
+  text: string | undefined,
+  label: string,
+  warnings: string[],
+): string | undefined {
+  // By code point, as MySQL counts; a surrogate pair is never split.
+  if (!text || text.length <= MAX_JOURNAL_TEXT) return text || undefined;
+  const chars = Array.from(text);
+  if (chars.length <= MAX_JOURNAL_TEXT) return text;
+  warnings.push(
+    `${label} is longer than ${MAX_JOURNAL_TEXT} characters and will be shortened.`,
+  );
+  return `${chars.slice(0, MAX_JOURNAL_TEXT - 1).join('')}…`;
+}
+
 function planJournal(
   g: Group,
   h: Record<string, string>,
@@ -617,6 +635,7 @@ function planJournal(
   warnings: string[],
 ) {
   const errors = g.errors;
+  doc.memo = journalText(doc.memo, 'The memo', warnings);
   if (
     h.txnType &&
     !['journalentry', 'journal'].includes(normaliseHeader(h.txnType))
@@ -719,7 +738,11 @@ function planJournal(
       row: r.row,
       accountId: account?.id,
       contactId,
-      description: cellText(r.cells.description) || undefined,
+      description: journalText(
+        cellText(r.cells.description),
+        `Row ${r.row}: the description`,
+        warnings,
+      ),
       debitCents: debit > 0 ? debit : 0,
       creditCents: credit > 0 ? credit : 0,
       amountCents: debit > 0 ? debit : credit,

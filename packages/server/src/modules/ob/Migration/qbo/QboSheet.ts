@@ -1,5 +1,6 @@
 import { inflateRawSync } from 'node:zlib';
 import * as XLSX from 'xlsx';
+import { fillUncachedFormulas } from './sheetFormulas';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   BoundedSheetError,
@@ -200,6 +201,7 @@ export function readSheetMatrix(buffer: Buffer): CellValue[][] {
         sheetRows: MAX_SHEET_ROWS + HEADER_SCAN_ROWS + 1,
       });
       sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (sheet) fillUncachedFormulas(sheet);
     } catch {
       throw unreadable();
     }
