@@ -83,6 +83,10 @@ export class InviteTenantUserService {
     // Retrieve the user by id or throw not found service error.
     const user = await this.getUserByIdOrThrowError(userId);
 
+    // Evenbooks: a deactivated user gets no new link; it could not sign in.
+    if (!user.active) {
+      throw new ServiceError(ERRORS.USER_ALREADY_INACTIVE);
+    }
     // Validate the user is not invited recently.
     this.validateUserInviteThrottle(user);
 
