@@ -9,6 +9,7 @@ import { LIST_LIMIT } from '../types';
 import { docFxFields } from '@/features/currencies/doc-fx';
 import { baseCurrency } from './catalog';
 import { request } from './http';
+import { allContacts } from './paging';
 import { mapVendor, type RawVendor } from './purchases';
 
 interface RawVendorDetail extends RawVendor {
@@ -21,18 +22,11 @@ interface RawVendorDetail extends RawVendor {
   billingAddressCountry?: string | null;
 }
 
-async function fetchVendorRows(inactive: boolean): Promise<RawVendor[]> {
-  const res = await request<{ data: RawVendor[] }>('GET', '/api/vendors', {
-    query: { page: 1, page_size: LIST_LIMIT, ...(inactive ? { inactive_mode: true } : {}) },
-  });
-  return res.data ?? [];
-}
-
 /** Every vendor, active and inactive (the engine lists them separately), sorted by name. */
 export async function listAllVendors(): Promise<Vendor[]> {
   const [active, inactive, home] = await Promise.all([
-    fetchVendorRows(false),
-    fetchVendorRows(true),
+    allContacts<RawVendor>('/api/vendors'),
+    allContacts<RawVendor>('/api/vendors', true),
     baseCurrency().catch(() => ''),
   ]);
   const byId = new Map<string, Vendor>();

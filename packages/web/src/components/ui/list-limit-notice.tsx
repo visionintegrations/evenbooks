@@ -4,7 +4,6 @@ import { q } from '@/data/queries';
 import { LIST_LIMIT, type ListTotals } from '@/data/types';
 
 const LABEL: Record<keyof ListTotals, string> = {
-  customers: 'customers',
   invoices: 'invoices',
   payments: 'payments',
   salesReceipts: 'sales receipts',

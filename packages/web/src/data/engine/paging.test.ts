@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSession } from '@/lib/auth/session';
 import { stubEngine } from '@/test/stub-engine';
 import { engineSource } from './index';
+import { listVendors } from './purchases';
 import { engineSalesForms } from './sales-forms';
+import { listAllVendors } from './vendors';
 
 const pageOf = (req: Request) => Number(new URL(req.url).searchParams.get('page') ?? 1);
 const pathOf = (req: Request) => new URL(req.url).pathname;
@@ -65,5 +67,30 @@ describe('reading every page of an engine list', () => {
     const memos = await engineSalesForms.creditMemos({ all: true });
     expect(memos.map((m) => m.number)).toEqual(['CM-1', 'CM-2']);
     expect(calls.filter((c) => c.path === '/api/credit-notes')).toHaveLength(3);
+  });
+
+  it('customers, vendors and the vendor picker hold every record, read in name order', async () => {
+    const total = 2161;
+    const calls = stubEngine((req) => {
+      const url = new URL(req.url);
+      if (!['/api/customers', '/api/vendors'].includes(url.pathname)) return { body: { data: [] } };
+      if (url.searchParams.get('inactive_mode')) return { body: { data: [], pagination: { total: 0 } } };
+      const from = (pageOf(req) - 1) * 1000;
+      const data = Array.from({ length: Math.max(0, Math.min(1000, total - from)) }, (_, i) => ({
+        id: from + i + 1,
+        display_name: `Contact ${String(from + i + 1).padStart(4, '0')}`,
+      }));
+      return { body: { data, pagination: { total } } };
+    });
+
+    const customers = await engineSource.customers();
+    expect(customers).toHaveLength(total);
+    expect(customers.at(-1)?.displayName).toBe('Contact 2161');
+    expect(await listAllVendors()).toHaveLength(total);
+    expect(await listVendors()).toHaveLength(total);
+
+    const lists = calls.filter((c) => ['/api/customers', '/api/vendors'].includes(c.path));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const c of lists) expect(new URLSearchParams(c.search).get('column_sort_by')).toBe('display_name');
   });
 });
