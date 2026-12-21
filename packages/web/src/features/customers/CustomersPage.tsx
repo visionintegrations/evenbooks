@@ -33,7 +33,13 @@ import { todayIso } from '@/lib/dates';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
-import { customerMoneyBar, hasForeignCustomer, withOverdueFromInvoices } from './customer-money-bar';
+import {
+  customerMoneyBar,
+  hasForeignCustomer,
+  withOverdueFromInvoices,
+  isOpenInvoice,
+  isOverdueInvoice,
+} from './customer-money-bar';
 
 type Segment = 'estimates' | 'unbilled' | 'overdue' | 'open' | 'paid';
 
@@ -51,7 +57,7 @@ export function CustomersPage() {
   const toast = useToast();
   const sample = useIsSampleData();
   // Every invoice (all pages, read once here): overdue balances count invoices past the engine's first page, and
-  // foreign customers' figures come from them too. The shared customers query stays a single page for pickers.
+  // foreign customers' figures come from them too.
   const allInvoices = useQuery({ ...q.allInvoices(), enabled: !sample });
   const customers = useMemo(
     () => withOverdueFromInvoices(customersQuery.data ?? [], allInvoices.data, todayIso()),
@@ -151,7 +157,10 @@ export function CustomersPage() {
       label: 'Overdue invoices',
       amount: bar.overdue.amount,
       unconverted: bar.overdue.unconverted,
-      count: count(SEGMENT_FILTERS.overdue),
+      // The label says invoices, so count those; sample data has no invoice list here.
+      count: allInvoices.data
+        ? allInvoices.data.filter((i) => isOverdueInvoice(i, todayIso())).length
+        : count(SEGMENT_FILTERS.overdue),
       tone: 'danger',
     },
     {
@@ -160,7 +169,9 @@ export function CustomersPage() {
       label: 'Open invoices and credits',
       amount: bar.open.amount,
       unconverted: bar.open.unconverted,
-      count: count(SEGMENT_FILTERS.open),
+      count: allInvoices.data
+        ? allInvoices.data.filter(isOpenInvoice).length + credits.length
+        : count(SEGMENT_FILTERS.open),
       tone: 'warning',
     },
     {

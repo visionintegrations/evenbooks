@@ -76,6 +76,8 @@ describe('<CustomersPage /> overdue figures', () => {
     const bar = await screen.findByRole('group', { name: 'Money bar' }, WAIT);
     const overdueButton = await within(bar).findByRole('button', { name: /1 OVERDUE INVOICES/ }, WAIT);
     expect(overdueButton).toHaveTextContent('$345');
+    // Invoices are counted, not the two customers they belong to.
+    expect(within(bar).getByRole('button', { name: /1001 OPEN INVOICES AND CREDITS/ })).toBeInTheDocument();
     // The full list is read once: page 2 only by the all-pages query.
     const page2 = calls.filter(
       (c) => c.path === '/api/sale-invoices' && new URLSearchParams(c.search).get('page') === '2',
