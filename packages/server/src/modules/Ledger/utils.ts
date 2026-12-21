@@ -2,6 +2,21 @@ import * as moment from 'moment';
 import { AccountTransaction } from '../Accounts/models/AccountTransaction.model';
 import { ILedgerEntry } from './types/Ledger.types';
 
+/** The accounts_transactions `note` column is varchar(255). */
+const MAX_NOTE_LENGTH = 255;
+
+/**
+ * Evenbooks: a line description may be longer than the ledger's note column. The document keeps the whole
+ * text; its ledger copy is shortened, so saving no longer fails. Cut by code point, as MySQL counts.
+ */
+export const ledgerNote = (note?: string): string | undefined => {
+  if (!note || note.length <= MAX_NOTE_LENGTH) return note;
+  const chars = Array.from(note);
+  return chars.length <= MAX_NOTE_LENGTH
+    ? note
+    : `${chars.slice(0, MAX_NOTE_LENGTH - 1).join('')}…`;
+};
+
 export const transformLedgerEntryToTransaction = (
   entry: ILedgerEntry,
 ): Partial<AccountTransaction> => {
@@ -25,7 +40,7 @@ export const transformLedgerEntryToTransaction = (
 
     referenceNumber: entry.referenceNumber,
 
-    note: entry.note,
+    note: ledgerNote(entry.note),
 
     index: entry.index,
     indexGroup: entry.indexGroup,
