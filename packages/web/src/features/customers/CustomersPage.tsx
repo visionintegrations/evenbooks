@@ -282,7 +282,7 @@ export function CustomersPage() {
       ) : null}
       {customersQuery.isPending ? <Loading label="Loading customers…" /> : null}
 
-      <ListLimitNotice lists={['customers', 'invoices', 'payments']} />
+      <ListLimitNotice lists={['invoices', 'payments']} />
       <MoneyBar className="mt-4" segments={segments} active={segment} onSelect={setSegment} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">

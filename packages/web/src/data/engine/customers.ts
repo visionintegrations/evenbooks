@@ -2,8 +2,8 @@
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type { Address, Customer, CustomerDetail, CustomerInput, CustomerProfile, ListTotals } from '../types';
-import { LIST_LIMIT } from '../types';
 import { request } from './http';
+import { allContacts } from './paging';
 import { capabilities } from './capabilities';
 import { baseCurrency } from './catalog';
 import { fetchInvoiceRows, fetchPaymentRows, pageTotal } from './invoices';
@@ -114,43 +114,23 @@ export function mapProfile(p: RawProfile): CustomerProfile {
   };
 }
 
-interface ListResponse<T> {
-  data: T[];
-}
-
-async function fetchCustomerRows(inactive: boolean): Promise<RawCustomer[]> {
-  const res = await request<ListResponse<RawCustomer>>('GET', '/api/customers', {
-    query: { page: 1, page_size: LIST_LIMIT, ...(inactive ? { inactive_mode: true } : {}) },
-  });
-  return res.data ?? [];
-}
-
-async function customerTotal(inactive: boolean): Promise<number> {
-  const res = await request<{ pagination?: { total?: number } }>('GET', '/api/customers', {
-    query: { page: 1, page_size: 1, ...(inactive ? { inactive_mode: true } : {}) },
-  });
-  return res.pagination?.total ?? 0;
-}
-
 /** Engine totals for the list screens' "showing the first N" notice. */
 export async function listTotals(): Promise<ListTotals> {
-  const [active, inactive, invoices, payments, salesReceipts, creditMemos] = await Promise.all([
-    customerTotal(false),
-    customerTotal(true),
+  const [invoices, payments, salesReceipts, creditMemos] = await Promise.all([
     pageTotal('/api/sale-invoices'),
     pageTotal('/api/payments-received'),
     // P4c lists: a failure here only hides their notice (the list query reports its own error).
     pageTotal('/api/sale-receipts').catch(() => 0),
     pageTotal('/api/credit-notes').catch(() => 0),
   ]);
-  return { customers: active + inactive, invoices, payments, salesReceipts, creditMemos };
+  return { invoices, payments, salesReceipts, creditMemos };
 }
 
 export async function listCustomers(): Promise<Customer[]> {
   // The engine lists active and inactive customers separately (inactive_mode).
   const [active, inactive, invoices, payments, home] = await Promise.all([
-    fetchCustomerRows(false),
-    fetchCustomerRows(true),
+    allContacts<RawCustomer>('/api/customers'),
+    allContacts<RawCustomer>('/api/customers', true),
     fetchInvoiceRows(),
     fetchPaymentRows(),
     baseCurrency().catch(() => ''),

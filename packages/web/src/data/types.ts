@@ -272,7 +272,6 @@ export interface Capabilities {
 
 /** Totals the engine reports, to warn when a list shows only the first page. */
 export interface ListTotals {
-  customers: number;
   invoices: number;
   payments: number;
   /** P4c: the engine filters these lists by customer only in the browser, so the limit applies there too. */

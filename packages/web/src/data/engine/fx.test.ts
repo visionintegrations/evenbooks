@@ -194,10 +194,20 @@ describe('multi-currency on the engine (M8-FX slice 3)', () => {
       const p = pathOf(req);
       if (p === 'GET /api/organization/current') return { body: { metadata: { base_currency: 'GBP' } } };
       if (p === 'GET /api/customers') {
-        return { body: { data: [{ id: 1, display_name: 'Ada', currency_code: null, active: true }] } };
+        return {
+          body: {
+            data: [{ id: 1, display_name: 'Ada', currency_code: null, active: true }],
+            pagination: { total: 1 },
+          },
+        };
       }
       if (p === 'GET /api/vendors') {
-        return { body: { data: [{ id: 2, display_name: 'Bolt', currency_code: '', active: true }] } };
+        return {
+          body: {
+            data: [{ id: 2, display_name: 'Bolt', currency_code: '', active: true }],
+            pagination: { total: 1 },
+          },
+        };
       }
       if (p === 'GET /api/sale-invoices' || p === 'GET /api/payments-received') return { body: { data: [] } };
       return undefined;

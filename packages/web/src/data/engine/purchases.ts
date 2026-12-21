@@ -25,7 +25,7 @@ import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
 import { docFxFields, storedRateText } from '@/features/currencies/doc-fx';
 import { baseCurrency } from './catalog';
 import { request } from './http';
-import { allPages } from './paging';
+import { allContacts, allPages } from './paging';
 import { receiptBody } from './purchase-orders';
 
 // --- Vendors -----------------------------------------------------------------------------------------------------
@@ -72,11 +72,11 @@ export function mapVendor(v: RawVendor, home = ''): Vendor {
 }
 
 export async function listVendors(): Promise<Vendor[]> {
-  const [res, home] = await Promise.all([
-    request<{ data: RawVendor[] }>('GET', '/api/vendors', { query: { page: 1, page_size: LIST_LIMIT } }),
+  const [rows, home] = await Promise.all([
+    allContacts<RawVendor>('/api/vendors'),
     baseCurrency().catch(() => ''),
   ]);
-  return (res.data ?? []).map((v) => mapVendor(v, home));
+  return rows.map((v) => mapVendor(v, home));
 }
 
 /** "+ Add new" in the vendor/payee picker: a vendor with just a display name. */
@@ -248,16 +248,10 @@ export function expenseBody(input: ExpenseInput, dims: Dimensions, editing = fal
 
 async function payeeNames(): Promise<Map<string, string>> {
   const [vendors, customers] = await Promise.all([
-    request<{ data: { id: number; displayName: string }[] }>('GET', '/api/vendors', {
-      query: { page: 1, page_size: LIST_LIMIT },
-    }),
-    request<{ data: { id: number; displayName: string }[] }>('GET', '/api/customers', {
-      query: { page: 1, page_size: LIST_LIMIT },
-    }),
+    allContacts<{ id: number; displayName: string }>('/api/vendors'),
+    allContacts<{ id: number; displayName: string }>('/api/customers'),
   ]);
-  return new Map(
-    [...(customers.data ?? []), ...(vendors.data ?? [])].map((c) => [String(c.id), c.displayName]),
-  );
+  return new Map([...customers, ...vendors].map((c) => [String(c.id), c.displayName]));
 }
 
 export async function listExpenses(): Promise<ExpenseSummary[]> {
