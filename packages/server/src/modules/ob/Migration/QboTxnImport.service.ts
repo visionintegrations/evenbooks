@@ -98,8 +98,11 @@ export const TXN_ENTITY: Record<TxnResource, ObEntityType> = {
   'vendor-credits': 'vendor_credit',
 };
 
-/** Slice 2: a commit stops starting transactions after this long and returns next_batch_start. */
-export const COMMIT_BUDGET_MS = 20_000;
+/**
+ * Slice 2: a commit stops starting transactions after this long and returns next_batch_start. Kept under
+ * 15 seconds, the default request timeout of Envoy and other proxies that may sit in front of the server.
+ */
+export const COMMIT_BUDGET_MS = 10_000;
 
 const toCents = (v: unknown) => Math.round(Number(v || 0) * 100);
 

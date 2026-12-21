@@ -43,6 +43,13 @@ static_resources:
                     - name: backend
                       domains: ["*"]
                       routes:
+                        # Imports of thousands of customers, vendors or items run in one request, longer than
+                        # Envoy's 15 s default. Below the 100 s at which Cloudflare gives up.
+                        - match:
+                            prefix: "/api/ob/migration/"
+                          route:
+                            cluster: dynamic_server
+                            timeout: 95s
                         - match:
                             prefix: "/api"
                           route:
