@@ -80,6 +80,9 @@ export class DynamicFilterSortBy extends DynamicFilterRoleAbstractor {
     return (builder) => {
       if (this.sortRole.fieldKey) {
         builder.orderBy(`${comparatorColumn}`, safeOrder);
+        // Evenbooks: equal values need a fixed order, or a row can repeat on
+        // one page and be missing from the next.
+        builder.orderBy(`${this.tableName}.id`, safeOrder);
       }
     };
   };

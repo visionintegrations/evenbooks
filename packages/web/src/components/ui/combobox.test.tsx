@@ -59,3 +59,22 @@ describe('Combobox blur timer', () => {
     expect(vi.getTimerCount()).toBe(before + 1);
   });
 });
+
+describe('Combobox with thousands of options', () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ({ value: String(i), label: `Vendor ${i}` }));
+
+  it('draws the first 100, says how many more there are, and finds the rest by typing', () => {
+    const onChange = vi.fn();
+    render(<Combobox options={many} value="" onChange={onChange} ariaLabel="Pick" />);
+    const input = screen.getByRole('combobox', { name: 'Pick' });
+    fireEvent.click(input);
+    expect(screen.getAllByRole('option')).toHaveLength(100);
+    expect(screen.getByText('2,900 more. Type to narrow the list.')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'Vendor 2999' } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.queryByText(/more\. Type to narrow/)).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith('2999');
+  });
+});
