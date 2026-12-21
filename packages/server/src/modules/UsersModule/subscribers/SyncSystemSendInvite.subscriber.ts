@@ -88,12 +88,33 @@ export class SyncSystemSendInviteSubscriber {
     // Clear all invite tokens of the given user id.
     await this.clearInviteTokensByUserId(tenantId, user.systemUserId);
 
-    const _invite = await this.inviteModel.query().insert({
+    const invite = await this.inviteModel.query().insert({
       email: user.email,
       tenantId,
       userId: user.systemUserId,
       token: inviteToken,
     });
+    // Evenbooks: the resend limit counts from the latest mail, not the first.
+    await this.tenantUserModel()
+      .query()
+      .findById(user.id)
+      .patch({ invitedAt: new Date() });
+
+    // Evenbooks: mail the new link. Upstream only replaced the token, so the
+    // old link stopped working and the invited person received nothing.
+    const authorizedUser = await this.tenancyContext.getSystemUser();
+    const invitingUser = await this.tenantUserModel()
+      .query()
+      .findOne({ systemUserId: authorizedUser.id });
+
+    await this.eventEmitter.emitAsync(
+      events.inviteUser.sendInviteTenantSynced,
+      {
+        invite,
+        user,
+        invitingUser,
+      } as IUserInviteTenantSyncedEventPayload,
+    );
   }
 
   /**
