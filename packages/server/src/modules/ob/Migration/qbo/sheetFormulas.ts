@@ -20,6 +20,8 @@ export function fillUncachedFormulas(sheet: XLSX.WorkSheet): void {
     if (known !== undefined) return known;
     const cell: XLSX.CellObject | undefined = sheet[address];
     if (!cell) return 0;
+    // An error cell (#DIV/0!) holds its error code as a number: never an amount.
+    if (cell.t === 'e') return null;
     if (!isUncached(cell)) {
       if (cell.v === undefined || cell.v === '') return 0;
       return typeof cell.v === 'number' ? cell.v : null;
@@ -44,7 +46,9 @@ export function fillUncachedFormulas(sheet: XLSX.WorkSheet): void {
 }
 
 const isUncached = (cell: XLSX.CellObject) =>
-  !!cell.f && (cell.v === undefined || cell.v === '' || cell.v === 0);
+  !!cell.f &&
+  cell.t !== 'e' &&
+  (cell.v === undefined || cell.v === '' || cell.v === 0);
 
 /** Sum of signed terms, without recursion on brackets; null when the text is anything else. */
 function evaluate(
