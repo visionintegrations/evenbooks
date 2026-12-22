@@ -7,6 +7,7 @@ import { GConstructor } from '@/common/types/Constructor';
 import { FinancialSheetStructure } from './FinancialSheetStructure';
 import { I18nService } from 'nestjs-i18n';
 import { FinancialSheet } from './FinancialSheet';
+import { getOwnAmountsNode } from './ownAmounts';
 
 enum IROW_TYPE {
   TOTAL = 'TOTAL',
@@ -35,9 +36,15 @@ export const FinancialTable = <T extends GConstructor<FinancialSheet>>(
       });
     };
 
-    /** Appends a translated closing subtotal using the parent row's values. */
-    public addTotalRow = (node: ITableRow) => {
+    /**
+     * Appends a translated closing subtotal using the parent row's values.
+     * A parent row with `ownCells` then shows those instead.
+     */
+    public addTotalRow = (
+      node: ITableRow & { ownCells?: ITableRow['cells'] },
+    ) => {
       const clonedNode = clone(node);
+      delete clonedNode.ownCells;
 
       if (clonedNode.children) {
         const cells = cloneDeep(node.cells);
@@ -53,6 +60,9 @@ export const FinancialTable = <T extends GConstructor<FinancialSheet>>(
           rowTypes: [IROW_TYPE.TOTAL],
         });
       }
+      if (node.ownCells) {
+        clonedNode.cells = node.ownCells;
+      }
       return clonedNode;
     };
 
@@ -61,9 +71,39 @@ export const FinancialTable = <T extends GConstructor<FinancialSheet>>(
       return this.mapNodesDeep(nodes, this.addTotalRow);
     };
 
+    /**
+     * Adds to a parent account's row the cells of what was posted to the parent
+     * itself; they are blank when nothing was.
+     */
+    public withOwnAmountCells = <Node>(
+      node: Node,
+      mapNode: (node: Node) => ITableRow,
+    ): ITableRow & { ownCells?: ITableRow['cells'] } => {
+      const row = mapNode(node);
+      const own = getOwnAmountsNode(
+        node,
+        (this as any).query.query.numberFormat,
+      );
+      if (!own) return row;
+
+      const { cells } = mapNode(own.node);
+      return {
+        ...row,
+        ownCells: own.isEmpty
+          ? cells.map((cell, i) => (i ? { ...cell, value: '' } : cell))
+          : cells,
+      };
+    };
+
     /** Maps a statement tree to table rows with closing subtotals for each group. */
     public mapStatementRows = <Node>(
       nodes: Node[],
       mapNode: (node: Node) => ITableRow,
-    ): ITableRow[] => this.addTotalRows(this.mapNodesDeep(nodes, mapNode));
+      { ownAmounts = false }: { ownAmounts?: boolean } = {},
+    ): ITableRow[] =>
+      this.addTotalRows(
+        this.mapNodesDeep(nodes, (node: Node) =>
+          ownAmounts ? this.withOwnAmountCells(node, mapNode) : mapNode(node),
+        ),
+      );
   };

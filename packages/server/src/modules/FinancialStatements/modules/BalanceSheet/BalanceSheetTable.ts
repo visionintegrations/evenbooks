@@ -199,7 +199,9 @@ export class BalanceSheetTable extends BalanceSheetTablePreviousPeriod(
    * @returns {ITableRow[]}
    */
   public tableRows = (): ITableRow[] =>
-    this.mapStatementRows(this.reportData, this.nodeToTableRowsMapper);
+    this.mapStatementRows(this.reportData, this.nodeToTableRowsMapper, {
+      ownAmounts: true,
+    });
 
   // -------------------------
   // # Columns.
