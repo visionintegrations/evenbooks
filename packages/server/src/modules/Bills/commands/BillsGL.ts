@@ -8,32 +8,18 @@ import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Bill } from '../models/Bill';
 import { AccountNormal } from '@/modules/Accounts/Accounts.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
-import {
-  IBillItemAllocatedCost,
-  IBillLandedCostLedgerEntry,
-} from '../integrations/BillLandedCostsBridge';
 import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 
 export class BillGL {
   private bill: Bill;
-  private itemAllocatedCosts: Map<number, number>;
-  private landedCostLedgerEntries: IBillLandedCostLedgerEntry[];
   private payableAccountId: number;
   private taxPayableAccountId: number;
   private purchaseDiscountAccountId: number;
   private otherExpensesAccountId: number;
 
-  constructor(
-    bill: Bill,
-    itemAllocatedCosts: IBillItemAllocatedCost[] = [],
-    landedCostLedgerEntries: IBillLandedCostLedgerEntry[] = [],
-  ) {
+  constructor(bill: Bill) {
     this.bill = bill;
-    this.itemAllocatedCosts = new Map(
-      itemAllocatedCosts.map((item) => [item.entryId, item.amount]),
-    );
-    this.landedCostLedgerEntries = landedCostLedgerEntries;
   }
 
   setPayableAccountId(payableAccountId: number) {
@@ -89,18 +75,19 @@ export class BillGL {
   }
 
   /**
-   * Retrieves the bill item inventory/cost entry.
+   * Retrieves the bill item inventory/cost entry. Evenbooks: landed costs
+   * allocated to the line are left out, they post in their own journal
+   * (`LandedCostGLEntriesService`).
    * @param {ItemEntry} entry -
    * @param {number} index -
    */
   private getBillItemEntry(entry: ItemEntry, index: number): ILedgerEntry {
     const commonJournalMeta = this.billCommonEntry;
     const totalLocal = this.bill.exchangeRate * entry.totalExcludingTax;
-    const landedCostAmount = this.itemAllocatedCosts.get(entry.id) ?? 0;
 
     return {
       ...commonJournalMeta,
-      debit: totalLocal + landedCostAmount,
+      debit: totalLocal,
       accountId: billEntryAccountId(entry),
       index: index + 1,
       indexGroup: 10,
@@ -109,27 +96,6 @@ export class BillGL {
       // Evenbooks M7.2: a line-level project wins over the bill header's.
       projectId: entry.projectId ?? this.bill.projectId,
       accountNormal: AccountNormal.DEBIT,
-    };
-  }
-
-  /**
-   * Retrieves the bill landed cost entry.
-   * @param {IBillLandedCostLedgerEntry} landedCost - Landed cost
-   * @param {number} index - Index
-   */
-  private getBillLandedCostEntry(
-    landedCost: IBillLandedCostLedgerEntry,
-    _index: number,
-  ): ILedgerEntry {
-    const commonJournalMeta = this.billCommonEntry;
-
-    return {
-      ...commonJournalMeta,
-      credit: landedCost.amount,
-      accountId: landedCost.costAccountId,
-      accountNormal: AccountNormal.DEBIT,
-      index: 1,
-      indexGroup: 20,
     };
   }
 
@@ -234,14 +200,10 @@ export class BillGL {
     const itemsEntries = this.bill.entries.map((entry, index) =>
       this.getBillItemEntry(entry, index),
     );
-    const landedCostEntries = this.landedCostLedgerEntries.map(
-      (landedCost, index) => this.getBillLandedCostEntry(landedCost, index),
-    );
 
     return [
       payableEntry,
       ...itemsEntries,
-      ...landedCostEntries,
       ...this.getBillTaxEntries(),
       this.purchaseDiscountEntry,
       this.adjustmentEntry,
