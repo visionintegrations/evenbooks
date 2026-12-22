@@ -123,6 +123,17 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   LANDED_COST_LINE_INVALID: {
     message: 'Only a positive line on an expense account can be spread as landed cost.',
   },
+  LANDED_COST_EXCEEDS_SOURCE_STOCK_VALUE: {
+    message: 'The amount is more than the value of the stock left of the item the cost is taken from.',
+  },
+  ENTRIES_ACCOUNT_CURRENCY_INVALID: {
+    field: 'lines',
+    message: 'A line account must be in the currency of the transaction or in the home currency.',
+  },
+  EXPENSE_ACCOUNT_CURRENCY_INVALID: {
+    field: 'lines',
+    message: 'A line account must be in the currency of the transaction or in the home currency.',
+  },
   ENTRIES_INVENTORY_ITEM_NEGATIVE: {
     field: 'lines',
     message: 'An inventory item line can’t have a negative quantity or rate.',

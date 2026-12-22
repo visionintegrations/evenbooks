@@ -9943,6 +9943,96 @@ except Exception as e:  # reported as a failed check
     check("negative lines: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end negative lines ----
 
+# ---- landed cost stays within stock value; a paid bill keeps its total ----
+def landed_stock_value_checks():
+    tag = secrets.token_hex(3)
+    call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
+    try:
+        inv_acct = acct("Inventory Asset")
+
+        def stock_item(name):
+            return a4_get(call("POST", "/items", {
+                "name": f"{name} {tag}", "type": "inventory", "sellable": True, "purchasable": True, "sellPrice": 20,
+                "costPrice": 10, "sellAccountId": acct("Sales of Product Income"),
+                "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth), "id")
+
+        def buy(no, item, landed=False):
+            b_id = a4_get(call("POST", "/bills", {
+                "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"{no}-{tag}", "exchangeRate": 1,
+                "open": True, "entries": [{"index": 1, "itemId": item, "rate": 10, "quantity": 10,
+                                           **({"landedCost": True} if landed else {})}]}, auth), "id")
+            return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
+
+        for label, sold, refused, allowed in (("partly sold", 8, (100, 20.01), 20), ("sold out", 10, (1,), None)):
+            src_item, tgt_item = stock_item(f"LSV Source {sold}"), stock_item(f"LSV Target {sold}")
+            src = buy(f"LSV-SRC-{sold}", src_item, landed=True)
+            tgt = buy(f"LSV-TGT-{sold}", tgt_item)
+            call("POST", "/sale-invoices", {
+                "customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                "invoiceNo": f"LSV-I-{sold}-{tag}",
+                "entries": [{"index": 1, "itemId": src_item, "rate": 20, "quantity": sold}]}, auth)
+            left = (10 - sold) * 10
+
+            def state():
+                moved = call("GET", f"/landed-cost/bills/{tgt[0]}/transactions", auth=auth).get("data") or []
+                return (a5_balance(inv_acct), a1_wait(lambda: c1u2_valuation(src_item), left),
+                        a1_wait(lambda: c1u2_valuation(tgt_item), 100), len(moved))
+
+            def move(cost):
+                return a1_call("POST", f"/landed-cost/bills/{tgt[0]}/allocate", {
+                    "transactionId": src[0], "transactionType": "Bill", "transactionEntryId": src[1],
+                    "allocationMethod": "value", "description": "LSV freight",
+                    "items": [{"entryId": tgt[1], "cost": cost}]})
+
+            before = state()
+            answers = [move(cost) for cost in refused]
+            after = state()
+            check(f"landed cost: more than the stock value left is refused ({label}), ledger and stock unchanged",
+                  all(st == 400 and a1_error_type(r) == "LANDED_COST_EXCEEDS_SOURCE_STOCK_VALUE" for st, r in answers)
+                  and near(before[1], left) and near(before[2], 100) and before[3] == 0 and after[3] == 0
+                  and all(near(x, y) for x, y in zip(before, after)),
+                  f"answers={[(st, a1_error_type(r)) for st, r in answers]} before={before} after={after}")
+            if allowed:
+                st, r = move(allowed)
+                src_value = a1_wait(lambda: c1u2_valuation(src_item), left - allowed)
+                tgt_value = a1_wait(lambda: c1u2_valuation(tgt_item), 100 + allowed)
+                check(f"landed cost: an amount within the stock value left still moves ({label})",
+                      st == 201 and near(src_value, left - allowed) and near(tgt_value, 100 + allowed)
+                      and near(a5_balance(inv_acct), before[0]),
+                      f"status={st} source={src_value} target={tgt_value} inv={before[0]}/{a5_balance(inv_acct)}")
+    finally:
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 0}]}, auth)
+
+
+def paid_taxed_bill_checks():
+    tag = secrets.token_hex(3)
+    rate = c2_id(call("POST", "/tax-rates", {"name": f"Paid Tax {tag}", "code": f"PAID-{tag}", "rate": 10,
+                                             "active": True}, auth))
+    body = lambda amount, note: {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"PTB-{tag}", "exchangeRate": 1, "open": True,
+        "note": note, "entries": [{"index": 1, "costAccountId": acct("Cost of Goods Sold"), "description": "Paid line",
+                                   "quantity": 1, "rate": amount, "taxRateId": rate}]}
+    bill_id = a4_get(call("POST", "/bills", body(100, "new"), auth), "id")
+    call("POST", "/bill-payments", {"vendorId": vend_id, "paymentAccountId": bank["id"], "paymentDate": d,
+                                    "exchangeRate": 1, "entries": [{"index": 1, "billId": bill_id, "paymentAmount": 110}]}, auth)
+    st, r = a1_call("PUT", f"/bills/{bill_id}", body(100, "edited"))
+    check("paid bill: a fully paid taxed bill can be edited with the same total", st == 200,
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("PUT", f"/bills/{bill_id}", body(99, "lower"))
+    bill = call("GET", f"/bills/{bill_id}", auth=auth)
+    total = float(a4_get(bill, "total") or 0)
+    check("paid bill: a total below what was paid is refused and the bill keeps its total",
+          st == 400 and a1_error_type(r) == "BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT" and near(total, 110),
+          f"status={st} type={a1_error_type(r)} total={total}")
+
+
+for name, fn in (("landed cost stock value", landed_stock_value_checks), ("paid taxed bill", paid_taxed_bill_checks)):
+    try:
+        fn()
+    except Exception as e:  # reported as a failed check
+        check(f"{name}: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end landed cost and paid bill ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)
