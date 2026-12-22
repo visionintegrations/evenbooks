@@ -1,3 +1,4 @@
+import { SaleInvoice } from '../models/SaleInvoice';
 import { CommandSaleInvoiceValidators } from './CommandSaleInvoiceValidators.service';
 
 describe('CommandSaleInvoiceValidators.validateInvoiceTotalNotNegative', () => {
@@ -38,11 +39,13 @@ describe('CommandSaleInvoiceValidators.validateInvoiceTotalCoversPayment', () =>
     discount: 0,
     adjustment: 0,
     paymentAmount: 60,
+    creditedAmount: 0,
+    writtenoffAmount: null,
   };
   const validate = (invoice: object, oldInvoice: object = {}) =>
     CommandSaleInvoiceValidators.prototype.validateInvoiceTotalCoversPayment(
       { currencyCode: 'USD', ...invoice } as any,
-      { ...saved, ...oldInvoice } as any,
+      Object.assign(new SaleInvoice(), saved, oldInvoice),
     );
 
   it.each([
@@ -58,8 +61,15 @@ describe('CommandSaleInvoiceValidators.validateInvoiceTotalCoversPayment', () =>
     ['an adjustment', { balance: 100, adjustment: -40.01 }],
     ['negative tax', { balance: 100, taxAmountWithheld: -40.01 }],
     ['the saved adjustment', { balance: 100 }, { adjustment: -40.01 }],
+    ['applied credits', { balance: 99.99 }, { creditedAmount: 40 }],
+    ['a write-off', { balance: 99.99 }, { writtenoffAmount: 40 }],
+    [
+      'credits and a write-off without a payment',
+      { balance: 49.99 },
+      { paymentAmount: 0, creditedAmount: 30, writtenoffAmount: 20 },
+    ],
     ['a total below zero', { balance: -0.01 }, { paymentAmount: 0 }],
-  ])('refuses less than paid: %s', (_label, ...invoices) => {
+  ])('refuses less than settled: %s', (_label, ...invoices) => {
     expect(() => validate(...(invoices as [object, object?]))).toThrow(
       expect.objectContaining({
         errorType: 'INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT',
@@ -69,6 +79,11 @@ describe('CommandSaleInvoiceValidators.validateInvoiceTotalCoversPayment', () =>
 
   it.each([
     ['the exact paid amount', { balance: 100, adjustment: -40 }],
+    [
+      'the exact settled amount',
+      { balance: 100 },
+      { creditedAmount: 30, writtenoffAmount: 10 },
+    ],
     ['tax above the lines', { balance: 55, taxAmountWithheld: 5 }],
     [
       'a removed adjustment',

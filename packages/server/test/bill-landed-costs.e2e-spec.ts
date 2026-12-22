@@ -285,6 +285,82 @@ describe('Bill Landed Costs (e2e)', () => {
       .expect(200);
   });
 
+  it('/bills/:id (PUT) keeps the allocation in the ledger once', async () => {
+    const targetBill = await postBill(inventoryItemId).expect(201);
+    const targetBillId = targetBill.body.id;
+    const targetEntryId = await getBillEntryId(targetBillId);
+    const expense = await postExpense(100).expect(201);
+    const expenseDetails = await getExpenseDetails(expense.body.id);
+
+    const allocated = await allocateLandedCost(
+      targetBillId,
+      expense.body.id,
+      'Expense',
+      expenseDetails.categories[0].id,
+      targetEntryId,
+      100,
+    ).expect(201);
+
+    // Net movement of the inventory, freight and A/P accounts.
+    const net = async (type: string, id: number) => {
+      const legs = await fetchLegs(type, id);
+      expectBalanced(legs);
+      const totals: Record<number, number> = {};
+      legs.forEach((leg) => {
+        const amount = leg.debit.amount - leg.credit.amount;
+        totals[leg.accountId] = (totals[leg.accountId] ?? 0) + amount;
+      });
+      return Object.fromEntries(
+        Object.entries(totals).filter(([, amount]) => amount !== 0),
+      );
+    };
+    const allocation = { 1007: 100, 1021: -100 };
+    const [payableId] = Object.keys(await net('Bill', targetBillId)).filter(
+      (id) => id !== '1007',
+    );
+    expect(await net('LandedCost', allocated.body.id)).toEqual(allocation);
+
+    const editBill = (rate: number) =>
+      request(app.getHttpServer())
+        .put(`/bills/${targetBillId}`)
+        .set(authHeaders())
+        .send({
+          vendorId,
+          billDate: '2023-01-01',
+          dueDate: '2023-02-01',
+          billNumber: faker.string.alphanumeric(10),
+          branchId: 1,
+          warehouseId: 1,
+          open: true,
+          entries: [
+            {
+              id: targetEntryId,
+              index: 1,
+              itemId: inventoryItemId,
+              quantity: 2,
+              rate,
+            },
+          ],
+        });
+
+    // Edited twice: the bill posts its own lines only, every time.
+    for (const rate of [1000, 1100]) {
+      await editBill(rate).expect(200);
+      expect(await net('Bill', targetBillId)).toEqual({
+        1007: 2 * rate,
+        [payableId]: -2 * rate,
+      });
+      expect(await net('LandedCost', allocated.body.id)).toEqual(allocation);
+    }
+
+    await deleteAllocatedLandedCost(allocated.body.id).expect(200);
+    expect(await net('LandedCost', allocated.body.id)).toEqual({});
+    expect(await net('Bill', targetBillId)).toEqual({
+      1007: 2200,
+      [payableId]: -2200,
+    });
+  });
+
   it('rejects voiding a bill that has allocated landed costs', async () => {
     const { targetBillId } = await createBillAllocatedFixture();
 

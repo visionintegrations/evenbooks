@@ -10140,7 +10140,86 @@ def paid_taxed_bill_checks():
           f"status={st} type={a1_error_type(r)} total={total}")
 
 
-for name, fn in (("landed cost stock value", landed_stock_value_checks), ("paid taxed bill", paid_taxed_bill_checks)):
+def edited_landed_bill_checks():
+    """A landed cost has its own journal, so editing the bill must not post it a second time."""
+    tag = secrets.token_hex(3)
+    call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
+    try:
+        inv_acct, freight = acct("Inventory Asset"), acct("Cost of Goods Sold")
+        item = a4_get(call("POST", "/items", {
+            "name": f"ELB Item {tag}", "type": "inventory", "sellable": True, "purchasable": True, "sellPrice": 20,
+            "costPrice": 10, "sellAccountId": acct("Sales of Product Income"), "costAccountId": freight,
+            "inventoryAccountId": inv_acct}, auth), "id")
+        body = lambda rate, line_id=None: {
+            "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"ELB-{tag}", "exchangeRate": 1,
+            "open": True, "entries": [{**({"id": line_id} if line_id else {}), "index": 1, "itemId": item,
+                                       "rate": rate, "quantity": 10}]}
+        bill_id = a4_get(call("POST", "/bills", body(10), auth), "id")
+        line_id = a4_get(call("GET", f"/bills/{bill_id}", auth=auth), "entries")[0]["id"]
+        exp_id = a4_get(call("POST", "/expenses", {
+            "paymentAccountId": bank["id"], "paymentDate": d, "exchangeRate": 1, "publish": True,
+            "referenceNo": f"ELB-EXP-{tag}",
+            "categories": [{"index": 1, "expenseAccountId": freight, "amount": 20, "landedCost": True}]}, auth), "id")
+        exp_line = a4_get(call("GET", f"/expenses/{exp_id}", auth=auth), "categories")[0]["id"]
+        lc_id = a4_get(call("POST", f"/landed-cost/bills/{bill_id}/allocate", {
+            "transactionId": exp_id, "transactionType": "Expense", "transactionEntryId": exp_line,
+            "allocationMethod": "value", "description": "ELB freight",
+            "items": [{"entryId": line_id, "cost": 20}]}, auth), "id")
+        a1_wait(lambda: c1u2_valuation(item), 120)
+        inv0, freight0 = a5_balance(inv_acct), a5_balance(freight)
+
+        def net(kind, ref_id, account_id):
+            return round(sum(dr - cr for a, dr, cr in c1u_legs(kind, ref_id) if a == account_id), 2)
+
+        call("PUT", f"/bills/{bill_id}", body(11, line_id), auth)
+        legs = c1u_legs("Bill", bill_id)
+        value = a1_wait(lambda: c1u2_valuation(item), 130)
+        moved = (net("Bill", bill_id, inv_acct), net("Bill", bill_id, freight),
+                 net("LandedCost", lc_id, inv_acct), net("LandedCost", lc_id, freight))
+        check("edited bill with a landed cost: the allocation stays in the ledger once and the bill entry balances",
+              moved == (110, 0, 20, -20) and near(sum(x[1] for x in legs), sum(x[2] for x in legs))
+              and near(a5_balance(inv_acct), inv0 + 10) and near(a5_balance(freight), freight0) and near(value, 130),
+              f"moved={moved} legs={legs} inv={inv0}/{a5_balance(inv_acct)} "
+              f"freight={freight0}/{a5_balance(freight)} valuation={value}")
+    finally:
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 0}]}, auth)
+
+
+def credited_document_edit_checks():
+    """Applied credits settle a document as payments do, so an edit keeps the total at or above them."""
+    tag = secrets.token_hex(3)
+    lines = lambda amount, account: [{"index": 1, account: acct("Cost of Goods Sold" if account == "costAccountId"
+                                                               else "Sales of Product Income"),
+                                      "description": "Credited line", "quantity": 1, "rate": amount}]
+    bill = lambda amount: {"vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"CDE-B-{tag}",
+                           "exchangeRate": 1, "open": True, "entries": lines(amount, "costAccountId")}
+    invoice = lambda amount: {"customerId": cust_id, "invoiceDate": d, "dueDate": d, "invoiceNo": f"CDE-I-{tag}",
+                              "exchangeRate": 1, "delivered": True, "entries": lines(amount, "sellAccountId")}
+    bill_id = a4_get(call("POST", "/bills", bill(100), auth), "id")
+    inv_id = a4_get(call("POST", "/sale-invoices", invoice(100), auth), "id")
+    vc_id = a4_get(call("POST", "/vendor-credits", {
+        "vendorId": vend_id, "vendorCreditDate": d, "vendorCreditNumber": f"CDE-VC-{tag}", "exchangeRate": 1,
+        "open": True, "entries": [{"index": 1, "itemId": item_id, "rate": 40, "quantity": 1}]}, auth), "id")
+    cn_id = a4_get(call("POST", "/credit-notes", {
+        "customerId": cust_id, "creditNoteDate": d, "creditNoteNumber": f"CDE-CN-{tag}", "exchangeRate": 1,
+        "open": True, "entries": [{"index": 1, "itemId": item_id, "rate": 40, "quantity": 1}]}, auth), "id")
+    call("POST", f"/vendor-credits/{vc_id}/apply-to-bills", {"entries": [{"billId": bill_id, "amount": 40}]}, auth)
+    call("POST", f"/credit-notes/{cn_id}/apply-invoices", {"entries": [{"invoiceId": inv_id, "amount": 40}]}, auth)
+    for label, path, body, error in (
+            ("bill", f"/bills/{bill_id}", bill, "BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT"),
+            ("invoice", f"/sale-invoices/{inv_id}", invoice, "INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT")):
+        st, r = a1_call("PUT", path, body(39.99))
+        kept = float(a4_get(call("GET", path, auth=auth), "total") or 0)
+        st2, r2 = a1_call("PUT", path, body(40))
+        due = float(a4_get(call("GET", path, auth=auth), "due_amount") or 0)
+        check(f"credited {label}: a total below the applied credits is refused, the same amount is accepted",
+              st == 400 and a1_error_type(r) == error and near(kept, 100) and st2 == 200 and near(due, 0),
+              f"status={st}/{st2} type={a1_error_type(r)}/{a1_error_type(r2)} total={kept} due={due}")
+
+
+for name, fn in (("landed cost stock value", landed_stock_value_checks), ("paid taxed bill", paid_taxed_bill_checks),
+                 ("edited landed bill", edited_landed_bill_checks),
+                 ("credited document edit", credited_document_edit_checks)):
     try:
         fn()
     except Exception as e:  # reported as a failed check

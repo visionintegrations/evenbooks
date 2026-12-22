@@ -98,20 +98,16 @@ describe('A2: GL builders copy Class/Location to ledger entries', () => {
   });
 
   it('bill: item entries carry line tags, A/P carries the shared location', () => {
-    const entries = new BillGL(
-      {
-        id: 1,
-        exchangeRate: 1,
-        currencyCode: 'USD',
-        billDate: '2026-12-01',
-        discountType: 'amount',
-        discount: 0,
-        adjustment: 0,
-        entries: lines(),
-      } as any,
-      [],
-      [],
-    )
+    const entries = new BillGL({
+      id: 1,
+      exchangeRate: 1,
+      currencyCode: 'USD',
+      billDate: '2026-12-01',
+      discountType: 'amount',
+      discount: 0,
+      adjustment: 0,
+      entries: lines(),
+    } as any)
       .setPayableAccountId(1)
       .setTaxPayableAccountId(2)
       .setPurchaseDiscountAccountId(3)

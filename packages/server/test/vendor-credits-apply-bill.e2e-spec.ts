@@ -141,6 +141,37 @@ describe('Vendor Credits Apply Bills (e2e)', () => {
     expect(Number(bill.body.due_amount)).toBe(600);
   });
 
+  it('refuses to cut the bill below its applied credits', async () => {
+    const editBill = (rate: number) => {
+      const body = createBillRequest();
+      return request(app.getHttpServer())
+        .put(`/bills/${billId}`)
+        .set('organization-id', orgainzationId)
+        .set('Authorization', AuthorizationHeader)
+        .send({ ...body, entries: [{ ...body.entries[0], rate }] });
+    };
+    const refused = await editBill(399.99);
+    expect(refused.status).toBe(400);
+    expect(refused.body.errors[0].type).toBe(
+      'BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT',
+    );
+
+    // Exactly the settled amount is allowed; the bill is then fully settled.
+    for (const [rate, due] of [
+      [400, 0],
+      [1000, 600],
+    ]) {
+      await editBill(rate).expect(200);
+      const bill = await request(app.getHttpServer())
+        .get(`/bills/${billId}`)
+        .set('organization-id', orgainzationId)
+        .set('Authorization', AuthorizationHeader)
+        .expect(200);
+      expect(Number(bill.body.credited_amount)).toBe(400);
+      expect(Number(bill.body.due_amount)).toBe(due);
+    }
+  });
+
   it('reverts the synced amounts once the applied bill is deleted', async () => {
     const appliedBills = await request(app.getHttpServer())
       .get(`/vendor-credits/${vendorCreditId}/applied-bills`)

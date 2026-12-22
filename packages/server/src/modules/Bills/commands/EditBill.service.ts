@@ -147,19 +147,16 @@ export class EditBillService {
       oldBill,
     );
     // Evenbooks: validate the bill total is not below zero.
-    this.validators.validateBillTotalNotNegative(billObj);
+    this.validators.validateBillTotalNotNegative(billObj, oldBill);
 
     // Validate landed cost entries against the bill edit operation.
     this.landedCostsBridge.validateBillEditEntries(
       oldBill.entries,
       billObj.entries,
     );
-    // Validate bill total (with tax) should be bigger than paid amount
+    // Validate bill total (with tax) covers its payments and applied credits
     // against the locked row.
-    this.validators.validateBillAmountBiggerPaidAmount(
-      billObj,
-      oldBill.paymentAmount,
-    );
+    this.validators.validateBillAmountBiggerPaidAmount(billObj, oldBill);
     return { oldBill, billObj };
   }
 }
