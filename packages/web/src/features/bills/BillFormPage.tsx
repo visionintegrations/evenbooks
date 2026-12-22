@@ -208,9 +208,15 @@ function BillForm({
     if (requireBillNo && !v.billNo.trim()) errs.billNo = 'Enter the bill no.';
     const po = withPoLines ? poLines : [];
     const problems = [
-      ...lineProblems(v.categories, v.items, { lines: po.length, cents: pickedTotal(po) }).map(
-        (p) => p.message,
-      ),
+      ...lineProblems(
+        v.categories,
+        v.items,
+        { lines: po.length, cents: pickedTotal(po) },
+        {
+          allowZeroTotal: true,
+          inventory: (id) => Boolean(products.data?.some((p) => p.id === id && p.inventory)),
+        },
+      ).map((p) => p.message),
       ...pickedProblems(po),
     ];
     if (problems.length) errs.lines = problems.join('. ');

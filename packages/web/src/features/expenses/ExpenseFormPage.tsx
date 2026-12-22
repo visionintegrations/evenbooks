@@ -148,10 +148,12 @@ function ExpenseForm({
   const cf = useCustomFieldValues('Expense', expenseId ?? undefined);
   const queryClient = useQueryClient();
   const sample = useIsSampleData();
-  const { accounts, dims, categoryOptions, classColumn, billableColumn } = usePurchaseRefs();
+  const [v, setV] = useState<Values>(initial);
+  const { accounts, dims, categoryOptions, classColumn, billableColumn } = usePurchaseRefs(
+    v.paymentAccountId,
+  );
   const vendors = useQuery(q.vendors());
   const customers = useQuery(q.customers());
-  const [v, setV] = useState<Values>(initial);
   const files = useFormAttachments('Expense', expenseId, initialFiles);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
@@ -232,7 +234,12 @@ function ExpenseForm({
     if (isCheck && !v.payeeId) errs.payeeId = 'Choose who the check is for';
     const po = withPoLines ? poLines : [];
     const problems = [
-      ...lineProblems(v.rows, [], { lines: po.length, cents: pickedTotal(po) }).map((p) => p.message),
+      ...lineProblems(
+        v.rows,
+        [],
+        { lines: po.length, cents: pickedTotal(po) },
+        { payAccountId: v.paymentAccountId },
+      ).map((p) => p.message),
       ...pickedProblems(po),
     ];
     if (problems.length) errs.lines = problems.join('. ');

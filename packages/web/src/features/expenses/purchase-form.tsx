@@ -7,15 +7,16 @@ import { Input, Label, Select } from '@/components/ui/input';
 import { Badge } from '@/components/ui/misc';
 import { q } from '@/data/queries';
 import type { ComboOption } from '@/components/ui/combobox';
-import { accountTree, accountTypeLabel, EXPENSE_CATEGORY_TYPES } from '@/lib/accounts';
+import { categoryAccountOptions, lineAccountAllowed } from '@/lib/accounts';
 import { applyDateKey } from '@/lib/dates';
 import type { BillableColumn, ClassColumn } from './PurchaseGrids';
 
 /**
  * Accounts, dimensions and the category picker options every purchase form needs, plus the customer options for
- * the M7-3b Billable / Customer columns (null while billable is off or loading).
+ * the M7-3b Billable / Customer columns (null while billable is off or loading). `payAccountId`: the account the
+ * document is paid from, which a line cannot use.
  */
-export function usePurchaseRefs() {
+export function usePurchaseRefs(payAccountId = '') {
   const accounts = useQuery(q.accounts());
   const dims = useQuery(q.dimensions());
   const billableSettings = useQuery(q.billableSettings());
@@ -29,12 +30,8 @@ export function usePurchaseRefs() {
     [billableOn, customers.data],
   );
   const categoryOptions = useMemo<ComboOption[]>(
-    () =>
-      accountTree(
-        (accounts.data ?? []).filter((a) => a.active && EXPENSE_CATEGORY_TYPES.includes(a.accountType)),
-        accounts.data ?? [],
-      ).map((a) => ({ value: a.id, label: a.fullName, sub: accountTypeLabel(a.accountType) })),
-    [accounts.data],
+    () => categoryAccountOptions(accounts.data ?? [], (a) => lineAccountAllowed(a, payAccountId)),
+    [accounts.data, payAccountId],
   );
   const classColumn: ClassColumn =
     dims.data?.classes.enabled && !dims.data.classes.perTransaction ? dims.data.classes.options : null;

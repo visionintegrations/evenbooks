@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Account } from '@/data/types';
-import { accountTree, accountTypeLabel, filterAccounts, parentChoices } from './accounts';
+import {
+  accountTree,
+  accountTypeLabel,
+  categoryAccountOptions,
+  filterAccounts,
+  lineAccountAllowed,
+  parentChoices,
+} from './accounts';
 
 const acc = (id: string, name: string, accountType: string, extra: Partial<Account> = {}): Account => ({
   id,
@@ -96,5 +103,32 @@ describe('filterAccounts', () => {
   it('searches name and number', () => {
     expect(filterAccounts(rows, { status: 'all', search: '100' }).map((r) => r.id)).toEqual(['1']);
     expect(filterAccounts(rows, { status: 'all', search: 'sav' }).map((r) => r.id)).toEqual(['2']);
+  });
+});
+
+describe('line category accounts', () => {
+  const all = [
+    acc('chk', 'Checking', 'bank'),
+    acc('sav', 'Savings', 'bank'),
+    acc('ar', 'Receivable', 'accounts-receivable'),
+    acc('ap', 'Payable', 'accounts-payable'),
+    acc('obe', 'Opening', 'equity', { slug: 'opening-balance-equity' }),
+    acc('loan', 'Truck loan', 'long-term-liability'),
+    acc('sup', 'Supplies', 'expense'),
+    acc('cogs', 'Materials', 'cost-of-goods-sold'),
+    acc('old', 'Old rent', 'expense', { active: false }),
+  ];
+  const options = categoryAccountOptions(all, (a) => lineAccountAllowed(a, 'chk'));
+
+  it('offers every account the server accepts, expense accounts first', () => {
+    expect(options.filter((o) => !o.hidden).map((o) => o.value)).toEqual(['cogs', 'sup', 'sav', 'loan']);
+  });
+
+  it('keeps the others as hidden options, so a saved line still shows its account name', () => {
+    expect(options.filter((o) => o.hidden).map((o) => o.value)).toEqual(
+      expect.arrayContaining(['chk', 'ar', 'ap', 'obe', 'old']),
+    );
+    expect(options.find((o) => o.value === 'old')!.label).toBe('Old rent');
+    expect(options).toHaveLength(all.length);
   });
 });

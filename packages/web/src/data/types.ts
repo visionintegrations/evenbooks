@@ -518,6 +518,8 @@ export interface PurchaseProduct {
   description: string;
   /** Cost in cents. */
   cost: Cents;
+  /** Stock-tracked: its lines cannot be negative. */
+  inventory?: boolean;
 }
 
 // B1 customer deposits (retainers) held as a liability (design/b1-deposits-retainers.md).

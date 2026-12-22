@@ -44,11 +44,14 @@ export const vendorCreditTotal = (v: Pick<VendorCreditValues, 'categories' | 'it
   purchaseTotals(v.categories, v.items).total;
 
 /** Field errors that block saving; empty when the credit can be saved. */
-export function vendorCreditProblems(v: VendorCreditValues): Record<string, string> {
+export function vendorCreditProblems(
+  v: VendorCreditValues,
+  inventory?: (productId: string) => boolean,
+): Record<string, string> {
   const errs: Record<string, string> = {};
   if (!v.vendorId) errs.vendorId = 'Choose a vendor';
   if (!v.date) errs.date = 'Enter the date';
-  const lines = lineProblems(v.categories, v.items);
+  const lines = lineProblems(v.categories, v.items, undefined, { inventory });
   if (lines.length) errs.lines = lines.map((p) => p.message).join('. ');
   return errs;
 }

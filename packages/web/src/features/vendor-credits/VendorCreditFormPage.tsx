@@ -112,7 +112,9 @@ function NewVendorCredit({ vendorId }: { vendorId: string }) {
 
   const save = inFlight(async () => {
     setServerError(null);
-    const errs = vendorCreditProblems(v);
+    const errs = vendorCreditProblems(v, (id) =>
+      Boolean(products.data?.some((p) => p.id === id && p.inventory)),
+    );
     setErrors(errs);
     if (Object.keys(errs).length || !dims.data) return;
     if (fx.problem) {

@@ -111,7 +111,27 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     field: 'paymentAccountId',
     message: 'Pay from a bank, cash or credit card account.',
   },
-  expenses_account_has_invalid_type: { field: 'lines', message: 'Each category must be an expense account.' },
+  expenses_account_has_invalid_type: {
+    field: 'lines',
+    message:
+      'A category line can’t use accounts receivable, accounts payable, opening balance equity or the payment account.',
+  },
+  EXPENSE_LANDED_COST_LINE_INVALID: {
+    field: 'lines',
+    message: 'A landed cost line needs an expense account and a positive amount.',
+  },
+  LANDED_COST_LINE_INVALID: {
+    message: 'Only a positive line on an expense account can be spread as landed cost.',
+  },
+  ENTRIES_INVENTORY_ITEM_NEGATIVE: {
+    field: 'lines',
+    message: 'An inventory item line can’t have a negative quantity or rate.',
+  },
+  BILL_TOTAL_NEGATIVE: {
+    field: 'lines',
+    message: 'The bill total can’t be below zero. Use a vendor credit instead.',
+  },
+  BILLABLE_NEGATIVE_LINE: { field: 'lines', message: 'A negative line can’t be billed to a customer.' },
   some_expenses_not_found: { field: 'lines', message: 'A category on this expense no longer exists.' },
   total_amount_equals_zero: { field: 'lines', message: 'The total must be more than zero.' },
   BILL_NUMBER_EXISTS: { field: 'billNo', message: 'This bill number is already used.' },
