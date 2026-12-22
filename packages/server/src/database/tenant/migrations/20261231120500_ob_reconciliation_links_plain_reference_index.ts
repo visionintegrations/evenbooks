@@ -10,6 +10,20 @@ const COLUMNS = [
 const UNIQUE_INDEX = 'bank_recon_tx_reference_unique';
 const PLAIN_INDEX = 'bank_recon_tx_reference_index';
 
+/**
+ * Whether the table exists. Not knex.schema.hasTable(): its information_schema binding skips the
+ * UPPER_SNAKE identifier mapper, so it is always false on case-sensitive MySQL.
+ */
+const tableExists = async (knex: Knex): Promise<boolean> => {
+  try {
+    await knex.raw('SELECT 1 FROM ?? LIMIT 0', [TABLE]);
+    return true;
+  } catch (e: any) {
+    if ((e?.nativeError?.code ?? e?.code) === 'ER_NO_SUCH_TABLE') return false;
+    throw e;
+  }
+};
+
 /** Index names go through the tenant identifier mapper; MySQL compares them case-insensitively. */
 const hasIndex = async (knex: Knex, name: string): Promise<boolean> => {
   const result: any = await knex.raw('SHOW INDEX FROM ??', [TABLE]);
@@ -27,7 +41,7 @@ const hasIndex = async (knex: Knex, name: string): Promise<boolean> => {
  * reconciled twice. Safe to run again.
  */
 export async function up(knex: Knex): Promise<void> {
-  if (!(await knex.schema.hasTable(TABLE))) return;
+  if (!(await tableExists(knex))) return;
   if (!(await hasIndex(knex, PLAIN_INDEX))) {
     await knex.schema.alterTable(TABLE, (table) => {
       table.index(COLUMNS, PLAIN_INDEX);
@@ -45,7 +59,7 @@ export async function up(knex: Knex): Promise<void> {
  * voided pair: undo that reconciliation first. Its links are never deleted here.
  */
 export async function down(knex: Knex): Promise<void> {
-  if (!(await knex.schema.hasTable(TABLE))) return;
+  if (!(await tableExists(knex))) return;
   if (!(await hasIndex(knex, UNIQUE_INDEX))) {
     await knex.schema.alterTable(TABLE, (table) => {
       table.unique(COLUMNS, { indexName: UNIQUE_INDEX });
