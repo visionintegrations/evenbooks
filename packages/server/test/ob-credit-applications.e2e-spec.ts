@@ -107,7 +107,7 @@ describe('Credits applied with payments (e2e)', () => {
     await receive({
       customerId,
       payment: paymentFor(invoiceId, 20),
-      credits: [{ creditNoteId, entries: [{ invoiceId, amount: 30 }] }],
+      creditMemos: [{ creditNoteId, entries: [{ invoiceId, amount: 30 }] }],
     }).expect(201);
 
     const edit = (rate: number) =>
