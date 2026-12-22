@@ -5,11 +5,13 @@ import {
   authHeaders,
   cancelTransactionsLock,
   createCustomer,
+  createTaxRate,
   createVendor,
   expectBalanced,
   expectLegs,
   fetchLegs,
   getBaseCurrency,
+  legAmount,
 } from './_utils/gl';
 import {
   AccountsByCode,
@@ -62,7 +64,9 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
       })),
     });
 
-  const postInvoice = (lines: [string, number][], invoiceDate = '2023-03-01') =>
+  type Line = [code: string, rate: number, extra?: object];
+
+  const postInvoice = (lines: Line[], invoiceDate = '2023-03-01') =>
     post('/sale-invoices', {
       customerId,
       invoiceDate,
@@ -71,16 +75,17 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
       delivered: true,
       branchId: 1,
       warehouseId: 1,
-      entries: lines.map(([code, rate], index) => ({
+      entries: lines.map(([code, rate, extra], index) => ({
         index: index + 1,
         sellAccountId: id(code),
         quantity: 1,
         rate,
         description: `Line ${index + 1}`,
+        ...extra,
       })),
     });
 
-  const postBill = (lines: [string, number][], billDate = '2023-03-01') =>
+  const postBill = (lines: Line[], billDate = '2023-03-01') =>
     post('/bills', {
       vendorId,
       billDate,
@@ -89,12 +94,13 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
       open: true,
       branchId: 1,
       warehouseId: 1,
-      entries: lines.map(([code, rate], index) => ({
+      entries: lines.map(([code, rate, extra], index) => ({
         index: index + 1,
         costAccountId: id(code),
         quantity: 1,
         rate,
         description: `Line ${index + 1}`,
+        ...extra,
       })),
     });
 
@@ -204,6 +210,147 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
 
       expect(errorTypes(invoice)).toContain('ENTRIES_ACCOUNT_TYPE_INVALID');
       expect(errorTypes(bill)).toContain('ENTRIES_ACCOUNT_TYPE_INVALID');
+    });
+  });
+
+  describe('Negative lines', () => {
+    let taxed: { taxRateId: number };
+
+    beforeAll(async () => {
+      taxed = { taxRateId: await createTaxRate(10) };
+    });
+
+    const taxLegs = (legs: Awaited<ReturnType<typeof fetchLegs>>) =>
+      legs
+        .filter((leg) => leg.accountCode === TAX_PAYABLE)
+        .map((leg) => [legAmount(leg.debit), legAmount(leg.credit)])
+        .sort((a, b) => a[0] - b[0]);
+
+    // Taxed 1000 and taxed -200: 1000 + 100 - 200 - 20 = 880.
+    it('debits the tax of a negative invoice line', async () => {
+      const invoice = await postInvoice([
+        [INCOME, 1000, taxed],
+        [INCOME, -200, taxed],
+      ]).expect(201);
+      const legs = await fetchLegs('SaleInvoice', invoice.body.id);
+
+      expectBalanced(legs);
+      expect(legAmount(legs.find((l) => l.accountCode === AR).debit)).toBe(880);
+      expect(taxLegs(legs)).toEqual([
+        [0, 100],
+        [20, 0],
+      ]);
+
+      const payment = await post('/payments-received', {
+        customerId,
+        paymentDate: '2023-03-02',
+        exchangeRate: 1,
+        referenceNo: faker.string.uuid(),
+        depositAccountId: 1000,
+        paymentReceiveNo: faker.string.uuid(),
+        entries: [{ index: 1, invoiceId: invoice.body.id, paymentAmount: 440 }],
+        branchId: 1,
+      }).expect(201);
+      const cash = await fetchLegs('PaymentReceive', payment.body.id, 'cash');
+
+      expectBalanced(cash);
+      expect(taxLegs(cash)).toEqual([
+        [0, 50],
+        [10, 0],
+      ]);
+    });
+
+    it('credits the tax of a negative bill line', async () => {
+      const bill = await postBill([
+        [EXPENSE, 1000, taxed],
+        [EXPENSE, -200, taxed],
+      ]).expect(201);
+      const legs = await fetchLegs('Bill', bill.body.id);
+
+      expectBalanced(legs);
+      expect(legAmount(legs.find((l) => l.accountCode === AP).credit)).toBe(
+        880,
+      );
+      expect(taxLegs(legs)).toEqual([
+        [0, 20],
+        [100, 0],
+      ]);
+
+      const payment = await post('/bill-payments', {
+        vendorId,
+        paymentAccountId: 1000,
+        paymentDate: '2023-03-02',
+        paymentNumber: faker.string.uuid(),
+        exchangeRate: 1,
+        entries: [{ index: 1, billId: bill.body.id, paymentAmount: 440 }],
+        branchId: 1,
+      }).expect(201);
+      const cash = await fetchLegs('BillPayment', payment.body.id, 'cash');
+
+      expectBalanced(cash);
+      expect(taxLegs(cash)).toEqual([
+        [0, 10],
+        [50, 0],
+      ]);
+    });
+
+    it('refuses a bill below zero on create and on edit', async () => {
+      const refused = await postBill([
+        [EXPENSE, 100],
+        [EXPENSE, -100.01],
+      ]).expect(400);
+      expect(errorTypes(refused)).toContain('BILL_TOTAL_NEGATIVE');
+
+      const bill = await postBill([[EXPENSE, 100]]).expect(201);
+      const edited = await request(app.getHttpServer())
+        .put(`/bills/${bill.body.id}`)
+        .set(authHeaders())
+        .send({
+          vendorId,
+          billDate: '2023-03-01',
+          dueDate: '2023-03-01',
+          billNumber: faker.string.alphanumeric(10),
+          branchId: 1,
+          warehouseId: 1,
+          entries: [
+            {
+              index: 1,
+              costAccountId: id(EXPENSE),
+              quantity: 1,
+              rate: -1,
+              description: 'Line 1',
+            },
+          ],
+        })
+        .expect(400);
+      expect(errorTypes(edited)).toContain('BILL_TOTAL_NEGATIVE');
+    });
+
+    it('refuses a negative line on a stock item', async () => {
+      const item = await post('/items', {
+        name: faker.string.uuid(),
+        type: 'inventory',
+        sellable: true,
+        purchasable: true,
+        sellPrice: 30,
+        costPrice: 10,
+        sellAccountId: id(INCOME),
+        costAccountId: 1019,
+        inventoryAccountId: 1007,
+      }).expect(201);
+      const stock = { itemId: item.body.id };
+
+      const bill = await postBill([
+        [EXPENSE, 100],
+        [EXPENSE, -10, stock],
+      ]).expect(400);
+      const invoice = await postInvoice([
+        [INCOME, 100],
+        [INCOME, -10, stock],
+      ]).expect(400);
+
+      expect(errorTypes(bill)).toContain('ENTRIES_INVENTORY_ITEM_NEGATIVE');
+      expect(errorTypes(invoice)).toContain('ENTRIES_INVENTORY_ITEM_NEGATIVE');
     });
   });
 

@@ -9887,6 +9887,35 @@ except Exception as e:  # reported as a failed check
     check("bill numbers: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end bill numbers are unique per vendor ----
 
+
+# ---- negative lines: the tax posts to the opposite side ----
+def negative_line_checks():
+    tag = secrets.token_hex(3)
+    rate = c2_id(call("POST", "/tax-rates", {"name": f"Neg Tax {tag}", "code": f"NEG-{tag}", "rate": 10,
+                                             "active": True}, auth))
+    line = lambda i, side, account, amount: {"index": i, side: acct(account), "description": f"Line {i}",
+                                             "quantity": 1, "rate": amount, "taxRateId": rate}
+    call("POST", "/sale-invoices", {
+        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"NEG-I-{tag}",
+        "entries": [line(1, "sellAccountId", "Sales of Product Income", 1000),
+                    line(2, "sellAccountId", "Sales of Product Income", -200)]}, auth)
+    bill = lambda no, amounts: {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"{no}-{tag}", "exchangeRate": 1, "open": True,
+        "entries": [line(i + 1, "costAccountId", "Cost of Goods Sold", a) for i, a in enumerate(amounts)]}
+    call("POST", "/bills", bill("NEG-B", [500, -100]), auth)
+    total = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("negative lines: trial balance ties with taxed negative lines", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+    a4_expect_error("negative lines: a bill total cannot be below zero", "BILL_TOTAL_NEGATIVE", "POST", "/bills",
+                    bill("NEG-C", [100, -200]))
+
+
+try:
+    negative_line_checks()
+except Exception as e:  # reported as a failed check
+    check("negative lines: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end negative lines ----
+
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)
 passed = sum(ok for _, ok, _ in results)

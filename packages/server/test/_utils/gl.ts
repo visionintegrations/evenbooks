@@ -60,7 +60,7 @@ export const getBaseCurrency = async (): Promise<string> => {
   return res.body.metadata.base_currency;
 };
 
-const legAmount = (amount: any): number =>
+export const legAmount = (amount: any): number =>
   Number(amount?.amount ?? amount ?? 0);
 
 /**
