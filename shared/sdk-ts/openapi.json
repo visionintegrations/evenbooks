@@ -64747,6 +64747,14 @@
           "accountName": {
             "type": "string"
           },
+          "accountType": {
+            "type": "string",
+            "example": "bank",
+            "enum": [
+              "bank",
+              "credit-card"
+            ]
+          },
           "currencyCode": {
             "type": "string"
           },
@@ -64804,6 +64812,7 @@
         "required": [
           "accountId",
           "accountName",
+          "accountType",
           "currencyCode",
           "accountAmount",
           "formattedAccountAmount",
@@ -65073,6 +65082,14 @@
           "accountName": {
             "type": "string"
           },
+          "accountType": {
+            "type": "string",
+            "example": "bank",
+            "enum": [
+              "bank",
+              "credit-card"
+            ]
+          },
           "isLatest": {
             "type": "boolean"
           },
@@ -65094,6 +65111,7 @@
         },
         "required": [
           "accountName",
+          "accountType",
           "isLatest",
           "canUndo",
           "canDelete",

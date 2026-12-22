@@ -21689,6 +21689,11 @@ export interface components {
         BankReconciliationListMetaDto: {
             accountId: number;
             accountName: string;
+            /**
+             * @example bank
+             * @enum {string}
+             */
+            accountType: "bank" | "credit-card";
             currencyCode: string;
             accountAmount: number;
             formattedAccountAmount: string;
@@ -21807,6 +21812,11 @@ export interface components {
         };
         BankReconciliationDetailMetaDto: {
             accountName: string;
+            /**
+             * @example bank
+             * @enum {string}
+             */
+            accountType: "bank" | "credit-card";
             isLatest: boolean;
             canUndo: boolean;
             canDelete: boolean;
