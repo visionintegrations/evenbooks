@@ -67,6 +67,27 @@ export function ReconciliationWorkspace({
       .filter((transaction) => transaction.isChecked)
       .map((transaction) => transaction.key),
   );
+
+  // A ticked document that gained a row since the last load (a void posts a reversal) loses its
+  // ticks: the user has not seen that row yet.
+  const [shownTransactions, setShownTransactions] = React.useState(
+    detail.transactions,
+  );
+  if (shownTransactions !== detail.transactions) {
+    const documentOf = (t: BankReconciliationTransactionResponse) =>
+      `${t.referenceType}:${t.referenceId}`;
+    const shownKeys = new Set(shownTransactions.map((t) => t.key));
+    const grown = new Set(
+      detail.transactions.filter((t) => !shownKeys.has(t.key)).map(documentOf),
+    );
+    const dropped = new Set(
+      detail.transactions
+        .filter((t) => grown.has(documentOf(t)))
+        .map((t) => t.key),
+    );
+    setShownTransactions(detail.transactions);
+    setSelectedKeys((current) => current.filter((key) => !dropped.has(key)));
+  }
   const [endingBalance, setEndingBalance] = React.useState<string>(
     reconciliation.endingBalance !== null &&
       reconciliation.endingBalance !== undefined
@@ -150,12 +171,19 @@ export function ReconciliationWorkspace({
       accountTransactionId: transaction.accountTransactionId ?? undefined,
     }));
 
+  // Every row on the screen, so the server can refuse ticks of a list that is out of date.
+  const buildDisplayedIds = () =>
+    detail.transactions
+      .map((transaction) => transaction.accountTransactionId)
+      .filter((id): id is number => id != null);
+
   const handleSave = () => {
     updateReconciliation({
       id: reconciliation.id,
       body: {
         endingBalance: endingBalanceValue ?? undefined,
         transactions: buildTransactionsPayload(),
+        displayedTransactionIds: buildDisplayedIds(),
       },
     })
       .then(() => {
@@ -181,6 +209,7 @@ export function ReconciliationWorkspace({
       body: {
         endingBalance: endingBalanceValue as number,
         transactions: buildTransactionsPayload(),
+        displayedTransactionIds: buildDisplayedIds(),
       },
     })
       .then(() => {

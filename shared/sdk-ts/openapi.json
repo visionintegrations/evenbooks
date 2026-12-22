@@ -64751,8 +64751,25 @@
             "type": "string",
             "example": "bank",
             "enum": [
+              "cash",
               "bank",
-              "credit-card"
+              "accounts-receivable",
+              "inventory",
+              "other-current-asset",
+              "fixed-asset",
+              "non-current-asset",
+              "accounts-payable",
+              "credit-card",
+              "tax-payable",
+              "other-current-liability",
+              "long-term-liability",
+              "non-current-liability",
+              "equity",
+              "income",
+              "other-income",
+              "cost-of-goods-sold",
+              "expense",
+              "other-expense"
             ]
           },
           "currencyCode": {
@@ -65200,6 +65217,17 @@
             "items": {
               "$ref": "#/components/schemas/BankReconciliationTransactionKeyDto"
             }
+          },
+          "displayedTransactionIds": {
+            "description": "Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.",
+            "example": [
+              5001,
+              5002
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         }
       },
@@ -65216,6 +65244,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BankReconciliationTransactionKeyDto"
+            }
+          },
+          "displayedTransactionIds": {
+            "description": "Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.",
+            "example": [
+              5001,
+              5002
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
             }
           },
           "notes": {

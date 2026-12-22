@@ -1905,6 +1905,16 @@ def c1_voided_pair_checks():
               len(opened) == 3 and len({a4_get(r, "key") for r in opened}) == 3 and len(pair) == 2
               and near(sum(float(a4_get(r, "debit")) - float(a4_get(r, "credit")) for r in pair), 0),
               f"kept={kept} {[a4_get(r, 'key') for r in opened]}")
+        # A screen loaded before the void shows no reversal: its ticks balance, but must be refused.
+        first = min(pair, key=lambda r: int(a4_get(r, "account_transaction_id")))
+        reversal = [r for r in pair if r is not first]
+        hidden = {a4_get(r, "account_transaction_id") for r in reversal}
+        stale = [t for t in ticks if t["accountTransactionId"] not in hidden]
+        for method, url in (("PUT", path), ("POST", f"{path}/finish")):
+            a4_expect_error(f"{name}: {method} refuses ticks of a screen that has not seen the void",
+                            "BANK_RECONCILIATION_TRANSACTIONS_CHANGED", method, url,
+                            {"transactions": stale, "endingBalance": 120.15 if kind == "bank" else -120.15,
+                             "displayedTransactionIds": [t["accountTransactionId"] for t in stale]})
         call("POST", f"{path}/finish", {"transactions": ticks, "endingBalance": end}, auth)
         rec = a4_get(call("GET", path, auth=auth), "reconciliation")
         done = rows()

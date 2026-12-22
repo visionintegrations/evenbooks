@@ -21693,7 +21693,7 @@ export interface components {
              * @example bank
              * @enum {string}
              */
-            accountType: "bank" | "credit-card";
+            accountType: "cash" | "bank" | "accounts-receivable" | "inventory" | "other-current-asset" | "fixed-asset" | "non-current-asset" | "accounts-payable" | "credit-card" | "tax-payable" | "other-current-liability" | "long-term-liability" | "non-current-liability" | "equity" | "income" | "other-income" | "cost-of-goods-sold" | "expense" | "other-expense";
             currencyCode: string;
             accountAmount: number;
             formattedAccountAmount: string;
@@ -21874,6 +21874,14 @@ export interface components {
             notes?: string;
             /** @description Checked/cleared transaction keys */
             transactions?: components["schemas"]["BankReconciliationTransactionKeyDto"][];
+            /**
+             * @description Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.
+             * @example [
+             *       5001,
+             *       5002
+             *     ]
+             */
+            displayedTransactionIds?: number[];
         };
         FinishBankReconciliationDto: {
             /**
@@ -21883,6 +21891,14 @@ export interface components {
             endingBalance?: number;
             /** @description Final checked/cleared transaction keys */
             transactions?: components["schemas"]["BankReconciliationTransactionKeyDto"][];
+            /**
+             * @description Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.
+             * @example [
+             *       5001,
+             *       5002
+             *     ]
+             */
+            displayedTransactionIds?: number[];
             /** @description Optional reconciliation notes */
             notes?: string;
         };

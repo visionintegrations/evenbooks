@@ -1,4 +1,9 @@
-import { IBankReconciliationTransactionKey } from './types/BankingReconciliation.types';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { ERRORS } from './constants';
+import {
+  IBankReconciliationTransactionKey,
+  IBankReconciliationTransactionRow,
+} from './types/BankingReconciliation.types';
 
 type Reference = {
   referenceType: string;
@@ -65,3 +70,35 @@ export const tickedRowIds = (
   ticks: (Partial<IBankReconciliationTransactionKey> & Reference)[],
 ): Set<number> =>
   new Set(resolveTicks(ledgerRows, ticks).flatMap(({ ids }) => ids));
+
+/**
+ * Refuses ticks sent by a screen that is out of date: a ticked document has a listed row that the
+ * screen did not show, such as the reversal posted by a void in another tab. The whole document
+ * counts, not only the line, because a reversal can net several lines into one row.
+ */
+export function assertTickedDocumentsWereShown(
+  rows: Pick<
+    IBankReconciliationTransactionRow,
+    'accountTransactionId' | 'referenceType' | 'referenceId' | 'isChecked'
+  >[],
+  sentTicks: IBankReconciliationTransactionKey[],
+  displayedIds: number[] = [],
+): void {
+  const documentOf = (row: { referenceType: string; referenceId: number }) =>
+    `${row.referenceType}:${row.referenceId}`;
+  const ticked = new Set(sentTicks.map(documentOf));
+  const displayed = new Set(displayedIds.map(Number));
+  const unseen = rows.filter(
+    (row) =>
+      !row.isChecked &&
+      ticked.has(documentOf(row)) &&
+      !displayed.has(Number(row.accountTransactionId)),
+  );
+  if (unseen.length > 0) {
+    throw new ServiceError(
+      ERRORS.BANK_RECONCILIATION_TRANSACTIONS_CHANGED,
+      'One or more selected transactions have changed. Reload the reconciliation and try again.',
+      { changedKeys: unseen.map(toTick) },
+    );
+  }
+}

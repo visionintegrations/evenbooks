@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -30,6 +31,17 @@ export class FinishBankReconciliationDto {
   @ValidateNested({ each: true })
   @Type(() => BankReconciliationTransactionKeyDto)
   transactions?: BankReconciliationTransactionKeyDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.',
+    example: [5001, 5002],
+    type: [Number],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  displayedTransactionIds?: number[];
 
   @ApiPropertyOptional({
     description: 'Optional reconciliation notes',

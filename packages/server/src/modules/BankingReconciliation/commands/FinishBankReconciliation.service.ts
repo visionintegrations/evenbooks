@@ -18,8 +18,9 @@ import {
   IBankReconciliationTransactionRow,
 } from '../types/BankingReconciliation.types';
 import { events } from '@/common/events/events';
-import { reconciliationMovement } from '../reconciliationSign';
-import { toTick } from '../reconciliationTicks';
+import { assertTickedDocumentsWereShown, toTick } from '../reconciliationTicks';
+import { fromMilli, toMilli } from '@/modules/ob/BankFeed/money';
+import { movementMilli } from '@/modules/ob/BankFeed/reconcile.utils';
 
 /**
  * Detects MySQL/MariaDB duplicate-key errors.
@@ -64,11 +65,16 @@ export class FinishBankReconciliationService {
         reconciliation,
         reconciliationDTO,
       );
-      const selectedRows = await this.getSelectedRows(
-        reconciliation,
-        selectedKeys,
-        trx,
-      );
+      const rows = await this.getListedRows(reconciliation, selectedKeys, trx);
+      // Saved ticks need no check: a void removes them from the draft.
+      if (reconciliationDTO.transactions !== undefined) {
+        assertTickedDocumentsWereShown(
+          rows,
+          selectedKeys,
+          reconciliationDTO.displayedTransactionIds,
+        );
+      }
+      const selectedRows = rows.filter((row) => row.isChecked);
       const balances = this.calculateValidatedBalances(
         reconciliation.account.accountType,
         reconciliation.beginningBalance,
@@ -132,10 +138,10 @@ export class FinishBankReconciliationService {
   }
 
   /**
-   * Checks for previously reconciled selections and loads the selected ledger
-   * entries eligible for this account and statement period.
+   * Checks for previously reconciled selections and loads the ledger entries
+   * eligible for this account and statement period, with the selected ones checked.
    */
-  private async getSelectedRows(
+  private async getListedRows(
     reconciliation: BankReconciliation,
     selectedKeys: IBankReconciliationTransactionKey[],
     trx: Knex.Transaction,
@@ -166,7 +172,7 @@ export class FinishBankReconciliationService {
         { missingKeys },
       );
     }
-    return rows.filter((row) => row.isChecked);
+    return rows;
   }
 
   /**
@@ -180,14 +186,18 @@ export class FinishBankReconciliationService {
     rows: IBankReconciliationTransactionRow[],
   ) {
     const netMovement = rows.reduce(
-      (total, row) => total + reconciliationMovement(accountType, row),
+      (total, row) => total + movementMilli(accountType, row),
       0,
     );
-    const clearedBalance = Number(beginningBalance) + netMovement;
-    const difference = Number(endingBalance) - clearedBalance;
-    const balances = { endingBalance, clearedBalance, difference };
+    const cleared = toMilli(beginningBalance) + netMovement;
+    const difference = toMilli(endingBalance) - cleared;
+    const balances = {
+      endingBalance,
+      clearedBalance: fromMilli(cleared),
+      difference: fromMilli(difference),
+    };
 
-    if (Math.abs(difference) > RECONCILIATION_TOLERANCE) {
+    if (Math.abs(difference) > toMilli(RECONCILIATION_TOLERANCE)) {
       throw new ServiceError(
         ERRORS.BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO,
         'The difference between the statement ending balance and the cleared balance must be zero.',

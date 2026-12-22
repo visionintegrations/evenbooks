@@ -1,4 +1,5 @@
 import {
+  assertTickedDocumentsWereShown,
   ledgerRowKeyOf,
   resolveTicks,
   tickedRowIds,
@@ -73,5 +74,52 @@ describe('reconciliation ticks', () => {
         accountTransactionId: null,
       }),
     ).toEqual({ referenceType: 'BankDeposit', referenceId: 7, index: 0 });
+  });
+});
+
+describe('ticks sent by a screen', () => {
+  const listed = (id: number, isChecked: boolean, index = 1) => ({
+    ...row(id, 7, index),
+    accountTransactionId: id,
+    isChecked,
+  });
+  const send =
+    (rows: ReturnType<typeof listed>[], displayed?: number[]) => () =>
+      assertTickedDocumentsWereShown(
+        rows,
+        rows.filter((r) => r.isChecked).map(toTick),
+        displayed,
+      );
+  const changed = expect.objectContaining({
+    errorType: 'BANK_RECONCILIATION_TRANSACTIONS_CHANGED',
+  });
+  const errorOf = (work: () => void) => {
+    try {
+      work();
+    } catch (error) {
+      return error;
+    }
+  };
+
+  it('are refused when a ticked document has a row the screen did not show', () => {
+    const rows = [listed(1, true), listed(2, false)];
+    expect(errorOf(send(rows, [1]))).toEqual(changed);
+    expect(errorOf(send(rows))).toEqual(changed);
+  });
+
+  it('are refused when the reversal is on another line of the document', () => {
+    const rows = [listed(1, false, 1), listed(2, true, 2), listed(3, false, 1)];
+    expect(errorOf(send(rows, [1, 2]))).toEqual(changed);
+  });
+
+  it('are accepted with one row of a pair that was shown, or with both ticked', () => {
+    expect(send([listed(1, true), listed(2, false)], [1, 2])).not.toThrow();
+    expect(send([listed(1, true), listed(2, true)])).not.toThrow();
+  });
+
+  it('are accepted when another document has a new row, or nothing is ticked', () => {
+    const other = { ...listed(3, false), referenceId: 8 };
+    expect(send([listed(1, true), other], [1])).not.toThrow();
+    expect(send([listed(1, false), listed(2, false)], [])).not.toThrow();
   });
 });

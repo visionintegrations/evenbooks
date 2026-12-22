@@ -206,6 +206,18 @@ describe('FinishBankReconciliationService', () => {
     },
   );
 
+  it('reports an exact decimal difference', async () => {
+    const { service } = setup();
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120.1,
+        transactions: [deposit],
+      }),
+    ).rejects.toMatchObject({
+      payload: { difference: 0.1, clearedBalance: 120, endingBalance: 120.1 },
+    });
+  });
+
   it('finishes with one link when the repeated selection balances the statement', async () => {
     const { service, query } = setup();
     await service.finishBankReconciliation(1, {

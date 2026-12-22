@@ -6,7 +6,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
-import { toTick } from '../reconciliationTicks';
+import { assertTickedDocumentsWereShown, toTick } from '../reconciliationTicks';
 import { UpdateBankReconciliationDto } from '../dtos/UpdateBankReconciliation.dto';
 import { BankingReconciliationRepository } from '../queries/BankingReconciliationRepository';
 import { BankReconciliationBeginningBalanceService } from './BankReconciliationBeginningBalance.service';
@@ -90,6 +90,13 @@ export class UpdateBankReconciliationService {
         firstStartDate,
         selectedKeys: draftTransactions,
       });
+      if (reconciliationDTO.transactions !== undefined) {
+        assertTickedDocumentsWereShown(
+          rows,
+          draftTransactions,
+          reconciliationDTO.displayedTransactionIds,
+        );
+      }
 
       const clearedBalance =
         beginningBalance +

@@ -121,18 +121,31 @@ const detail = async (id: number) => {
       } as Key,
     })),
     refs: rows.map(refOf),
+    /** The ledger row ids on the screen. */
+    shown: rows.map((row) => Number(pick(row, 'accountTransactionId'))),
     checked: rows.filter((row) => pick(row, 'isChecked')).map(refOf),
     keyOf: (type: string, refId: number): Key => {
       const row = rows.find((x) => refOf(x) === `${type}:${refId}`);
       expect(row).toBeDefined();
-      return { referenceType: type, referenceId: refId, index: row.index };
+      // With the ledger row id, as both apps send it.
+      return {
+        referenceType: type,
+        referenceId: refId,
+        index: row.index,
+        accountTransactionId: pick(row, 'accountTransactionId'),
+      };
     },
   };
 };
 
-const tick = async (id: number, transactions: Key[]) => {
+const tick = async (
+  id: number,
+  transactions: Key[],
+  displayedTransactionIds?: number[],
+) => {
   const res = await api().put(`/banking/reconciliations/${id}`, {
     transactions,
+    displayedTransactionIds,
   });
   expect(OK).toContain(res.status);
 };
@@ -433,7 +446,7 @@ describe('Reconcile a credit card (e2e)', () => {
         const s = await setup();
         // Rows come in posting order, so the original is first.
         const [original, reversal] = s.pair;
-        await tick(s.id, [s.kept.tick, original.tick]);
+        await tick(s.id, [s.kept.tick, original.tick], idsOf(s.rows));
         const one = await detail(s.id);
         expect(one.rows.filter((r) => r.checked).map((r) => r.key)).toEqual(
           s.rows
@@ -453,7 +466,11 @@ describe('Reconcile a credit card (e2e)', () => {
         );
 
         // A statement that really shows the one row can be finished with it.
-        const finished = await finish(s.id, { endingBalance: cleared / 100 });
+        const finished = await finish(s.id, {
+          transactions: [s.kept.tick, original.tick],
+          displayedTransactionIds: idsOf(s.rows),
+          endingBalance: cleared / 100,
+        });
         expect(OK).toContain(finished.status);
         expect(await linkedIds(s.id)).toEqual(idsOf([s.kept, original]));
         const summary = await report(s.id);
@@ -487,6 +504,50 @@ describe('Reconcile a credit card (e2e)', () => {
       });
     },
   );
+
+  it('refuses the ticks of a screen that has not seen a void, on finish and on save', async () => {
+    const cardId = await account('Stale Screen', 'credit-card');
+    const chargeId = await charge(cardId, 100);
+    const creditId = await cardCredit(cardId, 20);
+    const id = await start(cardId, 80);
+    const stale = await detail(id);
+    const sent = {
+      transactions: [
+        stale.keyOf('Expense', chargeId),
+        stale.keyOf(CREDIT, creditId),
+      ],
+      displayedTransactionIds: stale.shown,
+      endingBalance: 80,
+    };
+    const save = (dto: object) =>
+      api().put(`/banking/reconciliations/${id}`, dto);
+    expect(OK).toContain((await save(sent)).status);
+    expect(OK).toContain((await voidCredit(creditId)).status);
+
+    const unseen = { ...sent, displayedTransactionIds: undefined };
+    for (const dto of [sent, unseen]) {
+      expect(errorType(await finish(id, dto))).toBe(
+        'BANK_RECONCILIATION_TRANSACTIONS_CHANGED',
+      );
+      expect(errorType(await save(dto))).toBe(
+        'BANK_RECONCILIATION_TRANSACTIONS_CHANGED',
+      );
+    }
+    const after = await detail(id);
+    expect(after.status).toBe(stale.status);
+    expect(after.checked).toEqual([`Expense:${chargeId}`]);
+    expect([after.cleared, after.difference]).toEqual([10000, -2000]);
+
+    // The reloaded screen shows the pair and can finish with all of it.
+    const whole = await finish(id, {
+      transactions: after.rows.map((r) => r.tick),
+      displayedTransactionIds: after.shown,
+      endingBalance: 100,
+    });
+    expect(OK).toContain(whole.status);
+    expect((await detail(id)).rows).toHaveLength(3);
+    await expectBooksBalance();
+  });
 
   describe('finish and void at the same time', () => {
     /** A card with a charge of 100 and a credit of 20, both ticked, ready to finish at 80. */

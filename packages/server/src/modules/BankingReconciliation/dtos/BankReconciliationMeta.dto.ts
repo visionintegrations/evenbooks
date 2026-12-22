@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { BankReconciliationResponseDto } from './BankReconciliationResponse.dto';
 import { BankReconciliationTransactionResponseDto } from './BankReconciliationTransactionResponse.dto';
 
@@ -38,7 +39,8 @@ export class BankReconciliationListMetaDto {
   @ApiProperty()
   accountName: string;
 
-  @ApiProperty({ example: 'bank', enum: ['bank', 'credit-card'] })
+  /** The requested account may have any type; `isSupported` says whether it can be reconciled. */
+  @ApiProperty({ example: 'bank', enum: Object.values(ACCOUNT_TYPE) })
   accountType: string;
 
   @ApiProperty()
