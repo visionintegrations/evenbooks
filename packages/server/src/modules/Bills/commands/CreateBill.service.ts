@@ -78,6 +78,7 @@ export class CreateBill {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       billDTO.entries,
       'costAccountId',
+      vendor.currencyCode,
     );
     // Validates the cost entries should be with inventory items.
     await this.validators.validateCostEntriesShouldBeInventoryItems(

@@ -12,10 +12,12 @@ const validate = (
     (() => ({ query: () => ({ whereIn: () => items }) })) as any,
     (() => ({})) as any,
     (() => ({ query: () => ({ whereIn: async () => [account] }) })) as any,
+    null as any,
   );
   return service.validateEntriesItemOrAccount(
     [{ index: 1, itemId: 3, quantity: 1, rate: 10, [field]: 7 }] as any,
     field,
+    'USD',
   );
 };
 
@@ -48,11 +50,13 @@ describe('ItemsEntriesService negative stock lines', () => {
       (() => ({ query: () => ({ whereIn: () => items }) })) as any,
       (() => ({})) as any,
       (() => ({ query: () => ({ whereIn: async () => [] }) })) as any,
+      null as any,
     );
     // No account on the line: the item's own account is used later.
     return service.validateEntriesItemOrAccount(
       [{ index: 1, itemId: 3, quantity: 1, rate: 10, ...line }] as any,
       'costAccountId',
+      'USD',
     );
   };
 
@@ -72,4 +76,36 @@ describe('ItemsEntriesService negative stock lines', () => {
     await expect(validateLine({})).resolves.toBeUndefined();
     await expect(validateLine({ rate: 0 })).resolves.toBeUndefined();
   });
+});
+
+describe('ItemsEntriesService line account currency', () => {
+  const validateCurrency = (accountCurrency: string, field: string) => {
+    const account = Object.assign(new Account(), {
+      id: 7,
+      accountType: 'bank',
+      currencyCode: accountCurrency,
+    });
+    const service = new ItemsEntriesService(
+      (() => ({})) as any,
+      (() => ({})) as any,
+      (() => ({ query: () => ({ whereIn: async () => [account] }) })) as any,
+      { getTenantMetadata: async () => ({ baseCurrency: 'USD' }) } as any,
+    );
+    return service.validateEntriesItemOrAccount(
+      [{ index: 1, description: 'x', quantity: 1, rate: 1, [field]: 7 }] as any,
+      field as any,
+      'EUR',
+    );
+  };
+
+  it.each(['sellAccountId', 'costAccountId'])(
+    'takes the document and the home currency only (%s)',
+    async (field) => {
+      await expect(validateCurrency('EUR', field)).resolves.toBeUndefined();
+      await expect(validateCurrency('USD', field)).resolves.toBeUndefined();
+      await expect(validateCurrency('GBP', field)).rejects.toMatchObject({
+        errorType: 'ENTRIES_ACCOUNT_CURRENCY_INVALID',
+      });
+    },
+  );
 });

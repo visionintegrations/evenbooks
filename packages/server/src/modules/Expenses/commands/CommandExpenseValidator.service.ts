@@ -6,10 +6,14 @@ import { Account } from '@/modules/Accounts/models/Account.model';
 import { Injectable } from '@nestjs/common';
 import { Expense } from '../models/Expense.model';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { hasAccountInOtherCurrency } from '@/modules/ob/Fx/line-account-currency';
 import { CreateExpenseDto, EditExpenseDto } from '../dtos/Expense.dto';
 
 @Injectable()
 export class CommandExpenseValidator {
+  constructor(private readonly tenancyContext: TenancyContext) {}
+
   /**
    * Validates expense categories not equals zero.
    * @param  {IExpenseCreateDTO | IExpenseEditDTO} expenseDTO
@@ -71,6 +75,30 @@ export class CommandExpenseValidator {
     );
     if (hasInvalidAccount) {
       throw new ServiceError(ERRORS.EXPENSES_ACCOUNT_HAS_INVALID_TYPE);
+    }
+  };
+
+  /**
+   * Evenbooks: the account of a line is in the expense's currency or in the
+   * home currency. An expense without a currency is in the home currency.
+   * @param {Account[]} expensesAccounts
+   * @param {string} currencyCode - The expense's currency.
+   * @throws {ServiceError}
+   */
+  public validateExpensesAccountsCurrency = async (
+    expensesAccounts: Account[],
+    currencyCode?: string,
+  ) => {
+    const hasOtherCurrency = await hasAccountInOtherCurrency(
+      expensesAccounts,
+      currencyCode,
+      this.tenancyContext,
+    );
+    if (hasOtherCurrency) {
+      throw new ServiceError(
+        ERRORS.EXPENSE_ACCOUNT_CURRENCY_INVALID,
+        'A line account must be in the currency of the expense or in the home currency.',
+      );
     }
   };
 

@@ -6,7 +6,7 @@ const account = (id: number, accountType: string) =>
   Object.assign(new Account(), { id, accountType });
 
 describe('CommandExpenseValidator.validateExpensesAccountsType', () => {
-  const validator = new CommandExpenseValidator();
+  const validator = new CommandExpenseValidator(null as any);
 
   it.each([
     'expense',
@@ -44,7 +44,7 @@ describe('CommandExpenseValidator.validateExpensesAccountsType', () => {
 });
 
 describe('CommandExpenseValidator with negative lines', () => {
-  const validator = new CommandExpenseValidator();
+  const validator = new CommandExpenseValidator(null as any);
   const dto = (...categories: object[]) => ({ categories }) as any;
 
   it.each([[[100, -100]], [[50, -80]], [[0.1, 0.2, -0.3]]])(
@@ -99,5 +99,26 @@ describe('ExpenseGL with a negative line', () => {
       [2, 100, 0],
       [3, 0, 20],
     ]);
+  });
+});
+
+describe('CommandExpenseValidator line account currency', () => {
+  const validate = (accountCurrency: string, currencyCode?: string) =>
+    new CommandExpenseValidator({
+      getTenantMetadata: async () => ({ baseCurrency: 'USD' }),
+    } as any).validateExpensesAccountsCurrency(
+      [{ currencyCode: accountCurrency }] as any,
+      currencyCode,
+    );
+
+  it('takes the expense and the home currency only', async () => {
+    await expect(validate('EUR', 'EUR')).resolves.toBeUndefined();
+    await expect(validate('USD', 'EUR')).resolves.toBeUndefined();
+    await expect(validate('USD')).resolves.toBeUndefined();
+    for (const currencyCode of ['USD', 'GBP', undefined]) {
+      await expect(validate('EUR', currencyCode)).rejects.toMatchObject({
+        errorType: 'EXPENSE_ACCOUNT_CURRENCY_INVALID',
+      });
+    }
   });
 });

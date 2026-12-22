@@ -16,6 +16,7 @@ const service = () =>
     (() => ({})) as any,
     (() => ({})) as any,
     (() => ({ query: () => ({ whereIn: async () => [OBE] }) })) as any,
+    null as any,
   );
 
 const line = (field: 'sellAccountId' | 'costAccountId') => [
@@ -28,12 +29,14 @@ describe('Opening Balance Equity on transaction lines', () => {
       service().validateEntriesItemOrAccount(
         line('sellAccountId') as any,
         'sellAccountId',
+        'USD',
       ),
     ).rejects.toMatchObject({ errorType: 'ENTRIES_ACCOUNT_TYPE_INVALID' });
     await expect(
       service().validateEntriesItemOrAccount(
         line('costAccountId') as any,
         'costAccountId',
+        'USD',
       ),
     ).rejects.toMatchObject({ errorType: 'ENTRIES_ACCOUNT_TYPE_INVALID' });
     expect(allowsOpeningBalanceEquityLines()).toBe(false);
@@ -45,6 +48,7 @@ describe('Opening Balance Equity on transaction lines', () => {
         service().validateEntriesItemOrAccount(
           line('sellAccountId') as any,
           'sellAccountId',
+          'USD',
         ),
       ),
     ).resolves.toBeUndefined();
@@ -53,6 +57,7 @@ describe('Opening Balance Equity on transaction lines', () => {
         service().validateEntriesItemOrAccount(
           line('costAccountId') as any,
           'costAccountId',
+          'USD',
         ),
       ),
     ).resolves.toBeUndefined();
