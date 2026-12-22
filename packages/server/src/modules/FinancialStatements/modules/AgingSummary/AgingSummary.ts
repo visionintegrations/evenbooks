@@ -62,14 +62,15 @@ export abstract class AgingSummaryReport extends AgingReport {
 
   /**
    * Whether any column of the contact has an amount. An open invoice and a credit that cancel out
-   * are both still open, so such a contact stays in the report.
+   * are both still open, so such a contact stays in the report. Under half a cent is exchange
+   * rounding: the row would show zeros. The report total still counts it.
    */
   protected isNoneZeroContact(contact: IAgingSummaryContact): boolean {
-    return (
-      contact.total.amount !== 0 ||
-      contact.current.amount !== 0 ||
-      contact.aging.some((period) => period.total.amount !== 0)
-    );
+    return [
+      contact.total,
+      contact.current,
+      ...contact.aging.map((period) => period.total),
+    ].some(({ amount }) => Math.abs(amount) >= 0.005);
   }
 
   /**

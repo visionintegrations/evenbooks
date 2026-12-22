@@ -205,6 +205,11 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
     Collections list documents only. With a branch, class or location filter an item counts when its own transaction
     matches; a payment settles invoices of other branches too, so such a total can differ from the filtered balance sheet.
   - A credit application has no date of its own, so it counts from the credit's date.
+  - Foreign currency: a revaluation and its reversal cancel out per run and contact once both are in the period. The
+    exchange differences of a fully settled document's payments and credits are netted; what no payment took up is in
+    the column of the last settlement.
+  - Rounding under a cent is kept, so the total equals the ledger. A contact row under half a cent is hidden with
+    "non-zero only" but still counts in the total, so the shown rows can add up to a cent less or more.
   - Invoices and bills whose remaining balance is only tax (or adjustment) are now listed; they were missing before,
     also as of today, because the old filter compared settlements with the pre-tax subtotal.
   - A statement still shows a payment's unapplied credit after it was returned by an online refund (open).

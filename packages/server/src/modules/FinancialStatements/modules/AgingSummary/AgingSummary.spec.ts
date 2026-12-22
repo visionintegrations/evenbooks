@@ -339,5 +339,39 @@ describe('AgingSummary', () => {
         report({ noneZero: true }).customers.map((c) => c.customerName),
       ).toEqual(['Customer A', 'Customer B']);
     });
+
+    it('keeps the total equal to the ledger when hidden rows are under half a cent', () => {
+      const items = { 1: [item(0, -0.004)], 2: [item(0, -0.004)] };
+      const contacts = [
+        { id: 1, displayName: 'Contact A' },
+        { id: 2, displayName: 'Contact B' },
+      ];
+      const query = { ...baseQuery, noneZero: true };
+      const ar = new ARAgingSummarySheet(
+        { ...query, customersIds: [] } as unknown as ARAgingSummaryQueryDto,
+        {
+          customers: contacts,
+          overdueInvoicesByContactId: {},
+          currentInvoicesByContactId: {},
+          ledgerItemsByContactId: items,
+        } as unknown as ARAgingSummaryRepository,
+        baseMeta,
+      ).reportData();
+      const ap = new APAgingSummarySheet(
+        { ...query, vendorsIds: [] } as unknown as APAgingSummaryQueryDto,
+        {
+          vendors: contacts,
+          overdueBillsByVendorId: {},
+          dueBillsByVendorId: {},
+          ledgerItemsByContactId: items,
+        } as unknown as APAgingSummaryRepository,
+        baseMeta,
+      ).reportData();
+
+      expect(ar.customers).toEqual([]);
+      expect(ap.vendors).toEqual([]);
+      expect(ar.total.total.amount).toBe(-0.008);
+      expect(ap.total.total.amount).toBe(-0.008);
+    });
   });
 });

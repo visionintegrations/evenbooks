@@ -1,6 +1,4 @@
-import { flow } from 'fp-ts/function';
 import { isEmpty, sum } from 'lodash';
-import { when } from '@/common/fp';
 import { IAgingPeriod } from '../AgingSummary/AgingSummary.types';
 import {
   IARAgingSummaryCustomer,
@@ -150,12 +148,11 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
    * @return {IARAgingSummaryCustomer[]}
    */
   private customersWalker = (
-    customers: ModelObject<Customer>[],
+    customers: IARAgingSummaryCustomer[],
   ): IARAgingSummaryCustomer[] => {
-    return flow(
-      this.customersMapper,
-      when(this.isCustomersFilterEnabled, this.customersFilter),
-    )(customers);
+    return this.isCustomersFilterEnabled()
+      ? this.customersFilter(customers)
+      : customers;
   };
 
   /**
@@ -183,10 +180,10 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
    * @return {IARAgingSummaryData}
    */
   public reportData = (): IARAgingSummaryData => {
-    const customersAgingPeriods = this.customersWalker(
-      this.repository.customers,
-    );
-    const customersTotal = this.getCustomersTotal(customersAgingPeriods);
+    const allCustomers = this.customersMapper(this.repository.customers);
+    // The total counts the rows the filter hides, so it stays equal to the ledger.
+    const customersTotal = this.getCustomersTotal(allCustomers);
+    const customersAgingPeriods = this.customersWalker(allCustomers);
 
     return {
       customers: customersAgingPeriods,

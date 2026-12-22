@@ -152,5 +152,7 @@ export const TransactionTypes = {
   ObPaymentFee: 'transaction_type.ob_payment_fee',
   ObPaymentRefund: 'transaction_type.ob_payment_refund',
   CreditCardCredit: 'transaction_type.credit_card_credit',
+  ObFxRevaluation: 'transaction_type.ob_fx_revaluation',
+  ObFxRevaluationReversal: 'transaction_type.ob_fx_revaluation_reversal',
   CashflowTransaction: CashflowTransactionTypes,
 };

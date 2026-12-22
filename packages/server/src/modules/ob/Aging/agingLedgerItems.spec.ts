@@ -151,16 +151,127 @@ describe('buildAgingLedgerItems', () => {
     ).toEqual([]);
   });
 
-  it('drops exchange rounding under half a cent', () => {
+  it('keeps exchange rounding, on the report date', () => {
     expect(
       build({
         ledger: [
-          row('SaleInvoice', 1, 41.148),
+          row('SaleInvoice', 1, 41.146),
           row('PaymentReceive', 1, -41.15),
         ],
         links: [link('PaymentReceive:1', 1, 33.33, 1.2345)],
       }),
-    ).toEqual([]);
+    ).toEqual([{ contactId: 1, date: '2026-03-31', amount: -0.004 }]);
+  });
+
+  describe('revaluations', () => {
+    const run = (id: number, contactId: number, amount: number) => [
+      row('ObFxRevaluation', id, amount, '2026-01-31', contactId),
+      row('ObFxRevaluationReversal', id, -amount, '2026-02-01', contactId),
+    ];
+
+    it('nets a run with its reversal, per contact', () => {
+      expect(build({ ledger: [...run(1, 1, 50), ...run(1, 2, -20)] })).toEqual(
+        [],
+      );
+    });
+
+    it('shows a run that is not reversed yet, for its own contact only', () => {
+      const [open] = run(2, 1, 30);
+      expect(build({ ledger: [...run(1, 1, 50), open] })).toEqual([
+        { contactId: 1, date: '2026-01-31', amount: 30 },
+      ]);
+      // A reversal of another contact in the same run does not net this one.
+      expect(build({ ledger: [open, run(2, 2, 30)[1]] })).toHaveLength(2);
+    });
+
+    it('nets the rows inside the filter', () => {
+      const rows = run(1, 1, 50);
+      expect(
+        build({ ledger: rows, scope: { rows, transactions: [] } }),
+      ).toEqual([]);
+    });
+  });
+
+  describe('exchange differences of fully settled documents', () => {
+    // 100 at 1.10: a credit of 50 at 1.20 took off 60, so the final payment took off 50.
+    const credit = (amount = 50) => ({
+      ...link('CreditNote:5', 1, amount, 1.1),
+      sourceRate: 1.2,
+    });
+    const payment = (sourceAmount = 50) => ({
+      ...link('PaymentReceive:9', 1, 50, 1.1),
+      sourceRate: 1.1,
+      sourceAmount,
+    });
+    const ledger = [
+      row('SaleInvoice', 1, 110, '2026-01-01'),
+      row('CreditNote', 5, -60, '2026-01-10'),
+      row('PaymentReceive', 9, -55, '2026-03-20'),
+      row('PaymentReceive', 9, 5, '2026-03-20'),
+    ];
+
+    it('nets the settlements of an invoice', () => {
+      expect(build({ ledger, links: [credit(), payment()] })).toEqual([]);
+    });
+
+    it('nets the settlements of a bill', () => {
+      expect(
+        build({
+          kind: 'bill',
+          ledger: [
+            row('Bill', 1, 110, '2026-01-01'),
+            row('VendorCredit', 5, -60, '2026-01-10'),
+            row('BillPayment', 9, -55, '2026-03-20'),
+            row('BillPayment', 9, 5, '2026-03-20', null),
+          ],
+          links: [
+            { ...credit(), source: 'VendorCredit:5' },
+            { ...payment(), source: 'BillPayment:9' },
+          ],
+        }),
+      ).toEqual([]);
+    });
+
+    it('keeps what is still open on the credit and on the payment', () => {
+      expect(
+        build({
+          ledger: [
+            ledger[0],
+            // 20 more on the credit (24 home), 30 more on the payment (33 home).
+            row('CreditNote', 5, -84, '2026-01-10'),
+            row('PaymentReceive', 9, -88, '2026-03-20'),
+            ledger[3],
+          ],
+          links: [credit(), payment(80)],
+        }),
+      ).toEqual([
+        { contactId: 1, date: '2026-01-10', amount: -24 },
+        { contactId: 1, date: '2026-03-20', amount: -33 },
+      ]);
+    });
+
+    it('dates a difference that nothing absorbed by the last settlement', () => {
+      expect(
+        build({
+          ledger: [
+            ledger[0],
+            ledger[1],
+            row('CreditNote', 6, -60, '2026-02-10'),
+          ],
+          links: [credit(), { ...credit(), source: 'CreditNote:6' }],
+        }),
+      ).toEqual([{ contactId: 1, date: '2026-02-10', amount: -10 }]);
+    });
+
+    it('leaves the difference on the credit while the invoice is open', () => {
+      expect(
+        build({
+          ledger: ledger.slice(0, 2),
+          documents: [doc(1, 55)],
+          links: [credit(), payment()],
+        }),
+      ).toEqual([{ contactId: 1, date: '2026-01-10', amount: -5 }]);
+    });
   });
 
   it('takes only the transactions in scope, net of settlements in other branches', () => {

@@ -30,5 +30,7 @@
   "customer_deposit_refund": "Deposit refund",
   "ob_payment_fee": "Payment processing fee",
   "ob_payment_refund": "Payment refund",
-  "credit_card_credit": "Credit card credit"
+  "credit_card_credit": "Credit card credit",
+  "ob_fx_revaluation": "Currency revaluation",
+  "ob_fx_revaluation_reversal": "Currency revaluation reversal"
 }

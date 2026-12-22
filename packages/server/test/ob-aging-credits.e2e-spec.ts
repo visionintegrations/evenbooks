@@ -85,6 +85,7 @@ describe('Aging summaries include credits and journal lines (e2e)', () => {
     customerId: number,
     rate: number,
     date: string,
+    extra: any = {},
   ): Promise<number> =>
     (
       await post('/credit-notes', {
@@ -95,6 +96,7 @@ describe('Aging summaries include credits and journal lines (e2e)', () => {
         branchId,
         warehouseId: 1,
         entries: lines(rate),
+        ...extra,
       })
     ).id;
 
@@ -123,6 +125,7 @@ describe('Aging summaries include credits and journal lines (e2e)', () => {
     vendorId: number,
     rate: number,
     date: string,
+    extra: any = {},
   ): Promise<number> =>
     (
       await post('/vendor-credits', {
@@ -134,6 +137,7 @@ describe('Aging summaries include credits and journal lines (e2e)', () => {
         branchId,
         warehouseId: 1,
         entries: lines(rate),
+        ...extra,
       })
     ).id;
 
@@ -378,6 +382,81 @@ describe('Aging summaries include credits and journal lines (e2e)', () => {
     const ap = await contactRow('ap', vendor);
     expect(ap.columns[2]).toBeCloseTo(66, 2);
     expect(ap.total).toBeCloseTo(66, 2);
+  });
+
+  it('nets the exchange differences of documents settled by a credit and a payment', async () => {
+    await enableMultiCurrency();
+    const customer = await createCustomer('EUR');
+    const vendor = await createVendor('EUR');
+    const inv = await invoice(customer, 100, '2021-03-01', {
+      exchangeRate: 1.1,
+    });
+    const note = await creditNote(customer, 50, '2021-04-10', {
+      exchangeRate: 1.2,
+    });
+    await post(`/credit-notes/${note}/apply-invoices`, {
+      entries: [{ invoiceId: inv, amount: 50 }],
+    });
+    await pay(
+      customer,
+      50,
+      '2021-06-20',
+      [{ invoiceId: inv, paymentAmount: 50 }],
+      { exchangeRate: 1.1 },
+    );
+    const open = await bill(vendor, 100, '2021-03-01', { exchangeRate: 1.1 });
+    const credit = await vendorCredit(vendor, 50, '2021-04-10', {
+      exchangeRate: 1.2,
+    });
+    await post(`/vendor-credits/${credit}/apply-to-bills`, {
+      entries: [{ billId: open, amount: 50 }],
+    });
+    await post('/bill-payments', {
+      vendorId: vendor,
+      paymentAccountId: bankAccountId,
+      paymentDate: '2021-06-20',
+      paymentNumber: uuid(),
+      exchangeRate: 1.1,
+      entries: [{ index: 1, billId: open, paymentAmount: 50 }],
+    });
+
+    expect((await contactRow('ar', customer)).columns).toEqual([0, 0, 0, 0]);
+    expect((await contactRow('ap', vendor)).columns).toEqual([0, 0, 0, 0]);
+  });
+
+  it('nets a revaluation with its reversal the next day', async () => {
+    await enableMultiCurrency();
+    const customer = await createCustomer('EUR');
+    const vendor = await createVendor('EUR');
+    await invoice(customer, 100, '2021-04-10', { exchangeRate: 1.1 });
+    await bill(vendor, 100, '2021-04-10', { exchangeRate: 1.1 });
+    await post('/ob/fx/revaluations', {
+      date: '2021-05-15',
+      rates: { EUR: 1.3 },
+    });
+
+    // On the revaluation date it counts; at the report date the pair is gone.
+    const on = { asDate: '2021-05-15' };
+    expect((await contactRow('ar', customer, on)).total).toBeCloseTo(130, 2);
+    expect((await contactRow('ap', vendor, on)).total).toBeCloseTo(130, 2);
+    await expectTiesToLedger('2021-05-15');
+    for (const [side, id] of [
+      ['ar', customer],
+      ['ap', vendor],
+    ] as const) {
+      const { columns } = await contactRow(side, id);
+      expect(columns.map((c: number) => Math.round(c * 100))).toEqual([
+        0, 0, 0, 11000,
+      ]);
+    }
+    // The ledger reports have a name for the revaluation rows.
+    for (const report of ['journal', 'general-ledger']) {
+      await request(app.getHttpServer())
+        .get(`/reports/${report}`)
+        .query({ fromDate: '2021-05-15', toDate: '2021-05-16' })
+        .set(authHeaders())
+        .expect(200);
+    }
   });
 
   it('leaves out credits that are not in the filtered branch', async () => {

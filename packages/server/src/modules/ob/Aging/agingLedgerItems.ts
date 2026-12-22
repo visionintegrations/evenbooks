@@ -9,6 +9,10 @@ import { AccountingBasis } from '@/common/types/AccountingBasis';
 import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { CUSTOMER_DEPOSIT_APPLICATION_REFERENCE } from '@/modules/ob/CustomerDeposits/CustomerDeposits.utils';
 import {
+  REVALUATION_REVERSAL_TYPE,
+  REVALUATION_TYPE,
+} from '@/modules/ob/Fx/fx-revaluation';
+import {
   currentReportDimensionFilter,
   withReportDimensionFilter,
 } from '@/modules/ob/Dimensions/reportDimensionScope';
@@ -67,6 +71,16 @@ export interface SettlementLink {
   amount: unknown;
   /** The document's own exchange rate: the rate its open balance is listed at. */
   rate: unknown;
+  /** The rate the payment or credit was posted at. */
+  sourceRate?: unknown;
+  /** A payment's whole amount in its currency: its other A/R (A/P) rows are exchange gain or loss. */
+  sourceAmount?: unknown;
+}
+
+interface Cell {
+  contactId: number | null;
+  date: string;
+  amount: Milli;
 }
 
 const KINDS = {
@@ -93,7 +107,104 @@ const abs = (m: Milli): Milli => (m < ZERO ? -m : m);
 
 /** Leftovers under a cent on a settled transaction come from exchange rate rounding. */
 const ROUNDING: Milli = 10n;
-const HALF_CENT: Milli = 5n;
+
+/**
+ * A credit posts at its own rate and settles at the document's; the final payment takes up the
+ * difference. While the document is open that difference is real. Once it is settled the amounts
+ * cancel out, so they are netted, and what is left (no payment took it up) goes to the last
+ * settlement. Open parts of the payments and credits stay where they are.
+ */
+function netSettledDifferences(
+  cells: Map<string, Cell>,
+  posted: Map<string, Milli>,
+  links: SettlementLink[],
+  documentKey: (id: number) => string,
+  openIds: Set<number>,
+) {
+  const differences = new Map<string, Milli>();
+  // Sources that settle the same documents, joined into one group.
+  const parents = new Map<string, string>();
+  const rootOf = (key: string): string => {
+    let root = key;
+    while (parents.get(root) !== root) root = parents.get(root);
+    parents.set(key, root);
+    return root;
+  };
+  const firstSource = new Map<string, string>();
+
+  for (const link of links) {
+    const source = cells.get(link.source);
+    if (!source || !cells.has(documentKey(link.documentId))) continue;
+    if (link.sourceRate === undefined) continue;
+    const isPayment = link.sourceAmount !== undefined;
+    const settled = !openIds.has(link.documentId);
+    // A payment's gain or loss row covers all its documents, so all of them are weighed against it.
+    if (settled || isPayment) {
+      const start =
+        differences.get(link.source) ??
+        (isPayment
+          ? posted.get(link.source) +
+            milliTimesRate(link.sourceAmount, link.sourceRate)
+          : ZERO);
+      differences.set(
+        link.source,
+        start +
+          milliTimesRate(link.amount, link.rate) -
+          milliTimesRate(link.amount, link.sourceRate),
+      );
+    }
+    if (!settled) continue;
+    if (!parents.has(link.source)) parents.set(link.source, link.source);
+    const group = `${link.documentId}:${source.contactId}`;
+    const first = firstSource.get(group);
+    if (first) parents.set(rootOf(link.source), rootOf(first));
+    else firstSource.set(group, link.source);
+  }
+
+  const groups = new Map<string, { sum: Milli; last: Cell }>();
+  for (const key of parents.keys()) {
+    const cell = cells.get(key);
+    const difference = differences.get(key) ?? ZERO;
+    cell.amount -= difference;
+    const root = rootOf(key);
+    const group = groups.get(root);
+    if (!group) groups.set(root, { sum: difference, last: cell });
+    else {
+      group.sum += difference;
+      if (cell.date > group.last.date) group.last = cell;
+    }
+  }
+  for (const { sum, last } of groups.values()) last.amount += sum;
+}
+
+/**
+ * A revaluation is reversed the next day: once both are in the period they cancel out. One run
+ * covers many contacts, so the pair is matched by run and contact.
+ */
+function netRevaluations(rows: LedgerGroup[]): LedgerGroup[] {
+  const isRevaluation = (type: string) =>
+    type === REVALUATION_TYPE || type === REVALUATION_REVERSAL_TYPE;
+  const pairs = new Map<string, LedgerGroup[]>();
+  for (const row of rows) {
+    if (!isRevaluation(row.referenceType)) continue;
+    const key = `${row.referenceId}:${row.contactId}`;
+    pairs.set(key, [...(pairs.get(key) ?? []), row]);
+  }
+  const netted = [...pairs.values()].flatMap((group) => {
+    const reversal = group.find(
+      (r) => r.referenceType === REVALUATION_REVERSAL_TYPE,
+    );
+    if (
+      !reversal ||
+      group.every((r) => r.referenceType === reversal.referenceType)
+    )
+      return group;
+    return [
+      { ...reversal, amount: group.reduce((s, r) => s + r.amount, ZERO) },
+    ];
+  });
+  return [...rows.filter((r) => !isRevaluation(r.referenceType)), ...netted];
+}
 
 export function buildAgingLedgerItems(input: {
   kind: OpenDocumentKind;
@@ -116,10 +227,7 @@ export function buildAgingLedgerItems(input: {
   const isSettling = (type: string) =>
     (settling as readonly string[]).includes(type);
 
-  const cells = new Map<
-    string,
-    { contactId: number | null; date: string; amount: Milli }
-  >();
+  const cells = new Map<string, Cell>();
   for (const g of input.ledger) {
     if (!isSettling(g.referenceType)) continue;
     const key = keyOf(g.referenceType, g.referenceId);
@@ -136,6 +244,7 @@ export function buildAgingLedgerItems(input: {
       });
     }
   }
+  const posted = new Map([...cells].map(([key, c]) => [key, c.amount]));
   const ownerCell = (g: LedgerGroup) =>
     cells.get(input.owners.get(keyOf(g.referenceType, g.referenceId)) ?? '');
 
@@ -163,6 +272,14 @@ export function buildAgingLedgerItems(input: {
     target.amount -= amount;
   }
 
+  netSettledDifferences(
+    cells,
+    posted,
+    input.links,
+    (id) => keyOf(document, id),
+    new Set(input.documents.map((d) => d.id)),
+  );
+
   const inScope = input.scope
     ? new Set(
         input.scope.transactions.map((t) =>
@@ -187,10 +304,13 @@ export function buildAgingLedgerItems(input: {
     }
   }
   for (const [contactId, sum] of rounding) {
-    if (abs(sum) >= HALF_CENT) add(contactId, input.asOf, sum);
+    // Kept, so the report total stays equal to the ledger.
+    add(contactId, input.asOf, sum);
   }
-  for (const g of input.scope?.rows ?? input.ledger) {
-    if (isSettling(g.referenceType) || ownerCell(g)) continue;
+  const standalone = (input.scope?.rows ?? input.ledger).filter(
+    (g) => !isSettling(g.referenceType) && !ownerCell(g),
+  );
+  for (const g of netRevaluations(standalone)) {
     add(g.contactId, g.date, g.amount);
   }
   return items;
@@ -210,6 +330,11 @@ async function settlementLinks(
         documentId: Number(r.documentId),
         amount: sign * Number(r.amount),
         rate: r.rate,
+        // Deposit applications select no rate: they post at the invoice's.
+        ...('sourceRate' in r ? { sourceRate: r.sourceRate ?? 1 } : {}),
+        ...(r.sourceAmount !== undefined && r.sourceAmount !== null
+          ? { sourceAmount: r.sourceAmount }
+          : {}),
       });
     }
   };
@@ -224,8 +349,11 @@ async function settlementLinks(
       'BillPayment',
       db('bills_payments_entries as e')
         .join('bills as d', 'd.id', 'e.bill_id')
+        .join('bills_payments as p', 'p.id', 'e.bill_payment_id')
         .where('d.bill_date', '<=', asOf)
         .select(
+          'p.exchange_rate as sourceRate',
+          'p.amount as sourceAmount',
           'e.bill_payment_id as sourceId',
           'e.bill_id as documentId',
           'e.payment_amount as amount',
@@ -236,8 +364,10 @@ async function settlementLinks(
       'VendorCredit',
       db('vendor_credit_applied_bill as e')
         .join('bills as d', 'd.id', 'e.bill_id')
+        .join('vendor_credits as c', 'c.id', 'e.vendor_credit_id')
         .where('d.bill_date', '<=', asOf)
         .select(
+          'c.exchange_rate as sourceRate',
           'e.vendor_credit_id as sourceId',
           'e.bill_id as documentId',
           'e.amount as amount',
@@ -259,8 +389,11 @@ async function settlementLinks(
     'PaymentReceive',
     db('payment_receives_entries as e')
       .join('sales_invoices as d', 'd.id', 'e.invoice_id')
+      .join('payment_receives as p', 'p.id', 'e.payment_receive_id')
       .where('d.invoice_date', '<=', asOf)
       .select(
+        'p.exchange_rate as sourceRate',
+        'p.amount as sourceAmount',
         'e.payment_receive_id as sourceId',
         'e.invoice_id as documentId',
         'e.payment_amount as amount',
@@ -271,8 +404,10 @@ async function settlementLinks(
     'CreditNote',
     db('credit_note_applied_invoice as e')
       .join('sales_invoices as d', 'd.id', 'e.invoice_id')
+      .join('credit_notes as c', 'c.id', 'e.credit_note_id')
       .where('d.invoice_date', '<=', asOf)
       .select(
+        'c.exchange_rate as sourceRate',
         'e.credit_note_id as sourceId',
         'e.invoice_id as documentId',
         'e.amount as amount',
@@ -298,10 +433,13 @@ async function settlementLinks(
     db('ob_payment_refunds as r')
       .join('ob_payment_intents as i', 'i.id', 'r.intent_id')
       .join('sales_invoices as d', 'd.id', 'i.invoice_id')
+      .join('payment_receives as p', 'p.id', 'r.payment_received_id')
       .where('r.kind', 'document')
       .where('r.status', 'succeeded')
       .where('r.refund_date', '<=', asOf)
       .select(
+        'p.exchange_rate as sourceRate',
+        'p.amount as sourceAmount',
         'r.payment_received_id as sourceId',
         'i.invoice_id as documentId',
         'r.applied_part as amount',
