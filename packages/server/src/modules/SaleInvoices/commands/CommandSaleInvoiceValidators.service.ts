@@ -59,7 +59,7 @@ export class CommandSaleInvoiceValidators {
 
   /**
    * Evenbooks: an edit must not take the invoice's total below what is already
-   * paid, or below zero. The total includes the discount, adjustment and tax.
+   * settled (payments, applied credits and write-offs), or below zero. The total includes the discount, adjustment and tax.
    * @param {Partial<SaleInvoice>} invoice - Invoice attributes, as built from the DTO.
    * @param {SaleInvoice} oldInvoice - The saved invoice.
    */
@@ -75,7 +75,7 @@ export class CommandSaleInvoiceValidators {
 
     if (
       exceedsDocumentAmount(
-        oldInvoice.paymentAmount,
+        oldInvoice.balanceAmount,
         total,
         invoice.currencyCode,
       )

@@ -154,12 +154,9 @@ export class EditBillService {
       oldBill.entries,
       billObj.entries,
     );
-    // Validate bill total (with tax) should be bigger than paid amount
+    // Validate bill total (with tax) covers its payments and applied credits
     // against the locked row.
-    this.validators.validateBillAmountBiggerPaidAmount(
-      billObj,
-      oldBill.paymentAmount,
-    );
+    this.validators.validateBillAmountBiggerPaidAmount(billObj, oldBill);
     return { oldBill, billObj };
   }
 }

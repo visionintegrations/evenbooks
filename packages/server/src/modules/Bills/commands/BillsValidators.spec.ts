@@ -1,3 +1,4 @@
+import { Bill } from '../models/Bill';
 import { BillsValidators } from './BillsValidators.service';
 
 describe('BillsValidators.validateBillNumberExists', () => {
@@ -58,10 +59,13 @@ describe('BillsValidators.validateBillTotalNotNegative', () => {
 });
 
 describe('BillsValidators.validateBillAmountBiggerPaidAmount', () => {
-  const validate = (bill: object, paid: number) =>
+  const validate = (bill: object, paid: number, credited = 0) =>
     new (BillsValidators as any)().validateBillAmountBiggerPaidAmount(
       { amount: 100, currencyCode: 'USD', ...bill },
-      paid,
+      Object.assign(new Bill(), {
+        paymentAmount: paid,
+        creditedAmount: credited,
+      }),
     );
   const refusal = expect.objectContaining({
     errorType: 'BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT',
@@ -76,7 +80,15 @@ describe('BillsValidators.validateBillAmountBiggerPaidAmount', () => {
     expect(() => validate({ adjustment: -20 }, 80)).not.toThrow();
   });
 
+  it('counts the applied vendor credits as settled', () => {
+    expect(() => validate({}, 0, 100)).not.toThrow();
+    expect(() => validate({}, 0, 100.01)).toThrow(refusal);
+    expect(() => validate({}, 60, 40)).not.toThrow();
+    expect(() => validate({}, 60, 40.01)).toThrow(refusal);
+  });
+
   it('ignores float noise', () => {
     expect(() => validate({ amount: 0.3 }, 0.1 + 0.2)).not.toThrow();
+    expect(() => validate({ amount: 0.3 }, 0.1, 0.2)).not.toThrow();
   });
 });

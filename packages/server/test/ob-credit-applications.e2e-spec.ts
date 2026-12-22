@@ -101,6 +101,39 @@ describe('Credits applied with payments (e2e)', () => {
     entries: [{ invoiceId, paymentAmount: amount }],
   });
 
+  it('an invoice cannot be edited below its payment plus applied credits', async () => {
+    const invoiceId = await invoice(108);
+    const creditNoteId = await creditMemo(30);
+    await receive({
+      customerId,
+      payment: paymentFor(invoiceId, 20),
+      credits: [{ creditNoteId, entries: [{ invoiceId, amount: 30 }] }],
+    }).expect(201);
+
+    const edit = (rate: number) =>
+      request(server())
+        .put(`/sale-invoices/${invoiceId}`)
+        .set(authHeaders())
+        .send({
+          customerId,
+          invoiceDate: '2022-06-01',
+          dueDate: '2022-07-01',
+          delivered: true,
+          branchId: 1,
+          warehouseId: 1,
+          entries: entries(rate),
+        });
+    const refused = await edit(49.99);
+    expect([refused.status, errorType(refused)]).toEqual([
+      400,
+      'INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT',
+    ]);
+    expect(await due(invoiceId)).toBe(58);
+
+    await edit(50).expect(200);
+    expect(await due(invoiceId)).toBe(0);
+  });
+
   it('a payment of 78 plus a credit memo of 30 settles an invoice of 108', async () => {
     const invoiceId = await invoice(108);
     const creditNoteId = await creditMemo(30);

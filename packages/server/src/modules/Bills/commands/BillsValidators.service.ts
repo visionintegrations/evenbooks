@@ -39,17 +39,17 @@ export class BillsValidators {
 
   /**
    * Validates the bill total, with its tax, discount and adjustment, is not
-   * smaller than the paid amount.
+   * smaller than what is already settled: payments and applied vendor credits.
    * @param {Partial<Bill>} bill - Bill attributes, as built from the DTO.
-   * @param {number} paidAmount
+   * @param {Bill} oldBill - The saved bill.
    */
   public validateBillAmountBiggerPaidAmount(
     bill: Partial<Bill>,
-    paidAmount: number,
+    oldBill: Bill,
   ) {
     if (
       exceedsDocumentAmount(
-        paidAmount,
+        oldBill.balance,
         this.getBillTotal(bill),
         bill.currencyCode,
       )
