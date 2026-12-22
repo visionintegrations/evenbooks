@@ -20,6 +20,7 @@ import { DEPOSIT_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { CustomerDeposit, CustomerDepositStatus } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
@@ -356,7 +357,16 @@ function RefundDepositDialog({ deposit, onDone }: { deposit: CustomerDeposit; on
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const banks = (accounts.data ?? []).filter((a) => !a.isUndepositedFunds);
-  const chosen = accountId || banks[0]?.id || '';
+  // Type and balance come from the chart of accounts, to pick the default.
+  const chart = useQuery(q.accounts());
+  const chosen =
+    accountId ||
+    (chart.isPending
+      ? ''
+      : defaultMoneyAccount(
+          banks.map((b) => ({ ...chart.data?.find((a) => a.id === b.id), id: b.id })),
+          'deposit-refund',
+        ));
 
   const inFlight = useInFlight();
   const submit = inFlight(async () => {
@@ -379,6 +389,7 @@ function RefundDepositDialog({ deposit, onDone }: { deposit: CustomerDeposit; on
         referenceNo: referenceNo.trim(),
         memo: '',
       });
+      rememberAccount('deposit-refund', chosen);
       await invalidate();
       toast(`Refund of ${money(amount)} recorded.`);
       onDone();

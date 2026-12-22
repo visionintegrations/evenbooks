@@ -524,7 +524,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
   const accounts = useQuery(q.accounts());
   const purchaseOrders = useQuery(q.purchaseOrdersEnabled()).data === true;
   const name = (id: string | null) =>
-    id ? (accounts.data?.find((a) => a.id === id)?.name ?? '') : 'First bank account';
+    id ? (accounts.data?.find((a) => a.id === id)?.name ?? '') : 'Last used bank account';
   return (
     <>
       <SettingsSection
@@ -611,7 +611,7 @@ function PaymentAccountsEditor({
     >
       <Field id="set-exp-account" label="Default payment account for expenses" className="max-w-sm">
         <Select id="set-exp-account" value={expense} onChange={(e) => setExpense(e.target.value)}>
-          <option value="">First bank account</option>
+          <option value="">Last used bank account</option>
           {expenseChoices.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}
@@ -621,7 +621,7 @@ function PaymentAccountsEditor({
       </Field>
       <Field id="set-bill-account" label="Default payment account for bill payments" className="max-w-sm">
         <Select id="set-bill-account" value={bill} onChange={(e) => setBill(e.target.value)}>
-          <option value="">First bank account</option>
+          <option value="">Last used bank account</option>
           {billChoices.map((a) => (
             <option key={a.id} value={a.id}>
               {a.name}

@@ -17,6 +17,7 @@ import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
 import type { Account } from '@/data/types';
 import { DateField } from '@/features/invoices/InvoiceFormPage';
 import { autoApply } from '@/features/payments/payment-allocation';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
@@ -188,7 +189,12 @@ function CreditRefundBody({
   accounts: Account[];
   onClose: () => void;
 }) {
-  const [accountId, setAccountId] = useState(accounts.find((a) => a.accountType === 'bank')?.id ?? '');
+  const [accountId, setAccountId] = useState(() =>
+    defaultMoneyAccount(
+      accounts.filter((a) => a.accountType === 'bank'),
+      'credit-memo-refund',
+    ),
+  );
   const [date, setDate] = useState(todayIso());
   const [amountText, setAmountText] = useState(formatMoney(memo.remaining));
   const [referenceNo, setReferenceNo] = useState('');
@@ -216,6 +222,7 @@ function CreditRefundBody({
         },
         newIdempotencyKey(),
       );
+      rememberAccount('credit-memo-refund', accountId);
       await invalidate();
       toast(`Refund of ${money(amount!)} recorded.`);
       onClose();

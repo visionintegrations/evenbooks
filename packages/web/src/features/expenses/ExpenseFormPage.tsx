@@ -11,6 +11,7 @@ import { PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { ExpenseDetail, ExpenseInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { accountTree, CHECK_PAYMENT_TYPES, EXPENSE_PAYMENT_TYPES } from '@/lib/accounts';
 import { todayIso } from '@/lib/dates';
@@ -175,16 +176,19 @@ function ExpenseForm({
   );
   const paymentAccount = paymentAccounts.find((a) => a.id === v.paymentAccountId);
 
-  // Default payment account: Settings → Expenses (when it fits this form), else the first bank account.
+  // Default payment account: Settings → Expenses (when it fits this form), else the one last used here (default-account.ts).
   const prefs = useQuery(q.preferences());
   const prefsSettled = prefs.isFetched || prefs.isError;
   useEffect(() => {
     if (!v.paymentAccountId && paymentAccounts.length && prefsSettled) {
-      const preferred = paymentAccounts.find((a) => a.active && a.id === prefs.data?.expensePaymentAccountId);
-      const bank = preferred ?? paymentAccounts.find((a) => a.accountType === 'bank') ?? paymentAccounts[0]!;
-      setV((cur) => ({ ...cur, paymentAccountId: bank.id }));
+      const id = defaultMoneyAccount(
+        paymentAccounts.filter((a) => a.active),
+        kind,
+        prefs.data?.expensePaymentAccountId,
+      );
+      setV((cur) => ({ ...cur, paymentAccountId: id }));
     }
-  }, [paymentAccounts, v.paymentAccountId, prefsSettled, prefs.data]);
+  }, [paymentAccounts, v.paymentAccountId, prefsSettled, prefs.data, kind]);
 
   const payeeOptions = useMemo(
     () => [
@@ -267,6 +271,7 @@ function ExpenseForm({
     setSaving(true);
     try {
       const saved = await ds().saveExpense(expenseId, { ...input, attachments: files.keys() });
+      if (!expenseId) rememberAccount(kind, input.paymentAccountId);
       await files.afterSave(saved.id);
       const cfError = await cf.save(saved.id);
       await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));

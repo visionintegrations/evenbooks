@@ -37,6 +37,7 @@ import {
   ReadField,
   useClose,
 } from '@/features/money/MoneyFormShell';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney, type Cents } from '@/lib/money';
@@ -698,7 +699,7 @@ function RecordRefundDialog({
 }) {
   const options = refundAccounts(accounts, undepositedIds);
   const [d, setD] = useState<RefundDraft>({
-    accountId: options[0]?.id ?? '',
+    accountId: defaultMoneyAccount(options, 'vendor-credit-refund'),
     date: todayIso(),
     amount: formatMoney(credit.remaining),
     referenceNo: '',
@@ -718,6 +719,7 @@ function RecordRefundDialog({
     setBusy(true);
     try {
       await vcs().recordRefund(credit.id, input, newIdempotencyKey());
+      rememberAccount('vendor-credit-refund', d.accountId);
       await onDone();
     } catch (err) {
       setError(errorMessage(err));
