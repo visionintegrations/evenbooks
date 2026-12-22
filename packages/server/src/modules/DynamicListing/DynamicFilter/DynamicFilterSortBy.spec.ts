@@ -17,7 +17,7 @@ describe('DynamicFilterSortBy', () => {
     ]);
   });
 
-  it('adds the id after a custom sort, such as status', () => {
+  it('adds the id ascending after a descending custom sort, such as status', () => {
     const model = {
       tableName: 'bills',
       getField: () => ({
@@ -36,6 +36,6 @@ describe('DynamicFilterSortBy', () => {
     };
 
     sort.buildQuery()(builder as any);
-    expect(calls).toEqual(['status DESC', 'bills.id DESC']);
+    expect(calls).toEqual(['status DESC', 'bills.id ASC']);
   });
 });

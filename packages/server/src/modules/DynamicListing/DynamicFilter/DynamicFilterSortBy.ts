@@ -74,7 +74,7 @@ export class DynamicFilterSortBy extends DynamicFilterRoleAbstractor {
     if (typeof field.sortCustomQuery !== 'undefined') {
       return (builder) => {
         field.sortCustomQuery(builder, { ...this.sortRole, order: safeOrder });
-        builder.orderBy(`${this.tableName}.id`, safeOrder);
+        builder.orderBy(`${this.tableName}.id`, 'ASC');
       };
     }
 
@@ -82,8 +82,9 @@ export class DynamicFilterSortBy extends DynamicFilterRoleAbstractor {
       if (this.sortRole.fieldKey) {
         builder.orderBy(`${comparatorColumn}`, safeOrder);
         // Evenbooks: equal values need a fixed order, or a row can repeat on
-        // one page and be missing from the next.
-        builder.orderBy(`${this.tableName}.id`, safeOrder);
+        // one page and be missing from the next. Always ascending: records created
+        // together (the starter chart of accounts) keep the order they came in.
+        builder.orderBy(`${this.tableName}.id`, 'ASC');
       }
     };
   };
