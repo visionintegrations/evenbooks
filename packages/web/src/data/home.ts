@@ -4,10 +4,12 @@
  * a missing permission hides that card and a failed read shows a plain message on that card only.
  * Money is integer cents; the engine's report cells are parsed from text with `parseMoney`, never floats.
  */
+import { queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api/errors';
-import { addDays, daysBetween, todayIso } from '@/lib/dates';
+import { addDays, daysBetween, fromIso, toIso, todayIso } from '@/lib/dates';
 import { homeCents } from '@/lib/fx';
 import { parseMoney, type Cents } from '@/lib/money';
+import { periodRange, previousPeriod } from '@/features/reports/periods';
 import type { ReportRow, ReportTable } from '@/features/reports/report-model';
 import { runReport } from './engine/reports';
 import { listInvoices, listPayments } from './engine/invoices';
@@ -29,13 +31,34 @@ export interface HomeBankAccount {
   /** Date text of the last import, '' when none. */
   updated: string;
 }
-export interface HomePnl {
-  period: string;
-  netIncome: Cents;
+/** The periods a dashboard tile can show. `preset` is the report period it maps to; running periods stop today. */
+export const HOME_PERIODS = [
+  { value: 'this_month', label: 'This month', preset: 'this_month_td', months: 1 },
+  { value: 'last_month', label: 'Last month', preset: 'last_month', months: 1 },
+  { value: 'last_30_days', label: 'Last 30 days', preset: 'last_30_days', months: 0 },
+  { value: 'this_quarter', label: 'This quarter', preset: 'this_quarter_td', months: 3 },
+  { value: 'this_year', label: 'This year', preset: 'this_year_td', months: 12 },
+] as const;
+export type HomePeriod = (typeof HOME_PERIODS)[number]['value'];
+
+export const COMPARED_WITH: Record<HomePeriod, string> = {
+  this_month: 'same period last month',
+  last_month: 'the month before',
+  last_30_days: 'the previous 30 days',
+  this_quarter: 'same period last quarter',
+  this_year: 'same period last year',
+};
+
+export interface PeriodFigures {
   income: Cents;
+  cogs: Cents;
   expenses: Cents;
-  /** Last month's net income; null when it cannot be compared. */
-  priorNetIncome: Cents | null;
+  otherIncome: Cents;
+  otherExpenses: Cents;
+  netIncome: Cents;
+  /** The equivalent previous period; null when it could not be read. */
+  prior: { income: Cents; expenses: Cents; netIncome: Cents } | null;
+  expenseLines: { name: string; amount: Cents }[];
 }
 export interface HomeInvoices {
   unpaidOverdue: Cents;
@@ -51,8 +74,6 @@ export interface AgingRow {
 }
 export interface HomeData {
   bank: Section<HomeBankAccount[]>;
-  pnl: Section<HomePnl>;
-  expenses: Section<{ name: string; amount: Cents }[]>;
   invoices: Section<HomeInvoices>;
   sales: Section<{ month: string; amount: Cents }[]>;
   ar: Section<AgingRow[]>;
@@ -100,13 +121,16 @@ function findRow(rows: ReportRow[], id: string, label: RegExp): ReportRow | unde
 
 export interface PnlFigures {
   income: Cents[];
+  cogs: Cents[];
   expenses: Cents[];
+  otherIncome: Cents[];
+  otherExpenses: Cents[];
   net: Cents[];
   /** Top-level expense accounts with their amounts in the first money column. */
   expenseLines: { name: string; amount: Cents }[];
 }
 
-/** Reads income, expenses and net income per money column (and the expense accounts) from a P&L table. */
+/** Reads income, cost of goods sold, expenses, other income/expense and net income per money column (and the expense accounts) from a P&L table. */
 export function parsePnl(table: ReportTable): PnlFigures {
   const keys = table.columns.filter((c) => c.type === 'money' && !/total/i.test(c.label)).map((c) => c.key);
   const all = table.columns.filter((c) => c.type === 'money').map((c) => c.key);
@@ -115,18 +139,30 @@ export function parsePnl(table: ReportTable): PnlFigures {
   const expenses = findRow(table.rows, 'EXPENSES', /^(total )?expenses$/i);
   const net = findRow(table.rows, 'NET_INCOME', /^net (income|profit)$/i);
   const zero = cols.map(() => 0);
-  const inc = income ? moneyCells(income, cols) : zero;
-  const exp = expenses ? moneyCells(expenses, cols) : zero;
-  const cos = findRow(table.rows, 'COS', /^cost of (sales|goods sold)$/i);
-  const cosC = cos ? moneyCells(cos, cols) : zero;
-  const netC = net ? moneyCells(net, cols) : inc.map((v, i) => v - (cosC[i] ?? 0) - (exp[i] ?? 0));
+  const amounts = (r: ReportRow | undefined) => (r ? moneyCells(r, cols) : zero);
+  const inc = amounts(income);
+  const exp = amounts(expenses);
+  const cosC = amounts(findRow(table.rows, 'COST_OF_SALES', /^(total )?cost of (sales|goods sold)$/i));
+  const otherInc = amounts(findRow(table.rows, 'OTHER_INCOME', /^(total )?other income$/i));
+  const otherExp = amounts(findRow(table.rows, 'OTHER_EXPENSES', /^(total )?other expenses?$/i));
+  const netC = net
+    ? moneyCells(net, cols)
+    : inc.map((v, i) => v - cosC[i]! - exp[i]! + otherInc[i]! - otherExp[i]!);
   const first = cols[0];
   const expenseLines = (expenses?.children ?? [])
     .filter((c) => c.kind !== 'total' && first !== undefined)
     .map((c) => ({ name: labelOf(c), amount: moneyCells(c, [first!])[0] ?? 0 }))
     .filter((l) => l.amount !== 0)
     .sort((a, b) => b.amount - a.amount);
-  return { income: inc, expenses: exp, net: netC, expenseLines };
+  return {
+    income: inc,
+    cogs: cosC,
+    expenses: exp,
+    otherIncome: otherInc,
+    otherExpenses: otherExp,
+    net: netC,
+    expenseLines,
+  };
 }
 
 /** The six biggest expense accounts; the rest roll into "Other". */
@@ -196,11 +232,123 @@ export function billAging(bills: BillSummary[], today: string): AgingRow[] {
   );
 }
 
+/** Accounts with nothing in them (no balance, nothing to review) go last; the order is otherwise kept. */
+export function sortAccounts(accounts: HomeBankAccount[]): HomeBankAccount[] {
+  const empty = (a: HomeBankAccount) => !a.booksBalance && !a.bankBalance && !a.toReview;
+  return [...accounts].sort((a, b) => Number(empty(a)) - Number(empty(b)));
+}
+
+// --- Tile periods ------------------------------------------------------------------------------------------
+
+/** The same day `months` earlier; a month end stays a month end, and a day the month lacks becomes its last. */
+function monthsBack(iso: string, months: number): string {
+  const d = fromIso(iso);
+  const lastDay = (x: Date) => new Date(x.getFullYear(), x.getMonth() + 1, 0).getDate();
+  const target = new Date(d.getFullYear(), d.getMonth() - months, 1);
+  const last = lastDay(target);
+  target.setDate(d.getDate() === lastDay(d) ? last : Math.min(d.getDate(), last));
+  return toIso(target);
+}
+
+/** The dates a tile period covers and the equivalent period just before it. */
+export function homeRanges(period: HomePeriod, today: string) {
+  const p = HOME_PERIODS.find((x) => x.value === period)!;
+  // Calendar presets only, so the fiscal start month does not matter here.
+  const current = periodRange(p.preset, today, 1)!;
+  const previous = p.months
+    ? { from: monthsBack(current.from, p.months), to: monthsBack(current.to, p.months) }
+    : previousPeriod(current.from, current.to);
+  return { current, previous };
+}
+
+const readPnl = (range: { from: string; to: string }) =>
+  runReport('profit-and-loss', 'Profit and Loss', { ...range, basis: 'accrual' }).then(parsePnl);
+
+async function enginePeriod(period: HomePeriod, today: string): Promise<Section<PeriodFigures>> {
+  const { current, previous } = homeRanges(period, today);
+  const [now, before] = await Promise.all([
+    section(() => readPnl(current)),
+    section(() => readPnl(previous)),
+  ]);
+  if (now.status !== 'ok') return now;
+  const n = now.data;
+  return {
+    status: 'ok',
+    data: {
+      income: n.income[0] ?? 0,
+      cogs: n.cogs[0] ?? 0,
+      expenses: n.expenses[0] ?? 0,
+      otherIncome: n.otherIncome[0] ?? 0,
+      otherExpenses: n.otherExpenses[0] ?? 0,
+      netIncome: n.net[0] ?? 0,
+      // A comparison that could not be read is left out, never shown as zero.
+      prior:
+        before.status === 'ok'
+          ? {
+              income: before.data.income[0] ?? 0,
+              expenses: before.data.expenses[0] ?? 0,
+              netIncome: before.data.net[0] ?? 0,
+            }
+          : null,
+      expenseLines: topExpenses(n.expenseLines),
+    },
+  };
+}
+
+const SAMPLE_COGS = 'Cost of goods sold';
+
+/** Sample figures for a period: whole months of the sample sales, costs in proportion to this month's. */
+async function samplePeriod(period: HomePeriod): Promise<Section<PeriodFigures>> {
+  const { mockApi } = await import('@/mocks/api');
+  const d = await mockApi.dashboard();
+  const sales = d.sales.map((s) => s.amount);
+  const sum = (from: number, to?: number) => sales.slice(from, to).reduce((t, v) => t + v, 0);
+  const [income, priorIncome]: [number, number | null] = {
+    this_month: [sum(-1), sum(-2, -1)],
+    last_month: [sum(-2, -1), sum(-3, -2)],
+    last_30_days: [sum(-1), sum(-2, -1)],
+    this_quarter: [sum(-3), sum(-6, -3)],
+    this_year: [sum(0), null],
+  }[period] as [number, number | null];
+  const scale = (cents: number, to: number) => Math.round((cents * to) / d.pnl.income);
+  const lines = d.expenses
+    .filter((e) => e.name !== SAMPLE_COGS)
+    .map((e) => ({ name: e.name, amount: scale(e.amount, income) }));
+  const cogsNow = d.expenses.find((e) => e.name === SAMPLE_COGS)?.amount ?? 0;
+  const cogs = scale(cogsNow, income);
+  const expenses = lines.reduce((t, l) => t + l.amount, 0);
+  const prior =
+    priorIncome === null
+      ? null
+      : {
+          income: priorIncome,
+          expenses: scale(d.pnl.expenses - cogsNow, priorIncome),
+          netIncome: period === 'this_month' ? d.pnl.priorNetIncome : scale(d.pnl.netIncome, priorIncome),
+        };
+  return {
+    status: 'ok',
+    data: {
+      income,
+      cogs,
+      expenses,
+      otherIncome: 0,
+      otherExpenses: 0,
+      netIncome: income - cogs - expenses,
+      prior,
+      expenseLines: lines,
+    },
+  };
+}
+
+export const loadHomePeriod = (period: HomePeriod, today = todayIso()): Promise<Section<PeriodFigures>> =>
+  isSampleData() ? samplePeriod(period) : enginePeriod(period, today);
+
+/** One period's profit and loss. Tiles showing the same period share the read; other tiles are not refetched. */
+export const homePeriodQ = (period: HomePeriod) =>
+  queryOptions({ queryKey: ['dashboard', 'period', period], queryFn: () => loadHomePeriod(period) });
+
 // --- Assembly ----------------------------------------------------------------------------------------------
 
-function monthStart(today: string): string {
-  return `${today.slice(0, 7)}-01`;
-}
 function yearAgoStart(today: string): string {
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7));
@@ -216,7 +364,7 @@ export function monthLabels(today: string, n: number): string[] {
 
 export async function engineHome(): Promise<HomeData> {
   const today = todayIso();
-  const [monthly, thisMonth, banks, invoices, payments, bills] = await Promise.all([
+  const [monthly, banks, invoices, payments, bills] = await Promise.all([
     section(() =>
       runReport('profit-and-loss', 'Profit and Loss', {
         from: yearAgoStart(today),
@@ -225,32 +373,12 @@ export async function engineHome(): Promise<HomeData> {
         columns: 'months',
       }).then(parsePnl),
     ),
-    section(() =>
-      runReport('profit-and-loss', 'Profit and Loss', {
-        from: monthStart(today),
-        to: today,
-        basis: 'accrual',
-      }).then(parsePnl),
-    ),
     section(() => engineBanking.accounts()),
     section(() => listInvoices({ all: true })),
     section(() => listPayments({ all: true })),
     section(() => listBills({ all: true })),
   ]);
 
-  const pnl: HomePnl | null =
-    thisMonth.status === 'ok'
-      ? {
-          period: 'This month',
-          income: thisMonth.data.income[0] ?? 0,
-          expenses: thisMonth.data.expenses[0] ?? 0,
-          netIncome: thisMonth.data.net[0] ?? 0,
-          priorNetIncome:
-            monthly.status === 'ok' && monthly.data.net.length >= 2
-              ? (monthly.data.net[monthly.data.net.length - 2] ?? null)
-              : null,
-        }
-      : null;
   const fail = (s: Section<unknown>): Section<never> =>
     s.status === 'ok' ? { status: 'error', message: '' } : s;
 
@@ -267,21 +395,18 @@ export async function engineHome(): Promise<HomeData> {
       banks.status === 'ok'
         ? {
             status: 'ok',
-            data: banks.data.map((a) => ({
-              id: a.id,
-              name: a.name,
-              bankBalance: a.bankBalance,
-              booksBalance: a.booksBalance,
-              toReview: a.toReview,
-              updated: a.lastImportAt ? a.lastImportAt.slice(0, 10) : '',
-            })),
+            data: sortAccounts(
+              banks.data.map((a) => ({
+                id: a.id,
+                name: a.name,
+                bankBalance: a.bankBalance,
+                booksBalance: a.booksBalance,
+                toReview: a.toReview,
+                updated: a.lastImportAt ? a.lastImportAt.slice(0, 10) : '',
+              })),
+            ),
           }
         : fail(banks),
-    pnl: pnl ? { status: 'ok', data: pnl } : fail(thisMonth),
-    expenses:
-      thisMonth.status === 'ok'
-        ? { status: 'ok', data: topExpenses(thisMonth.data.expenseLines) }
-        : fail(thisMonth),
     invoices: inv,
     sales:
       monthly.status === 'ok'
@@ -307,23 +432,17 @@ export async function sampleHome(): Promise<HomeData> {
   const ok = <T>(data: T): Section<T> => ({ status: 'ok', data });
   return {
     bank: ok(
-      d.bankAccounts.map((a) => ({
-        id: a.id,
-        name: a.name,
-        bankBalance: a.bankBalance,
-        booksBalance: a.booksBalance,
-        toReview: a.toReview,
-        updated: a.updated,
-      })),
+      sortAccounts(
+        d.bankAccounts.map((a) => ({
+          id: a.id,
+          name: a.name,
+          bankBalance: a.bankBalance,
+          booksBalance: a.booksBalance,
+          toReview: a.toReview,
+          updated: a.updated,
+        })),
+      ),
     ),
-    pnl: ok({
-      period: d.pnl.period,
-      netIncome: d.pnl.netIncome,
-      income: d.pnl.income,
-      expenses: d.pnl.expenses,
-      priorNetIncome: d.pnl.priorNetIncome,
-    }),
-    expenses: ok(d.expenses),
     invoices: ok({
       unpaidOverdue: d.invoices.unpaidOverdue,
       unpaidNotDue: d.invoices.unpaidNotDue,

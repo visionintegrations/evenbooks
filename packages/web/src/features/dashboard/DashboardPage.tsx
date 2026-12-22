@@ -16,12 +16,23 @@ import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/misc';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Select } from '@/components/ui/input';
 import { q } from '@/data/queries';
 import { membersQ } from '@/data/members/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
-import type { AgingRow, Section } from '@/data/home';
+import {
+  COMPARED_WITH,
+  HOME_PERIODS,
+  homePeriodQ,
+  type AgingRow,
+  type HomeBankAccount,
+  type HomePeriod,
+  type PeriodFigures,
+  type Section,
+} from '@/data/home';
 import { formatMoney, type Cents } from '@/lib/money';
 import { cn } from '@/lib/cn';
+import { getSession } from '@/lib/auth/session';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { CURRENT_USER } from '@/mocks/fixtures/company';
 import { AppName } from '@/components/brand/AppName';
@@ -55,6 +66,7 @@ export function DashboardPage() {
   const m = (cents: number, opts?: Parameters<typeof formatMoney>[1]) =>
     privacy ? '••••' : formatMoney(cents, { symbol: true, ...opts });
   const show = (id: WidgetId) => !hidden.includes(id);
+  const showAging = show('aging') && !(data?.ar.status === 'denied' && data.ap.status === 'denied');
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
@@ -125,115 +137,53 @@ export function DashboardPage() {
       ) : (
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
           {show('pnl') ? (
-            <Slot title="Profit & loss" section={data.pnl}>
-              {(pnl) => (
-                <Card className="pb-4">
-                  <CardHeader
-                    title="Profit & loss"
-                    action={<span className="text-xs text-muted">{pnl.period}</span>}
-                  />
-                  <div className="px-4 pt-2">
-                    <p className="text-xs text-muted">Net profit</p>
-                    <p className="num text-[28px] font-semibold tracking-tight">{m(pnl.netIncome)}</p>
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
-                      {changeText(pnl.netIncome, pnl.priorNetIncome, privacy)}
-                    </p>
-                    <div className="mt-4 space-y-2.5">
-                      <BarRow label="Income" value={m(pnl.income)} pct={100} color="bg-chart-1" />
-                      <BarRow
-                        label="Expenses"
-                        value={m(pnl.expenses)}
-                        pct={pnl.income > 0 ? (pnl.expenses / pnl.income) * 100 : 0}
-                        color="bg-chart-3"
-                      />
-                    </div>
-                    {data.toReview ? (
-                      <Link
-                        to="/banking"
-                        className="mt-4 inline-block text-xs font-medium text-primary hover:underline"
-                      >
-                        {data.toReview} transactions to review
-                      </Link>
-                    ) : null}
-                  </div>
-                </Card>
+            <PeriodTile id="pnl" title="Profit & loss">
+              {(pnl, period) => (
+                <ProfitAndLoss
+                  figures={pnl}
+                  period={period}
+                  fmt={m}
+                  privacy={privacy}
+                  toReview={data.toReview}
+                />
               )}
-            </Slot>
+            </PeriodTile>
           ) : null}
 
           {show('expenses') ? (
-            <Slot title="Expenses" section={data.expenses}>
-              {(items) => (
-                <Card className="pb-4">
-                  <CardHeader
-                    title="Expenses"
-                    action={<span className="text-xs text-muted">This month</span>}
-                  />
-                  {items.length ? (
-                    <ExpensesDonut
-                      items={items}
-                      total={items.reduce((t, i) => t + i.amount, 0)}
+            <PeriodTile id="expenses" title="Expenses">
+              {(figures, period) =>
+                figures.expenseLines.length ? (
+                  <>
+                    <ExpensesDonut items={figures.expenseLines} total={figures.expenses} privacy={privacy} />
+                    <Comparison
+                      className="px-4 pt-2"
+                      now={figures.expenses}
+                      prior={figures.prior?.expenses ?? null}
+                      period={period}
                       privacy={privacy}
                     />
-                  ) : (
-                    <Empty text="No expenses this month." to="/expenses/new" cta="Record an expense" />
-                  )}
-                </Card>
-              )}
-            </Slot>
+                  </>
+                ) : (
+                  <Empty
+                    text={`No expenses ${PERIOD_PHRASE[period]}.`}
+                    to="/expenses/new"
+                    cta="Record an expense"
+                  />
+                )
+              }
+            </PeriodTile>
           ) : null}
 
           {show('bank') ? (
             <Slot title="Bank accounts" section={data.bank} className="lg:row-span-2">
               {(accounts) => (
-                <Card className="pb-2 lg:row-span-2">
-                  <CardHeader
-                    title="Bank accounts"
-                    action={
-                      <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
-                        Go to registers
-                      </Link>
-                    }
-                  />
-                  {accounts.length ? (
-                    <ul className="mt-2">
-                      {accounts.map((a) => (
-                        <li key={a.id} className="border-t border-border first:border-t-0">
-                          <Link to="/banking" className="block px-4 py-3 hover:bg-surface-hover">
-                            <div className="flex items-center justify-between">
-                              <span className="font-medium">{a.name}</span>
-                              {a.toReview ? (
-                                <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
-                                  {a.toReview} to review
-                                </span>
-                              ) : null}
-                            </div>
-                            <dl className="mt-1.5 grid grid-cols-2 gap-x-2 text-xs">
-                              <dt className="text-muted">Bank balance</dt>
-                              <dd className="num text-right">
-                                {a.bankBalance === null ? '—' : m(a.bankBalance)}
-                              </dd>
-                              <dt className="text-muted">
-                                In <AppName />
-                              </dt>
-                              <dd className="num text-right">{m(a.booksBalance)}</dd>
-                            </dl>
-                            {a.updated ? (
-                              <p className="mt-1 text-[11px] text-subtle">Updated {a.updated}</p>
-                            ) : null}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <Empty text="No bank accounts yet." to="/banking" cta="Add a bank account" />
-                  )}
-                  <div className="border-t border-border px-4 py-2.5">
-                    <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
-                      Connect accounts
-                    </Link>
-                  </div>
-                </Card>
+                <BankAccounts
+                  accounts={accounts}
+                  fmt={m}
+                  // The third row holds A/R and A/P in two columns; the list takes the column beside it too.
+                  tall={showAging}
+                />
               )}
             </Slot>
           ) : null}
@@ -243,53 +193,53 @@ export function DashboardPage() {
               {(inv) => (
                 <Card className="pb-4">
                   <CardHeader title="Invoices" />
-                  <div className="space-y-4 px-4 pt-2">
-                    <SplitBar
-                      heading="Unpaid"
-                      sub={`${inv.openCount} open`}
-                      a={{ label: 'Overdue', value: inv.unpaidOverdue, color: 'bg-danger' }}
-                      b={{ label: 'Not due yet', value: inv.unpaidNotDue, color: 'bg-chart-5' }}
-                      fmt={m}
-                    />
-                    <div>
-                      <p className="text-xs">
-                        <span className="font-semibold">Paid</span>{' '}
-                        <span className="text-muted">· Last 30 days</span>
-                      </p>
-                      {inv.paidLast30 === null ? (
-                        <p className="mt-1 text-sm text-muted">Payments could not be loaded.</p>
-                      ) : (
-                        <p className="num mt-1 text-lg font-semibold">{m(inv.paidLast30)}</p>
-                      )}
+                  {inv.openCount === 0 && inv.paidLast30 === 0 ? (
+                    <Empty text="No invoices yet." to="/invoices/new" cta="Create an invoice" />
+                  ) : (
+                    <div className="space-y-4 px-4 pt-2">
+                      <SplitBar
+                        heading="Unpaid"
+                        sub={`${inv.openCount} open`}
+                        a={{ label: 'Overdue', value: inv.unpaidOverdue, color: 'bg-danger' }}
+                        b={{ label: 'Not due yet', value: inv.unpaidNotDue, color: 'bg-chart-5' }}
+                        fmt={m}
+                      />
+                      <div>
+                        <p className="text-xs">
+                          <span className="font-semibold">Paid</span>{' '}
+                          <span className="text-muted">· Last 30 days</span>
+                        </p>
+                        {inv.paidLast30 === null ? (
+                          <p className="mt-1 text-sm text-muted">Payments could not be loaded.</p>
+                        ) : (
+                          <p className="num mt-1 text-lg font-semibold">{m(inv.paidLast30)}</p>
+                        )}
+                      </div>
                     </div>
-                    {inv.openCount === 0 && inv.paidLast30 === 0 ? (
-                      <Empty text="No invoices yet." to="/invoices/new" cta="Create an invoice" />
-                    ) : null}
-                  </div>
+                  )}
                 </Card>
               )}
             </Slot>
           ) : null}
 
-          {show('sales') ? (
-            <Slot title="Sales" section={data.sales}>
-              {(sales) => (
-                <Card className="pb-4">
-                  <CardHeader
-                    title="Sales"
-                    action={<span className="text-xs text-muted">Last 12 months</span>}
+          {show('sales') && data.sales.status !== 'denied' ? (
+            <PeriodTile id="sales" title="Sales">
+              {(figures, period) => (
+                <div className="px-4 pt-2">
+                  <p className="num text-xl font-semibold">{m(figures.income)}</p>
+                  <Comparison
+                    now={figures.income}
+                    prior={figures.prior?.income ?? null}
+                    period={period}
+                    privacy={privacy}
                   />
-                  <div className="px-4 pt-2">
-                    <p className="text-xs text-muted">This month</p>
-                    <p className="num text-xl font-semibold">{m(sales[sales.length - 1]?.amount ?? 0)}</p>
-                    {sales.length > 1 ? <SalesTrend points={sales} /> : null}
-                  </div>
-                </Card>
+                  <SalesHistory section={data.sales} />
+                </div>
               )}
-            </Slot>
+            </PeriodTile>
           ) : null}
 
-          {show('aging') && !(data.ar.status === 'denied' && data.ap.status === 'denied') ? (
+          {showAging ? (
             <Card className="pb-4 lg:col-span-2">
               <CardHeader title="Accounts receivable and payable" />
               <div className="grid grid-cols-1 gap-6 px-4 pt-3 sm:grid-cols-2">
@@ -374,12 +324,237 @@ function Empty({ text, to, cta }: { text: string; to: string; cta: string }) {
   );
 }
 
-/** "12% from last month", or nothing claimed when last month had no profit to compare with. */
-export function changeText(now: Cents, prior: Cents | null, privacy: boolean): string {
+const PERIOD_PHRASE: Record<HomePeriod, string> = {
+  this_month: 'this month',
+  last_month: 'last month',
+  last_30_days: 'in the last 30 days',
+  this_quarter: 'this quarter',
+  this_year: 'this year',
+};
+
+/** "+12% from the month before", or nothing claimed when that period had nothing positive to compare with. */
+export function changeText(now: Cents, prior: Cents | null, privacy: boolean, versus: string): string {
   if (prior === null || prior <= 0) return '';
-  if (privacy) return '•• from last month';
+  if (privacy) return `•• from ${versus}`;
   const pct = Math.round(((now - prior) / prior) * 100);
-  return `${pct > 0 ? '+' : ''}${pct}% from last month`;
+  return `${pct > 0 ? '+' : ''}${pct}% from ${versus}`;
+}
+
+function Comparison({
+  now,
+  prior,
+  period,
+  privacy,
+  className,
+}: {
+  now: Cents;
+  prior: Cents | null;
+  period: HomePeriod;
+  privacy: boolean;
+  className?: string;
+}) {
+  const text = changeText(now, prior, privacy, COMPARED_WITH[period]);
+  return text ? <p className={cn('mt-0.5 text-xs text-muted', className)}>{text}</p> : null;
+}
+
+/** The period a tile shows, remembered for this user in this company. */
+function usePeriod(tile: string) {
+  const s = getSession();
+  const [stored, setPeriod] = useLocalStorage<HomePeriod>(
+    `evenbooks.dashboard.period.${s?.organizationId}.${s?.userId ?? s?.email}.${tile}`,
+    'this_month',
+  );
+  const period = HOME_PERIODS.some((p) => p.value === stored) ? stored : 'this_month';
+  return [period, setPeriod] as const;
+}
+
+/** A tile with its own period picker; it reads only its own period. Hidden when the role cannot see it. */
+function PeriodTile({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: (figures: PeriodFigures, period: HomePeriod) => React.ReactNode;
+}) {
+  const [period, setPeriod] = usePeriod(id);
+  const { data, isError } = useQuery(homePeriodQ(period));
+  if (data?.status === 'denied') return null;
+  return (
+    <Card className="pb-4" role="group" aria-label={title}>
+      <CardHeader
+        title={title}
+        action={
+          <Select
+            aria-label={`Period for ${title}`}
+            className="h-7 w-auto py-0 text-xs"
+            value={period}
+            onChange={(e) => setPeriod(e.target.value as HomePeriod)}
+          >
+            {HOME_PERIODS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </Select>
+        }
+      />
+      {data?.status === 'ok' ? (
+        children(data.data, period)
+      ) : isError || data?.status === 'error' ? (
+        <p role="alert" className="px-4 pt-2 text-sm text-muted">
+          This could not be loaded right now. Try again in a moment.
+        </p>
+      ) : (
+        <p className="px-4 pt-2 text-sm text-muted">Loading…</p>
+      )}
+    </Card>
+  );
+}
+
+/** Net profit and the lines that add up to it; costs carry a minus sign. */
+function ProfitAndLoss({
+  figures: f,
+  period,
+  fmt,
+  privacy,
+  toReview,
+}: {
+  figures: PeriodFigures;
+  period: HomePeriod;
+  fmt: (c: number) => string;
+  privacy: boolean;
+  toReview: number | null;
+}) {
+  const less = (c: Cents) => (c ? -c : 0);
+  const lines = [
+    { label: 'Income', value: f.income, color: 'bg-chart-1', always: true },
+    { label: 'Cost of goods sold', value: less(f.cogs), color: 'bg-chart-2', always: true },
+    { label: 'Expenses', value: less(f.expenses), color: 'bg-chart-3', always: true },
+    { label: 'Other income', value: f.otherIncome, color: 'bg-chart-4', always: false },
+    { label: 'Other expenses', value: less(f.otherExpenses), color: 'bg-chart-5', always: false },
+  ].filter((l) => l.always || l.value !== 0);
+  const max = Math.max(...lines.map((l) => Math.abs(l.value)));
+  return (
+    <div className="px-4 pt-2">
+      <p className="text-xs text-muted">Net profit</p>
+      <p className="num text-[28px] font-semibold tracking-tight">{fmt(f.netIncome)}</p>
+      <Comparison now={f.netIncome} prior={f.prior?.netIncome ?? null} period={period} privacy={privacy} />
+      <div className="mt-4 space-y-2.5">
+        {lines.map((l) => (
+          <BarRow
+            key={l.label}
+            label={l.label}
+            value={fmt(l.value)}
+            pct={max && !privacy ? (Math.abs(l.value) / max) * 100 : 0}
+            color={l.color}
+          />
+        ))}
+      </div>
+      {toReview ? (
+        <Link to="/banking" className="mt-4 inline-block text-xs font-medium text-primary hover:underline">
+          {toReview} transactions to review
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The bank list scrolls inside the tile. On wide screens the card is taken out of the flow, so a long list
+ * never stretches the rows: the tiles beside it set the height.
+ */
+function BankAccounts({
+  accounts,
+  fmt,
+  tall,
+}: {
+  accounts: HomeBankAccount[];
+  fmt: (c: number) => string;
+  tall: boolean;
+}) {
+  return (
+    <div className={cn('lg:relative lg:min-h-[28rem]', tall ? 'lg:row-span-3' : 'lg:row-span-2')}>
+      <Card className="flex flex-col pb-0 lg:absolute lg:inset-0">
+        <CardHeader
+          title="Bank accounts"
+          action={
+            <Link to="/chart-of-accounts" className="text-xs font-medium text-primary hover:underline">
+              Go to registers
+            </Link>
+          }
+        />
+        {accounts.length ? (
+          <div
+            role="region"
+            aria-label="Bank account list"
+            tabIndex={0}
+            className="mt-2 max-h-96 min-h-0 overflow-y-auto lg:max-h-none lg:flex-1"
+          >
+            <ul>
+              {accounts.map((a) => (
+                <li
+                  key={a.id}
+                  className="relative border-t border-border px-4 py-3 first:border-t-0 hover:bg-surface-hover"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Link
+                      to="/register/$accountId"
+                      params={{ accountId: a.id }}
+                      className="min-w-0 truncate font-medium after:absolute after:inset-0"
+                    >
+                      {a.name}
+                    </Link>
+                    {a.toReview ? (
+                      <Link
+                        to="/banking"
+                        className="relative shrink-0 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary hover:underline"
+                      >
+                        {a.toReview} to review
+                      </Link>
+                    ) : null}
+                  </div>
+                  <dl className="mt-1.5 grid grid-cols-2 gap-x-2 text-xs">
+                    <dt className="text-muted">Bank balance</dt>
+                    <dd className="num text-right">{a.bankBalance === null ? '—' : fmt(a.bankBalance)}</dd>
+                    <dt className="text-muted">
+                      In <AppName />
+                    </dt>
+                    <dd className="num text-right">{fmt(a.booksBalance)}</dd>
+                  </dl>
+                  {a.updated ? <p className="mt-1 text-[11px] text-subtle">Updated {a.updated}</p> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <Empty text="No bank accounts yet." to="/banking" cta="Add a bank account" />
+        )}
+        <div className="mt-auto border-t border-border px-4 py-2.5">
+          <Link to="/banking" className="text-xs font-medium text-primary hover:underline">
+            Connect accounts
+          </Link>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+/** Monthly sales for the last year, whatever period the figure above covers. */
+function SalesHistory({ section }: { section: Section<{ month: string; amount: number }[]> }) {
+  if (section.status !== 'ok') return null;
+  const points = section.data;
+  return (
+    <div className="mt-3">
+      <p className="text-xs text-muted">Last 12 months</p>
+      {points.length > 1 && points.some((p) => p.amount !== 0) ? (
+        <SalesTrend points={points} />
+      ) : (
+        <p className="mt-1 text-sm text-muted">No sales to chart yet.</p>
+      )}
+    </div>
+  );
 }
 
 function BarRow({ label, value, pct, color }: { label: string; value: string; pct: number; color: string }) {
