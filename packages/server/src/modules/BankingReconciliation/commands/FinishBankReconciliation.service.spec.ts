@@ -1,5 +1,6 @@
 import { ERRORS } from '../constants';
 import { IBankReconciliationTransactionKey } from '../types/BankingReconciliation.types';
+import { resolveTicks } from '../reconciliationTicks';
 import { FinishBankReconciliationService } from './FinishBankReconciliation.service';
 
 const buildQuery = () => {
@@ -16,6 +17,7 @@ const buildQuery = () => {
 describe('FinishBankReconciliationService', () => {
   const setup = (
     draftTransactions: IBankReconciliationTransactionKey[] | null = null,
+    accountType = 'bank',
   ) => {
     const trx = {} as any;
     const query = buildQuery();
@@ -29,6 +31,7 @@ describe('FinishBankReconciliationService', () => {
     const reconciliation = {
       id: 1,
       accountId: 5,
+      account: { accountType },
       startDate: '2026-11-01',
       endDate: '2026-11-30',
       beginningBalance: 100,
@@ -63,13 +66,23 @@ describe('FinishBankReconciliationService', () => {
     ];
 
     const repository = {
+      lockReconciliation: jest.fn().mockResolvedValue(undefined),
       getReconciliationOrThrow: jest.fn().mockResolvedValue(reconciliation),
       getFirstStartDate: jest.fn().mockResolvedValue('2026-11-01'),
-      getUnreconciledTransactions: jest.fn().mockResolvedValue({ rows }),
-      buildTransactionKey: jest.fn(
-        (referenceType, referenceId, index) =>
-          `${referenceType}:${referenceId}:${Number(index ?? 0)}`,
-      ),
+      getUnreconciledTransactions: jest.fn(async ({ selectedKeys }) => {
+        const resolved = resolveTicks(
+          rows.map((row) => ({ ...row, id: row.accountTransactionId })),
+          selectedKeys as IBankReconciliationTransactionKey[],
+        );
+        const ids = resolved.flatMap((r) => r.ids);
+        return {
+          rows: rows.map((row) => ({
+            ...row,
+            isChecked: ids.includes(row.accountTransactionId),
+          })),
+          missingKeys: resolved.filter((r) => !r.ids.length).map((r) => r.tick),
+        };
+      }),
     };
 
     const service = new FinishBankReconciliationService(
@@ -132,6 +145,47 @@ describe('FinishBankReconciliationService', () => {
     index: 0,
   };
 
+  it('decreases the amount owed on a card by payments and credits', async () => {
+    const { service, query } = setup(null, 'credit-card');
+    await service.finishBankReconciliation(1, {
+      endingBalance: 80,
+      transactions: [deposit],
+    });
+    expect(query.patchAndFetchById).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ clearedBalance: 80, difference: 0 }),
+    );
+  });
+
+  it('refuses to finish a card with the bank sign', async () => {
+    const { service, query } = setup(null, 'credit-card');
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120,
+        transactions: [deposit],
+      }),
+    ).rejects.toMatchObject({
+      errorType: ERRORS.BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO,
+      payload: { difference: 40, clearedBalance: 80, endingBalance: 120 },
+    });
+    expect(query.insertGraph).not.toHaveBeenCalled();
+  });
+
+  it('refuses a selection that matches no open row', async () => {
+    const { service, query } = setup();
+    const gone = { ...deposit, referenceId: 99, accountTransactionId: 1099 };
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120,
+        transactions: [deposit, gone],
+      }),
+    ).rejects.toMatchObject({
+      errorType: ERRORS.BANK_RECONCILIATION_TRANSACTIONS_CHANGED,
+      payload: { missingKeys: [gone] },
+    });
+    expect(query.insertGraph).not.toHaveBeenCalled();
+  });
+
   it.each(['request', 'draft'])(
     'checks the balance with a repeated %s selection counted once',
     async (source) => {
@@ -151,6 +205,18 @@ describe('FinishBankReconciliationService', () => {
       expect(query.patchAndFetchById).not.toHaveBeenCalled();
     },
   );
+
+  it('reports an exact decimal difference', async () => {
+    const { service } = setup();
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120.1,
+        transactions: [deposit],
+      }),
+    ).rejects.toMatchObject({
+      payload: { difference: 0.1, clearedBalance: 120, endingBalance: 120.1 },
+    });
+  });
 
   it('finishes with one link when the repeated selection balances the statement', async () => {
     const { service, query } = setup();

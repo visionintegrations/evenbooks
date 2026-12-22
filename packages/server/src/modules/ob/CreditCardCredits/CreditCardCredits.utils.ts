@@ -26,6 +26,8 @@ export enum CreditCardCreditError {
   CARD_CREDIT_PAYEE_INVALID = 'CARD_CREDIT_PAYEE_INVALID',
   CARD_CREDIT_LEDGER_UNBALANCED = 'CARD_CREDIT_LEDGER_UNBALANCED',
   CARD_CREDIT_LEDGER_ROWS_MISSING = 'CARD_CREDIT_LEDGER_ROWS_MISSING',
+  CARD_CREDIT_RECONCILED = 'CARD_CREDIT_RECONCILED',
+  CARD_CREDIT_MATCHED = 'CARD_CREDIT_MATCHED',
 }
 
 const MESSAGES: Record<CreditCardCreditError, string> = {
@@ -45,6 +47,22 @@ const MESSAGES: Record<CreditCardCreditError, string> = {
     'The credit card credit journal does not balance.',
   CARD_CREDIT_LEDGER_ROWS_MISSING:
     'The ledger entries of this credit were not found, so it cannot be voided.',
+  CARD_CREDIT_RECONCILED:
+    'The credit card credit belongs to a completed reconciliation. Undo the reconciliation first.',
+  CARD_CREDIT_MATCHED:
+    'The credit card credit is matched to a bank transaction. Unmatch it first.',
+};
+
+/** Refusals of the shared bank checks (`assertLedgerRowsUnlocked`). */
+export const CARD_CREDIT_GUARD_CODES = {
+  reconciled: {
+    code: CreditCardCreditError.CARD_CREDIT_RECONCILED,
+    message: MESSAGES.CARD_CREDIT_RECONCILED,
+  },
+  matched: {
+    code: CreditCardCreditError.CARD_CREDIT_MATCHED,
+    message: MESSAGES.CARD_CREDIT_MATCHED,
+  },
 };
 
 export const cardCreditError = (code: CreditCardCreditError, payload?: any) =>

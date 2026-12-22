@@ -188,6 +188,7 @@ export interface ReconciliationSummary {
 }
 
 export interface ReconcileMeta {
+  accountType: string;
   beginningBalance: Cents;
   suggestedStartDate: string;
   suggestedEndDate: string;
@@ -201,6 +202,8 @@ export interface ReconcileRowKey {
   referenceType: string;
   referenceId: string;
   index: number;
+  /** The ledger row: a voided transaction and its reversal share the other three fields. */
+  accountTransactionId: string | null;
 }
 
 export interface ReconcileRow extends ReconcileRowKey {
@@ -211,9 +214,9 @@ export interface ReconcileRow extends ReconcileRowKey {
   memo: string;
   /** Customer or vendor name from the engine; null when the transaction has none (or several). */
   payee: string | null;
-  /** Money out of the account (credit), cents. */
+  /** Credit side, cents: money out of a bank account, or a charge on a card. */
   payment: Cents;
-  /** Money into the account (debit), cents. */
+  /** Debit side, cents: money into a bank account, or a payment or credit on a card. */
   deposit: Cents;
   checked: boolean;
   /** Came from an accepted bank-feed line (QuickBooks ✓ before ticking). */
@@ -223,6 +226,8 @@ export interface ReconcileRow extends ReconcileRowKey {
 export interface ReconciliationDetail {
   summary: ReconciliationSummary;
   accountName: string;
+  /** `bank`, or `credit-card`, whose balances are the amount owed. */
+  accountType: string;
   rows: ReconcileRow[];
   canUndo: boolean;
   isLatest: boolean;
@@ -238,6 +243,7 @@ export interface ReconcileAdjustmentInput {
 
 export interface ReconcileReport {
   accountName: string;
+  accountType: string;
   startDate: string;
   endDate: string;
   status: string;

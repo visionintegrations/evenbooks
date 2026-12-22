@@ -216,6 +216,7 @@ function registerRows(rec: MockRec): ReconcileRow[] {
         referenceType: 'BankFeed',
         referenceId: l.id,
         index: 0,
+        accountTransactionId: null,
         key,
         date: l.date,
         type: l.amount < 0 ? 'Expense' : 'Deposit',
@@ -230,10 +231,15 @@ function registerRows(rec: MockRec): ReconcileRow[] {
     });
 }
 
+/** What a row adds to the statement balance: money held on a bank account, the amount owed on a card. */
+function movement(accountId: string, r: ReconcileRow): number {
+  return account(accountId)?.accountType === 'credit-card' ? r.payment - r.deposit : r.deposit - r.payment;
+}
+
 function cleared(rec: MockRec, keys: string[]): number {
   return registerRows(rec)
     .filter((r) => keys.includes(r.key))
-    .reduce((sum, r) => sum + r.deposit - r.payment, rec.beginningBalance);
+    .reduce((sum, r) => sum + movement(rec.accountId, r), rec.beginningBalance);
 }
 
 const keyOf = (k: ReconcileRowKey) => `${k.referenceType}:${k.referenceId}:${k.index}`;
@@ -530,6 +536,7 @@ export const mockBanking: BankingSource = {
     return latency({
       list: list.map(({ checked: _c, ...r }) => r),
       meta: {
+        accountType: acct?.accountType ?? 'bank',
         beginningBalance: last?.endingBalance ?? 0,
         suggestedStartDate: last ? nextDay(last.endDate) : '2026-11-01',
         suggestedEndDate: '2026-11-30',
@@ -577,6 +584,7 @@ export const mockBanking: BankingSource = {
     const out: ReconciliationDetail = {
       summary,
       accountName: account(rec.accountId)?.name ?? '',
+      accountType: account(rec.accountId)?.accountType ?? 'bank',
       rows: registerRows(rec),
       canUndo: rec.status === 'reconciled' && latest?.id === rec.id,
       isLatest: latest?.id === rec.id,
@@ -595,8 +603,8 @@ export const mockBanking: BankingSource = {
     return latency(undefined);
   },
 
-  finishReconciliation: async (recId, keys, endingBalance) => {
-    await mockBanking.saveReconciliation(recId, keys, endingBalance);
+  finishReconciliation: async (recId, keys, endingBalance, displayedIds) => {
+    await mockBanking.saveReconciliation(recId, keys, endingBalance, displayedIds);
     const rec = state.recs.find((r) => r.id === recId);
     if (!rec) throw new Error('Reconciliation not found.');
     if (rec.difference !== 0) throw new Error('The difference must be 0.00 to finish.');
@@ -654,17 +662,18 @@ export const mockBanking: BankingSource = {
         type: r.type,
         refNo: r.refNo,
         memo: r.memo,
-        amount: r.deposit - r.payment,
+        amount: movement(rec.accountId, r),
       }));
     const sum = (rs: ReconcileRow[]) => ({
       count: rs.length,
-      total: rs.reduce((s, r) => s + r.deposit - r.payment, 0),
+      total: rs.reduce((s, r) => s + movement(rec.accountId, r), 0),
     });
     const pay = pick((r) => r.checked && r.payment > 0);
     const dep = pick((r) => r.checked && r.deposit > 0);
     const unc = pick((r) => !r.checked);
     return latency({
       accountName: account(rec.accountId)?.name ?? '',
+      accountType: account(rec.accountId)?.accountType ?? 'bank',
       startDate: rec.startDate,
       endDate: rec.endDate,
       status: rec.status,

@@ -147,6 +147,7 @@ export class GetBankReconciliationsService {
     const meta = {
       accountId: account.id,
       accountName: account.name,
+      accountType: account.accountType,
       currencyCode: account.currencyCode,
       accountAmount: Number(account.amount ?? 0),
       formattedAccountAmount: formatNumber(account.amount ?? 0, {

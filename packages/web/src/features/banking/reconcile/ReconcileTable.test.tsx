@@ -8,6 +8,7 @@ const row = (over: Partial<ReconcileRow>): ReconcileRow => ({
   referenceType: 'Bill',
   referenceId: '1',
   index: 0,
+  accountTransactionId: null,
   date: '2026-11-05',
   type: 'Payment',
   refNo: '10',
@@ -21,7 +22,15 @@ const row = (over: Partial<ReconcileRow>): ReconcileRow => ({
 });
 
 const renderRows = (rows: ReconcileRow[]) =>
-  render(<ReconcileTable rows={rows} checked={new Set()} onToggle={() => {}} onToggleAll={() => {}} />);
+  render(
+    <ReconcileTable
+      accountType="bank"
+      rows={rows}
+      checked={new Set()}
+      onToggle={() => {}}
+      onToggleAll={() => {}}
+    />,
+  );
 
 describe('<ReconcileTable /> payee', () => {
   it('shows the payee with the memo still visible', () => {

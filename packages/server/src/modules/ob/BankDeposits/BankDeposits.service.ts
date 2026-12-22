@@ -25,6 +25,7 @@ import { getUndepositedSource } from './UndepositedSources';
 import { refundDocumentTotals } from './RefundedPayments';
 import {
   BANK_DEPOSIT_REFERENCE,
+  BANK_DEPOSIT_GUARD_CODES,
   BankDepositError,
   buildBankDepositEntries,
   computeDepositTotals,
@@ -53,6 +54,8 @@ import {
   itemHomeMilli,
   postedAccountHome,
 } from './BankDeposits.fx';
+import { assertLedgerRowsUnlocked } from '@/modules/ob/Void/ledgerGuards';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 const isDuplicateKey = (e: any) =>
   (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY';
@@ -91,6 +94,7 @@ export class BankDepositsService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   public async getDeposits(query: GetBankDepositsQueryDto = {}) {
@@ -532,7 +536,8 @@ export class BankDepositsService {
 
   /**
    * Void: reversing GL rows on the deposit date (originals kept), payments released back
-   * to Undeposited Funds, document kept with status `voided`.
+   * to Undeposited Funds, document kept with status `voided`. Refused while reconciled or
+   * matched to a bank transaction; ticks in a reconciliation in progress are removed.
    */
   private async voidInTransaction(
     id: number,
@@ -553,12 +558,24 @@ export class BankDepositsService {
       deposit.depositDate as any,
       TransactionsLockingGroup.Financial,
     );
+    const reconciliationId =
+      await this.reconciliationLinks.findReconciliationId(
+        BANK_DEPOSIT_REFERENCE,
+        id,
+        trx,
+      );
+    if (reconciliationId) {
+      throw depositError(BankDepositError.BANK_DEPOSIT_RECONCILED, {
+        reconciliationId,
+      });
+    }
     // Reverse the rows actually stored (contact included), not a rebuild from the lines:
     // deposits posted before the lines carried a contact have contact-less rows.
     const stored = await this.transactionModel()
       .query(trx)
       .where('referenceType', BANK_DEPOSIT_REFERENCE)
       .where('referenceId', id)
+      .forUpdate()
       .withGraphFetched('account');
     // Refuse before anything is released: voiding without reversing would overstate
     // Undeposited Funds.
@@ -569,6 +586,21 @@ export class BankDepositsService {
     if (!isBalanced(reversal)) {
       throw depositError(BankDepositError.DEPOSIT_LEDGER_UNBALANCED);
     }
+    await assertLedgerRowsUnlocked(
+      trx,
+      {
+        glTypes: [BANK_DEPOSIT_REFERENCE],
+        referenceId: id,
+        glIds: stored.map((r) => r.id),
+      },
+      BANK_DEPOSIT_GUARD_CODES,
+    );
+    await this.reconciliationLinks.untick(
+      [BANK_DEPOSIT_REFERENCE],
+      id,
+      stored,
+      trx,
+    );
     await this.ledgerStorage.commit(new Ledger(reversal), trx);
 
     await this.lineModel()

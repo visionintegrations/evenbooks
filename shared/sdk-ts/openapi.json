@@ -64747,6 +64747,31 @@
           "accountName": {
             "type": "string"
           },
+          "accountType": {
+            "type": "string",
+            "example": "bank",
+            "enum": [
+              "cash",
+              "bank",
+              "accounts-receivable",
+              "inventory",
+              "other-current-asset",
+              "fixed-asset",
+              "non-current-asset",
+              "accounts-payable",
+              "credit-card",
+              "tax-payable",
+              "other-current-liability",
+              "long-term-liability",
+              "non-current-liability",
+              "equity",
+              "income",
+              "other-income",
+              "cost-of-goods-sold",
+              "expense",
+              "other-expense"
+            ]
+          },
           "currencyCode": {
             "type": "string"
           },
@@ -64804,6 +64829,7 @@
         "required": [
           "accountId",
           "accountName",
+          "accountType",
           "currencyCode",
           "accountAmount",
           "formattedAccountAmount",
@@ -64898,7 +64924,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "Stable transaction key"
+            "description": "Key of the ledger row, unique in the list"
           },
           "accountTransactionId": {
             "type": "number",
@@ -65073,6 +65099,14 @@
           "accountName": {
             "type": "string"
           },
+          "accountType": {
+            "type": "string",
+            "example": "bank",
+            "enum": [
+              "bank",
+              "credit-card"
+            ]
+          },
           "isLatest": {
             "type": "boolean"
           },
@@ -65094,6 +65128,7 @@
         },
         "required": [
           "accountName",
+          "accountType",
           "isLatest",
           "canUndo",
           "canDelete",
@@ -65141,6 +65176,11 @@
             "description": "Ledger line index within the reference",
             "example": 1,
             "default": 0
+          },
+          "accountTransactionId": {
+            "type": "number",
+            "description": "Ledger row id (`accountTransactionId` of the listed row). A voided document and its reversal have the same reference and line index; without the id the key means both.",
+            "example": 5001
           }
         },
         "required": [
@@ -65177,6 +65217,17 @@
             "items": {
               "$ref": "#/components/schemas/BankReconciliationTransactionKeyDto"
             }
+          },
+          "displayedTransactionIds": {
+            "description": "Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.",
+            "example": [
+              5001,
+              5002
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           }
         }
       },
@@ -65193,6 +65244,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/BankReconciliationTransactionKeyDto"
+            }
+          },
+          "displayedTransactionIds": {
+            "description": "Ledger row ids (`accountTransactionId`) of every row the screen showed, ticked or not. The request is refused with BANK_RECONCILIATION_TRANSACTIONS_CHANGED when a ticked document has a listed row that is neither ticked nor in this list, for example the reversal of a void. Without the list, only the ticked rows count as shown.",
+            "example": [
+              5001,
+              5002
+            ],
+            "type": "array",
+            "items": {
+              "type": "number"
             }
           },
           "notes": {

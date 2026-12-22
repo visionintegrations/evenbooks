@@ -14,6 +14,7 @@ import {
   ObCustomerDepositAllocationsController,
   ObCustomerDepositsController,
 } from './CustomerDeposits.controller';
+import { ReconciliationLinksModule } from '@/modules/ob/BankFeed/ReconciliationLinks.module';
 
 const models = [
   RegisterTenancyModel(ObCustomerDeposit),
@@ -25,7 +26,13 @@ const models = [
  * or refunded. See docs/evenbooks/design/b1-deposits-retainers.md.
  */
 @Module({
-  imports: [TenancyModule, LedgerModule, ObBankDepositsModule, ...models],
+  imports: [
+    TenancyModule,
+    LedgerModule,
+    ObBankDepositsModule,
+    ReconciliationLinksModule,
+    ...models,
+  ],
   controllers: [
     ObCustomerDepositsController,
     ObCustomerDepositAllocationsController,

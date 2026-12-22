@@ -14,6 +14,7 @@ import { ConfirmDialog } from '@/features/banking/rules/ConfirmDialog';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, localDateOf } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { isReconcilable, pickedAccountId } from './reconcile-math';
 
 const STATUS: Record<
   ReconciliationSummary['status'],
@@ -29,9 +30,15 @@ export function ReconcileHistoryPage() {
   const qc = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
-  const accounts = useQuery(bq.accounts());
+  const feedAccounts = useQuery(bq.accounts());
+  const accounts = {
+    data: feedAccounts.data?.filter(isReconcilable),
+    error: feedAccounts.error,
+    isError: feedAccounts.isError,
+    refetch: feedAccounts.refetch,
+  };
   const [picked, setPicked] = useState(search.accountId ?? '');
-  const accountId = picked || accounts.data?.[0]?.id || '';
+  const accountId = pickedAccountId(accounts.data, picked);
   const recs = useQuery(bq.reconciliations(accountId));
   const [undoing, setUndoing] = useState<ReconciliationSummary | null>(null);
   const [busy, setBusy] = useState(false);

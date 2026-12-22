@@ -35,5 +35,5 @@ export function renderAt(url: string, pages: Record<string, Page>) {
       </ToastProvider>
     </QueryClientProvider>,
   );
-  return { ...utils, router };
+  return { ...utils, router, client };
 }

@@ -17,6 +17,7 @@ const query = (result: any, patches: any[]) => {
     'where',
     'whereIn',
     'select',
+    'first',
   ]) {
     q[m] = () => q;
   }
@@ -64,23 +65,57 @@ const STORED = [
 
 const CREDIT = { id: 9, creditDate: '2026-12-10', voidedAt: null };
 
-function setup(storedRows: any[], credit: any = CREDIT) {
+function setup(
+  storedRows: any[],
+  credit: any = CREDIT,
+  reconciled: any = null,
+  matched: any = undefined,
+) {
+  const calls: any[] = [];
+  const trx: any = (table: string) => {
+    const q: any = {};
+    for (const m of ['where', 'whereIn', 'forUpdate']) q[m] = () => q;
+    q.first = async () =>
+      table === 'matchedBankTransactions' ? matched : undefined;
+    return q;
+  };
+  const ledgerQuery = () => {
+    const q = query(storedRows, []);
+    q.forUpdate = () => {
+      calls.push('lock ledger');
+      return q;
+    };
+    return q;
+  };
   const committed: any[] = [];
   const creditPatches: any[] = [];
   const svc = new CreditCardCreditsService(
-    { withTransaction: (fn: any) => fn({}) } as any,
+    { withTransaction: (fn: any) => fn(trx) } as any,
     { get: () => 2 } as any,
     {} as any,
-    { commit: async (ledger: any) => committed.push(ledger) } as any,
+    {
+      commit: async (ledger: any) => {
+        calls.push('commit');
+        committed.push(ledger);
+      },
+    } as any,
     { transactionsLockingGuard: async () => undefined } as any,
     (() => ({ query: () => query(credit, creditPatches) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
-    (() => ({ query: () => query(storedRows, []) })) as any,
+    (() => ({ query: ledgerQuery })) as any,
+    {
+      findReconciliationId: async () => {
+        calls.push('lock drafts');
+        return reconciled;
+      },
+      untick: async (types: string[], id: number, rows: any[]) =>
+        calls.push(['untick', types, id, rows.length]),
+    } as any,
   );
-  const voidIt = () => (svc as any).voidInTransaction(9, 'test', {});
-  return { voidIt, committed, creditPatches };
+  const voidIt = () => (svc as any).voidInTransaction(9, 'test', trx);
+  return { voidIt, calls, committed, creditPatches };
 }
 
 const errOf = async (p: Promise<unknown>) => {
@@ -126,6 +161,36 @@ describe('M8 P2 card credit void', () => {
     );
     expect(t.committed).toHaveLength(0);
     expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('refuses while the credit belongs to a finished reconciliation', async () => {
+    const t = setup(STORED, CREDIT, 7);
+    await expect(t.voidIt()).rejects.toMatchObject({
+      errorType: 'CARD_CREDIT_RECONCILED',
+      payload: { reconciliationId: 7 },
+    });
+    expect(t.committed).toHaveLength(0);
+    expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('refuses while the credit is matched to a bank transaction', async () => {
+    const t = setup(STORED, CREDIT, null, { id: 1 });
+    expect(await errOf(t.voidIt())).toBe(
+      CreditCardCreditError.CARD_CREDIT_MATCHED,
+    );
+    expect(t.committed).toHaveLength(0);
+    expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('locks reconciliations, then the ledger, and removes its ticks before reversing', async () => {
+    const t = setup(STORED);
+    await t.voidIt();
+    expect(t.calls).toEqual([
+      'lock drafts',
+      'lock ledger',
+      ['untick', ['CreditCardCredit'], 9, 3],
+      'commit',
+    ]);
   });
 
   it('refuses a second void', async () => {

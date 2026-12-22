@@ -19,9 +19,12 @@ import {
   reverseStoredRows,
   toMilli,
 } from '@/modules/ob/BankDeposits/BankDeposits.utils';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
+import { assertLedgerRowsUnlocked } from '@/modules/ob/Void/ledgerGuards';
 import { ObCreditCardCredit } from './models/ObCreditCardCredit.model';
 import { ObCreditCardCreditLine } from './models/ObCreditCardCreditLine.model';
 import {
+  CARD_CREDIT_GUARD_CODES,
   CREDIT_CARD_CREDIT_REFERENCE,
   CreditCardCreditError,
   buildCreditCardCreditEntries,
@@ -60,6 +63,8 @@ export class CreditCardCreditsService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   public async getCredits(query: GetCreditCardCreditsQueryDto = {}) {
@@ -231,7 +236,11 @@ export class CreditCardCreditsService {
     });
   }
 
-  /** Void: reversing GL rows built from the STORED rows (originals kept); document kept as voided. */
+  /**
+   * Void: reversing GL rows built from the STORED rows (originals kept); document kept as voided.
+   * Refused while reconciled or matched to a bank transaction; ticks in a reconciliation in progress
+   * are removed.
+   */
   private async voidInTransaction(
     id: number,
     reason: string | undefined,
@@ -248,6 +257,17 @@ export class CreditCardCreditsService {
     if (credit.voidedAt) {
       throw cardCreditError(CreditCardCreditError.CARD_CREDIT_ALREADY_VOIDED);
     }
+    const reconciliationId =
+      await this.reconciliationLinks.findReconciliationId(
+        CREDIT_CARD_CREDIT_REFERENCE,
+        id,
+        trx,
+      );
+    if (reconciliationId) {
+      throw cardCreditError(CreditCardCreditError.CARD_CREDIT_RECONCILED, {
+        reconciliationId,
+      });
+    }
     await this.lockingGuard.transactionsLockingGuard(
       credit.creditDate as any,
       TransactionsLockingGroup.Financial,
@@ -256,6 +276,7 @@ export class CreditCardCreditsService {
       .query(trx)
       .where('referenceType', CREDIT_CARD_CREDIT_REFERENCE)
       .where('referenceId', id)
+      .forUpdate()
       .withGraphFetched('account');
     if (!stored.length) {
       throw cardCreditError(
@@ -268,6 +289,21 @@ export class CreditCardCreditsService {
         CreditCardCreditError.CARD_CREDIT_LEDGER_UNBALANCED,
       );
     }
+    await assertLedgerRowsUnlocked(
+      trx,
+      {
+        glTypes: [CREDIT_CARD_CREDIT_REFERENCE],
+        referenceId: id,
+        glIds: stored.map((r) => r.id),
+      },
+      CARD_CREDIT_GUARD_CODES,
+    );
+    await this.reconciliationLinks.untick(
+      [CREDIT_CARD_CREDIT_REFERENCE],
+      id,
+      stored,
+      trx,
+    );
     await this.ledgerStorage.commit(new Ledger(reversal), trx);
     await this.creditModel()
       .query(trx)

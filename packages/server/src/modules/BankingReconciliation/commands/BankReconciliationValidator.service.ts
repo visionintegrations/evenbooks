@@ -6,6 +6,7 @@ import { BankReconciliationTransaction } from '../models/BankReconciliationTrans
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
+import { referenceKeyOf } from '../reconciliationTicks';
 import { BankReconciliationStatus } from '../types/BankingReconciliation.types';
 import { IBankReconciliationTransactionKey } from '../types/BankingReconciliation.types';
 
@@ -148,16 +149,23 @@ export class BankReconciliationValidator {
         keys.map((key) => [key.referenceType, key.referenceId]) as any,
       );
 
+    const foundIds = new Set(
+      found.map((row) => Number(row.accountTransactionId)),
+    );
     const foundKeys = new Set(
-      found.map(
-        (row) =>
-          `${row.referenceType}:${row.referenceId}:${row.transactionIndex}`,
+      found.map((row) =>
+        referenceKeyOf({
+          referenceType: row.referenceType,
+          referenceId: row.referenceId,
+          index: row.transactionIndex,
+        }),
       ),
     );
+    // Without a ledger row id the key means every row, so one reconciled row is enough to refuse.
     const duplicate = keys.find((key) =>
-      foundKeys.has(
-        `${key.referenceType}:${key.referenceId}:${Number(key.index ?? 0)}`,
-      ),
+      key.accountTransactionId
+        ? foundIds.has(Number(key.accountTransactionId))
+        : foundKeys.has(referenceKeyOf(key)),
     );
 
     if (duplicate) {

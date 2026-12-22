@@ -8,6 +8,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
+import { toTick } from '../reconciliationTicks';
 import { UndoBankReconciliationDto } from '../dtos/UndoBankReconciliation.dto';
 import { BankingReconciliationRepository } from '../queries/BankingReconciliationRepository';
 import { BankReconciliationStatus } from '../types/BankingReconciliation.types';
@@ -37,6 +38,8 @@ export class UndoBankReconciliationService {
     undoDTO: UndoBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a cascade changes the later ones too.
+      await this.repository.lockAccountReconciliations(reconciliationId, trx);
       const reconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,
@@ -89,11 +92,13 @@ export class UndoBankReconciliationService {
           });
       }
       const transactionKeys = (reconciliation.transactions ?? []).map(
-        (transaction) => ({
-          referenceType: transaction.referenceType,
-          referenceId: transaction.referenceId,
-          index: transaction.transactionIndex,
-        }),
+        (transaction) =>
+          toTick({
+            referenceType: transaction.referenceType,
+            referenceId: transaction.referenceId,
+            index: transaction.transactionIndex,
+            accountTransactionId: transaction.accountTransactionId,
+          }),
       );
 
       await this.reconciliationTransactionModel()

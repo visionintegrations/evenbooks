@@ -373,6 +373,7 @@ export const engineBanking: BankingSource = {
     });
     const m = res.meta ?? {};
     const meta: ReconcileMeta = {
+      accountType: m.accountType ?? 'bank',
       beginningBalance: toCents(m.beginningBalance),
       suggestedStartDate: m.suggestedStartDate,
       suggestedEndDate: m.suggestedEndDate,
@@ -401,6 +402,7 @@ export const engineBanking: BankingSource = {
     return {
       summary: mapRecSummary(res.reconciliation),
       accountName: res.meta?.accountName ?? '',
+      accountType: res.meta?.accountType ?? 'bank',
       canUndo: Boolean(res.meta?.canUndo),
       isLatest: Boolean(res.meta?.isLatest),
       rows: (res.transactions ?? []).map((t: any) => ({
@@ -408,6 +410,7 @@ export const engineBanking: BankingSource = {
         referenceType: t.referenceType,
         referenceId: String(t.referenceId),
         index: Number(t.index ?? 0),
+        accountTransactionId: t.accountTransactionId ? String(t.accountTransactionId) : null,
         date: t.date,
         type: t.transactionTypeLabel ?? t.transactionType ?? t.referenceType,
         refNo: t.referenceNumber ?? t.transactionNumber ?? '',
@@ -421,17 +424,25 @@ export const engineBanking: BankingSource = {
     };
   },
 
-  async saveReconciliation(recId, keys: ReconcileRowKey[], endingBalance) {
+  async saveReconciliation(recId, keys: ReconcileRowKey[], endingBalance, displayedIds) {
     await request('PUT', '/api/banking/reconciliations/{id}', {
       path: { id: recId },
-      body: { endingBalance: centsToNumber(endingBalance), transactions: keys.map(keyBody) },
+      body: {
+        endingBalance: centsToNumber(endingBalance),
+        transactions: keys.map(keyBody),
+        displayedTransactionIds: displayedIds.map(num),
+      },
     });
   },
 
-  async finishReconciliation(recId, keys, endingBalance) {
+  async finishReconciliation(recId, keys, endingBalance, displayedIds) {
     await request('POST', '/api/banking/reconciliations/{id}/finish', {
       path: { id: recId },
-      body: { endingBalance: centsToNumber(endingBalance), transactions: keys.map(keyBody) },
+      body: {
+        endingBalance: centsToNumber(endingBalance),
+        transactions: keys.map(keyBody),
+        displayedTransactionIds: displayedIds.map(num),
+      },
     });
   },
 
@@ -458,15 +469,20 @@ export const engineBanking: BankingSource = {
     const res = await request<any>('GET', '/api/ob/reconciliations/{id}/report', { path: { id: recId } });
     const s = res.summary ?? {};
     const d = res.details ?? {};
+    const accountType = res.reconciliation?.accountType ?? 'bank';
+    const card = accountType === 'credit-card';
+    const paid = countTotal(s.paymentsCleared);
+    const received = countTotal(s.depositsCleared);
     return {
       accountName: res.reconciliation?.accountName ?? '',
+      accountType,
       startDate: res.reconciliation?.startDate,
       endDate: res.reconciliation?.endDate,
       status: res.reconciliation?.status,
       beginningBalance: toCents(s.beginningBalance),
-      // The engine reports the payments total as a positive amount; QuickBooks shows it as money out.
-      paymentsCleared: negateTotal(countTotal(s.paymentsCleared)),
-      depositsCleared: countTotal(s.depositsCleared),
+      // The engine reports both totals as positive amounts; the side that lowers the balance shows negative.
+      paymentsCleared: card ? paid : negateTotal(paid),
+      depositsCleared: card ? negateTotal(received) : received,
       clearedBalance: toCents(s.clearedBalance),
       statementEndingBalance: centsOrNull(s.statementEndingBalance),
       difference: centsOrNull(s.difference),
@@ -487,4 +503,5 @@ const keyBody = (k: ReconcileRowKey) => ({
   referenceType: k.referenceType,
   referenceId: num(k.referenceId),
   index: k.index,
+  ...(k.accountTransactionId ? { accountTransactionId: num(k.accountTransactionId) } : {}),
 });

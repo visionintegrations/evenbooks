@@ -12,6 +12,7 @@ import { bq } from '@/data/banking/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { isReconcilable, pickedAccountId } from './reconcile-math';
 import { StartForm } from './ReconcileStartForm';
 
 export function ReconcileStartPage() {
@@ -23,11 +24,14 @@ export function ReconcileStartPage() {
   const chart = useQuery(q.accounts());
   const hidden = new Set((chart.data ?? []).filter(isUndepositedFunds).map((a) => a.id));
   const accounts = {
-    data: feedAccounts.data && chart.data ? feedAccounts.data.filter((a) => !hidden.has(a.id)) : undefined,
+    data:
+      feedAccounts.data && chart.data
+        ? feedAccounts.data.filter((a) => isReconcilable(a) && !hidden.has(a.id))
+        : undefined,
     isError: feedAccounts.isError || chart.isError,
   };
   const [picked, setPicked] = useState<string>(search.accountId ?? '');
-  const accountId = picked || accounts.data?.[0]?.id || '';
+  const accountId = pickedAccountId(accounts.data, picked);
   const recs = useQuery(bq.reconciliations(accountId));
   const qc = useQueryClient();
   const meta = recs.data?.meta;
@@ -48,8 +52,8 @@ export function ReconcileStartPage() {
         </Link>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Have your bank statement in front of you. Choose the account, then copy the statement dates and ending
-        balance below.
+        Have your bank or card statement in front of you. Choose the account, then copy the statement dates
+        and ending balance below.
       </p>
 
       {accounts.isError ? (

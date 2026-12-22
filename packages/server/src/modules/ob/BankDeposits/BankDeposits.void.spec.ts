@@ -76,15 +76,32 @@ const DEPOSIT = {
   ],
 };
 
-function setup(storedRows: any[]) {
+function setup(
+  storedRows: any[],
+  reconciliationId: number | null = null,
+  matched: any = undefined,
+) {
+  const trx: any = (table: string) => {
+    const q: any = {};
+    for (const m of ['where', 'whereIn', 'forUpdate']) q[m] = () => q;
+    q.first = async () =>
+      table === 'matchedBankTransactions' ? matched : undefined;
+    return q;
+  };
+  const calls: any[] = [];
   const committed: any[] = [];
   const depositPatches: any[] = [];
   const linePatches: any[] = [];
   const svc = new BankDepositsService(
-    { withTransaction: (fn: any) => fn({}) } as any,
+    { withTransaction: (fn: any) => fn(trx) } as any,
     { get: () => 3 } as any,
     {} as any,
-    { commit: async (ledger: any) => committed.push(ledger) } as any,
+    {
+      commit: async (ledger: any) => {
+        calls.push('commit');
+        committed.push(ledger);
+      },
+    } as any,
     { transactionsLockingGuard: async () => undefined } as any,
     {} as any,
     {} as any, // M8-FX rate resolver (not used by void)
@@ -95,9 +112,15 @@ function setup(storedRows: any[]) {
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query(storedRows, []) })) as any,
+    {
+      findReconciliationId: async () => reconciliationId,
+      untick: async (types: string[], id: number, rows: any[]) =>
+        calls.push(['untick', types, id, rows.length]),
+    } as any,
   );
-  const voidIt = () => (svc as any).voidInTransaction(5, 'test', {});
-  return { voidIt, committed, depositPatches, linePatches };
+  const voidIt = () => (svc as any).voidInTransaction(5, 'test', trx);
+  const deleteIt = () => svc.deleteDeposit(5);
+  return { voidIt, deleteIt, calls, committed, depositPatches, linePatches };
 }
 
 describe('A5 voidInTransaction (C3 review)', () => {
@@ -142,5 +165,35 @@ describe('A5 voidInTransaction (C3 review)', () => {
     expect(t.committed).toHaveLength(0);
     expect(t.linePatches).toHaveLength(0);
     expect(t.depositPatches).toHaveLength(0);
+  });
+
+  it('refuses to void or delete a deposit in a finished reconciliation', async () => {
+    for (const run of ['voidIt', 'deleteIt'] as const) {
+      const t = setup(STORED, 7);
+      await expect(t[run]()).rejects.toMatchObject({
+        errorType: 'BANK_DEPOSIT_RECONCILED',
+        payload: { reconciliationId: 7 },
+      });
+      expect(t.calls).toEqual([]);
+      expect(t.linePatches).toHaveLength(0);
+      expect(t.depositPatches).toHaveLength(0);
+    }
+  });
+
+  it('refuses to void or delete a deposit matched to a bank transaction', async () => {
+    for (const run of ['voidIt', 'deleteIt'] as const) {
+      const t = setup(STORED, null, { id: 1 });
+      await expect(t[run]()).rejects.toMatchObject({
+        errorType: 'BANK_DEPOSIT_MATCHED',
+      });
+      expect(t.calls).toEqual([]);
+      expect(t.depositPatches).toHaveLength(0);
+    }
+  });
+
+  it('removes its ticks from a reconciliation in progress before reversing', async () => {
+    const t = setup(STORED);
+    await t.voidIt();
+    expect(t.calls).toEqual([['untick', ['BankDeposit'], 5, 3], 'commit']);
   });
 });

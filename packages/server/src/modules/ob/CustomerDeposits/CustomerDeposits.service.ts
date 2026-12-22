@@ -30,6 +30,8 @@ import { ObCustomerDeposit } from './models/ObCustomerDeposit.model';
 import { ObCustomerDepositAllocation } from './models/ObCustomerDepositAllocation.model';
 import {
   CUSTOMER_DEPOSITS_SLUG,
+  CUSTOMER_DEPOSIT_REFERENCE,
+  CUSTOMER_DEPOSIT_REFUND_REFERENCE,
   CUSTOMER_DEPOSIT_APPLICATION_REFERENCE,
   CUSTOMER_DEPOSIT_ITEM_TYPE,
   CustomerDepositError,
@@ -52,6 +54,7 @@ import {
   GetCustomerDepositsQueryDto,
   RefundCustomerDepositDto,
 } from './dtos/CustomerDeposit.dto';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 const CUSTOMER_DEPOSITS_NAME = 'Customer Deposits';
 const now = () => moment().format('YYYY-MM-DD HH:mm:ss');
@@ -95,6 +98,7 @@ export class CustomerDepositsService {
 
     @Inject(TENANCY_DB_CONNECTION)
     private readonly tenantKnex: () => Knex,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   // ---------------------------------------------------------------- reads
@@ -616,6 +620,14 @@ export class CustomerDepositsService {
         arId,
         normalsOf(accounts),
       );
+      await this.releaseFromReconciliations(
+        allocation.type === 'invoice'
+          ? CUSTOMER_DEPOSIT_APPLICATION_REFERENCE
+          : CUSTOMER_DEPOSIT_REFUND_REFERENCE,
+        allocation.id,
+        entries,
+        trx,
+      );
       await this.ledgerStorage.commit(new Ledger(reverseEntries(entries)), trx);
       if (allocation.type === 'invoice') {
         await this.invoiceModel().changePaymentAmount(
@@ -703,6 +715,12 @@ export class CustomerDepositsService {
       asDepositLike(deposit),
       normalsOf(accounts),
     );
+    await this.releaseFromReconciliations(
+      CUSTOMER_DEPOSIT_REFERENCE,
+      deposit.id,
+      entries,
+      trx,
+    );
     await this.ledgerStorage.commit(new Ledger(reverseEntries(entries)), trx);
     await this.depositModel()
       .query(trx)
@@ -730,6 +748,33 @@ export class CustomerDepositsService {
   }
 
   // ---------------------------------------------------------------- helpers
+
+  /** Refuses a reconciled entry; removes its ticks from reconciliations in progress. */
+  private async releaseFromReconciliations(
+    referenceType: string,
+    referenceId: number,
+    rows: { accountId?: number }[],
+    trx: Knex.Transaction,
+  ) {
+    const reconciliationId =
+      await this.reconciliationLinks.findReconciliationId(
+        referenceType,
+        referenceId,
+        trx,
+      );
+    if (reconciliationId) {
+      throw customerDepositError(
+        CustomerDepositError.CUSTOMER_DEPOSIT_RECONCILED,
+        { reconciliationId },
+      );
+    }
+    await this.reconciliationLinks.untick(
+      [referenceType],
+      referenceId,
+      rows,
+      trx,
+    );
+  }
 
   /** Locks a live (not voided, not deleted) deposit with its allocations. */
   private async lockLiveDeposit(id: number, trx: Knex.Transaction) {

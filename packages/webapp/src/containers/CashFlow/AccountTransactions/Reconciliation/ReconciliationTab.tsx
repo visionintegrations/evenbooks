@@ -226,6 +226,7 @@ export function ReconciliationTab() {
           detail={detail}
           accountId={accountId}
           accountName={currentAccount?.name}
+          accountType={currentAccount?.accountType}
           currencyCode={currentAccount?.currencyCode ?? meta.currencyCode}
           onRefresh={() => {
             refetchList();

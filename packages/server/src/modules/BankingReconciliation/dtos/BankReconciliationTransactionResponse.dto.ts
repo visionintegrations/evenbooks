@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class BankReconciliationTransactionResponseDto {
-  @ApiProperty({ description: 'Stable transaction key' })
+  @ApiProperty({ description: 'Key of the ledger row, unique in the list' })
   key: string;
 
   @ApiProperty({ description: 'Account transaction id', nullable: true })

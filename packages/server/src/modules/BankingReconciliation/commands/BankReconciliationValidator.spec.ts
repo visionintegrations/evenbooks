@@ -121,6 +121,34 @@ describe('BankReconciliationValidator', () => {
     ).rejects.toBeInstanceOf(ServiceError);
   });
 
+  it('tells a reconciled row from the other row of a voided pair by its id', async () => {
+    const key = {
+      referenceType: 'CashflowTransaction',
+      referenceId: 10,
+      index: 1,
+    };
+    const query = buildQuery([
+      {
+        referenceType: 'CashflowTransaction',
+        referenceId: 10,
+        transactionIndex: 1,
+        accountTransactionId: 501,
+      },
+    ]);
+    reconciliationTransactionModel.mockReturnValue({ query: () => query });
+
+    await expect(
+      validator.validateTransactionsNotReconciled(1, [
+        { ...key, accountTransactionId: 502 },
+      ]),
+    ).resolves.toBeUndefined();
+    await expect(
+      validator.validateTransactionsNotReconciled(1, [
+        { ...key, accountTransactionId: 501 },
+      ]),
+    ).rejects.toBeInstanceOf(ServiceError);
+  });
+
   it('accepts transactions that were not reconciled before', async () => {
     const query = buildQuery([]);
     reconciliationTransactionModel.mockReturnValue({ query: () => query });

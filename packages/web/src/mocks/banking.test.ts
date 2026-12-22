@@ -141,8 +141,8 @@ describe('mockBanking', () => {
     });
     const detail = await mockBanking.reconciliation(id);
     const row = detail.rows.find((r) => r.referenceId === l.id)!;
-    await expect(mockBanking.finishReconciliation(id, [], ending)).rejects.toThrow(/difference/);
-    await mockBanking.finishReconciliation(id, [row], ending);
+    await expect(mockBanking.finishReconciliation(id, [], ending, [])).rejects.toThrow(/difference/);
+    await mockBanking.finishReconciliation(id, [row], ending, []);
     const report = await mockBanking.report(id);
     expect(report).toMatchObject({ status: 'reconciled', difference: 0, clearedBalance: ending });
   });

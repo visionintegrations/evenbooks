@@ -67,6 +67,7 @@ const setup = (doc: any, postedRows: any[]) => {
     (() => ({ query: () => query(doc) })) as any,
     (() => ({ query: () => query(null) })) as any,
     (() => ({ query: () => query(postedRows) })) as any,
+    {} as any,
   );
   const trx: any = () => query([]);
   return (type: string) =>

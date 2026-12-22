@@ -9,6 +9,7 @@ import {
   BankReconciliationStatus,
   IBankReconciliationTransactionRow,
 } from '../types/BankingReconciliation.types';
+import { reconciliationMovement } from '../reconciliationSign';
 
 @Injectable()
 export class GetBankReconciliationService {
@@ -54,7 +55,12 @@ export class GetBankReconciliationService {
         Number(reconciliation.beginningBalance) +
         rows
           .filter((row) => row.isChecked)
-          .reduce((total, row) => total + (row.debit - row.credit), 0);
+          .reduce(
+            (total, row) =>
+              total +
+              reconciliationMovement(reconciliation.account.accountType, row),
+            0,
+          );
 
       reconciliation.clearedBalance = clearedBalance;
       reconciliation.difference =
@@ -87,6 +93,7 @@ export class GetBankReconciliationService {
 
     const meta = {
       accountName: reconciliation.account?.name ?? '',
+      accountType: reconciliation.account?.accountType ?? '',
       isLatest,
       canUndo: reconciliation.isReconciled,
       canDelete: reconciliation.isInProgress || reconciliation.isVoided,

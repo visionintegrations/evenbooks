@@ -18,7 +18,7 @@ import { UnmatchMatchedBankTransaction } from '@/modules/BankingMatching/command
 import { MatchBankTransactions } from '@/modules/BankingMatching/commands/MatchTransactions';
 import { MatchTransactionEntryDto } from '@/modules/BankingMatching/dtos/MatchBankTransaction.dto';
 import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
-import { BankReconciliationStatus } from '@/modules/BankingReconciliation/types/BankingReconciliation.types';
+import { untickDocumentFromDrafts } from './untickDrafts';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { events } from '@/common/events/events';
 import { BankFeedError, bankFeedError } from './BankFeed.errors';
@@ -35,7 +35,6 @@ import {
   reversePostingEntries,
 } from './posting.utils';
 import { fromMilli, toMilli } from './money';
-import { draftTotalsAfter, untickReference } from './reconcile.utils';
 import { AddBankLineDto, TransferBankLineDto } from './dtos/BankFeed.dto';
 import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 
@@ -367,10 +366,13 @@ export class BankFeedPostingService {
     if (!posting)
       throw bankFeedError(BankFeedError.BANK_FEED_POSTING_NOT_FOUND);
     if (posting.voidedAt) return posting;
+    // First, as it locks the reconciliations in progress: none can finish after the check below.
+    await this.untickFromDrafts(posting, trx);
     const reconciled = await this.reconciledModel()
       .query(trx)
       .where('referenceType', BANK_FEED_POSTING_REFERENCE)
       .where('referenceId', postingId)
+      .forUpdate()
       .first();
     if (reconciled) {
       throw bankFeedError(BankFeedError.BANK_FEED_POSTING_RECONCILED, {
@@ -381,7 +383,6 @@ export class BankFeedPostingService {
       ymd(posting.date),
       TransactionsLockingGroup.Financial,
     );
-    await this.untickFromDrafts(posting, trx);
     const entries = await this.withBranch(
       await this.entriesFor(posting, trx, false),
       trx,
@@ -412,36 +413,18 @@ export class BankFeedPostingService {
         ...(posting.lines || []).map((l) => l.accountId),
       ]),
     ];
-    const drafts = await this.reconciliationModel()
-      .query(trx)
-      .whereIn('accountId', accountIds)
-      .where('status', BankReconciliationStatus.InProgress)
-      .forUpdate();
-    for (const rec of drafts) {
-      const { kept, removed } = untickReference(
-        rec.draftTransactions,
-        BANK_FEED_POSTING_REFERENCE,
-        posting.id,
-      );
-      if (!removed.length) continue;
-      const removedIndexes = new Set(removed.map((k) => Number(k.index ?? 0)));
-      const rows = await this.ledgerModel()
-        .query(trx)
-        .where('accountId', rec.accountId)
-        .where('referenceType', BANK_FEED_POSTING_REFERENCE)
-        .where('referenceId', posting.id);
-      const delta = rows
-        .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
-        .filter((r: any) => r.basis !== 'cash')
-        .reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
-      await this.reconciliationModel()
-        .query(trx)
-        .findById(rec.id)
-        .patch({
-          draftTransactions: kept,
-          ...draftTotalsAfter(rec, -delta),
-        } as any);
-    }
+    await untickDocumentFromDrafts(
+      {
+        reconciliationModel: this.reconciliationModel,
+        ledgerModel: this.ledgerModel,
+      },
+      {
+        accountIds,
+        referenceType: BANK_FEED_POSTING_REFERENCE,
+        referenceId: posting.id,
+      },
+      trx,
+    );
   }
 
   /**

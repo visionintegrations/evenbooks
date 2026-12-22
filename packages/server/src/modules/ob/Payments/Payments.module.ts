@@ -36,6 +36,7 @@ import {
   ObPaymentsWebhookController,
   ObTestCheckoutController,
 } from './Payments.controller';
+import { ReconciliationLinksModule } from '@/modules/ob/BankFeed/ReconciliationLinks.module';
 
 const models = [
   RegisterTenancyModel(ObPaymentIntent),
@@ -60,6 +61,7 @@ const models = [
     PaymentsReceivedModule,
     ObBankDepositsModule,
     ObVoidModule,
+    ReconciliationLinksModule,
     StripePaymentModule,
     ...models,
   ],

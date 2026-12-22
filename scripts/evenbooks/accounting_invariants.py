@@ -1820,6 +1820,115 @@ def c1_checks():
 c1_checks()
 
 
+def c1_card_checks():
+    """A card statement shows the amount owed: a charge raises it, a card credit lowers it."""
+    tag = secrets.token_hex(3)
+    rent = acct("Rent")
+    card = a4_get(call("POST", "/accounts", {"name": f"C1 Card {tag}", "accountType": "credit-card",
+                                             "currencyCode": "USD"}, auth), "id")
+    call("POST", "/expenses", {"referenceNo": f"C1K-{tag}", "paymentDate": d, "paymentAccountId": card,
+                               "publish": True,
+                               "categories": [{"index": 1, "expenseAccountId": rent, "amount": 100.10}]}, auth)
+    credit = a4_get(call("POST", "/ob/credit-card-credits", {"cardAccountId": card, "creditDate": d, "lines": [
+        {"accountId": rent, "amount": 20.05}]}, auth), "id")
+    rec_id = a4_get(call("POST", "/banking/reconciliations", {
+        "accountId": card, "startDate": d, "endDate": d, "endingBalance": 80.05}, auth), "id")
+    path = f"/banking/reconciliations/{rec_id}"
+    detail = call("GET", path, auth=auth)
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in a4_get(detail, "transactions") or []]
+    charge = [k for k in keys if k["referenceType"] == "Expense"]
+
+    def totals():
+        r = a4_get(call("GET", path, auth=auth), "reconciliation")
+        return (a4_get(r, "status"), round(float(a4_get(r, "cleared_balance")), 2),
+                round(float(a4_get(r, "difference")), 2))
+
+    call("PUT", path, {"transactions": charge}, auth)
+    one = totals()
+    err = c1_err("POST", f"{path}/finish", {})
+    check("C1 card: a charge raises the amount owed, and it cannot finish with a difference",
+          len(keys) == 2 and one[1:] == (100.10, -20.05) and err == "BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO",
+          f"{one} {err}")
+    call("POST", f"{path}/finish", {"transactions": keys, "endingBalance": 80.05}, auth)
+    done = totals()
+    check("C1 card: reconciled balance == statement balance == amount owed in the books",
+          done == ("reconciled", 80.05, 0.0) and near(a5_balance(card), 80.05), f"{done} card={a5_balance(card)}")
+    a4_expect_error("C1 card: a reconciled card credit cannot be voided", "CARD_CREDIT_RECONCILED", "POST",
+                    f"/ob/credit-card-credits/{credit}/void", {})
+    call("POST", f"{path}/undo", {}, auth)
+    call("POST", f"/ob/credit-card-credits/{credit}/void", {"reason": "C1 card"}, auth)
+    after = totals()
+    tb = c1_tb()
+    check("C1 card: after undo, voiding the credit unticks it and the books still balance",
+          after[0] != "reconciled" and after[1:] == (100.10, -20.05) and near(a5_balance(card), 100.10)
+          and near(tb[0], tb[1]), f"{after} card={a5_balance(card)} tb={tb}")
+
+
+c1_card_checks()
+
+
+def c1_voided_pair_checks():
+    """A voided document and its reversal share reference and line index: each is a row of its own."""
+    tag = secrets.token_hex(3)
+    rent = acct("Rent")
+    for kind in ("bank", "credit-card"):
+        name = f"C1 voided pair ({kind})"
+        acc = a4_get(call("POST", "/accounts", {"name": f"C1 Pair {kind} {tag}", "accountType": kind,
+                                                "currencyCode": "USD"}, auth), "id")
+
+        def post(amount):
+            line = [{"accountId": rent, "amount": amount}]
+            if kind == "bank":
+                return a4_get(call("POST", "/ob/bank-deposits", {
+                    "depositAccountId": acc, "depositDate": d, "lines": line}, auth), "id")
+            return a4_get(call("POST", "/ob/credit-card-credits", {
+                "cardAccountId": acc, "creditDate": d, "lines": line}, auth), "id")
+
+        kept, voided = post(100.10), post(20.05)
+        base = "/ob/bank-deposits" if kind == "bank" else "/ob/credit-card-credits"
+        call("POST", f"{base}/{voided}/void", {"reason": "C1 pair"}, auth)
+        end = 100.10 if kind == "bank" else -100.10
+        rec_id = a4_get(call("POST", "/banking/reconciliations", {
+            "accountId": acc, "startDate": d, "endDate": d, "endingBalance": end}, auth), "id")
+        path = f"/banking/reconciliations/{rec_id}"
+
+        def rows():
+            return a4_get(call("GET", path, auth=auth), "transactions") or []
+
+        opened = rows()
+        pair = [r for r in opened if int(a4_get(r, "reference_id")) == int(voided)]
+        ticks = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+                  "index": a4_get(r, "index") or 0,
+                  "accountTransactionId": a4_get(r, "account_transaction_id")} for r in opened]
+        check(f"{name}: three rows with different keys, and the pair nets to zero",
+              len(opened) == 3 and len({a4_get(r, "key") for r in opened}) == 3 and len(pair) == 2
+              and near(sum(float(a4_get(r, "debit")) - float(a4_get(r, "credit")) for r in pair), 0),
+              f"kept={kept} {[a4_get(r, 'key') for r in opened]}")
+        # A screen loaded before the void shows no reversal: its ticks balance, but must be refused.
+        first = min(pair, key=lambda r: int(a4_get(r, "account_transaction_id")))
+        reversal = [r for r in pair if r is not first]
+        hidden = {a4_get(r, "account_transaction_id") for r in reversal}
+        stale = [t for t in ticks if t["accountTransactionId"] not in hidden]
+        for method, url in (("PUT", path), ("POST", f"{path}/finish")):
+            a4_expect_error(f"{name}: {method} refuses ticks of a screen that has not seen the void",
+                            "BANK_RECONCILIATION_TRANSACTIONS_CHANGED", method, url,
+                            {"transactions": stale, "endingBalance": 120.15 if kind == "bank" else -120.15,
+                             "displayedTransactionIds": [t["accountTransactionId"] for t in stale]})
+        call("POST", f"{path}/finish", {"transactions": ticks, "endingBalance": end}, auth)
+        rec = a4_get(call("GET", path, auth=auth), "reconciliation")
+        done = rows()
+        tb = c1_tb()
+        check(f"{name}: finishes with both rows reconciled, difference 0, and the books balance",
+              a4_get(rec, "status") == "reconciled" and near(float(a4_get(rec, "cleared_balance")), end)
+              and near(float(a4_get(rec, "difference")), 0) and len(done) == 3
+              and all(a4_get(r, "is_reconciled") for r in done) and near(tb[0], tb[1]),
+              f"{a4_get(rec, 'status')} cleared={a4_get(rec, 'cleared_balance')} rows={len(done)} tb={tb}")
+
+
+c1_voided_pair_checks()
+
+
 def c1_review_checks():
     """PR #19 review fixes: match guard, 1 MB upload, voided items in the report, undo in a reconcile draft."""
     tag = secrets.token_hex(3)

@@ -3,7 +3,7 @@ import { assertLedgerRowsUnlocked, LedgerGuardCodes } from './ledgerGuards';
 
 /** A knex-like fake supporting where / whereIn / first over in-memory rows. */
 const fakeTrx =
-  (rows: Record<string, any[]>): any =>
+  (rows: Record<string, any[]>, locked: string[] = []): any =>
   (table: string) => {
     const filters: Array<(r: any) => boolean> = [];
     const b: any = {
@@ -13,6 +13,10 @@ const fakeTrx =
       },
       whereIn: (col: string, vs: unknown[]) => {
         filters.push((r) => vs.includes(r[col]));
+        return b;
+      },
+      forUpdate: () => {
+        locked.push(table);
         return b;
       },
       first: async () =>
@@ -53,6 +57,12 @@ describe('assertLedgerRowsUnlocked (M7e)', () => {
       httpStatus: HttpStatus.CONFLICT,
       payload: { reconciliationId: 3 },
     });
+  });
+
+  it('reads the reconciliation links with a lock', async () => {
+    const locked: string[] = [];
+    await assertLedgerRowsUnlocked(fakeTrx({}, locked), ref, FEE_CODES);
+    expect(locked).toEqual(['bankReconciliationTransactions']);
   });
 
   it('ignores reconciliation rows of other ledger rows', async () => {
