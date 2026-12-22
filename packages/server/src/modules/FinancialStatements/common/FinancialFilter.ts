@@ -1,6 +1,7 @@
 import { GConstructor } from '@/common/types/Constructor';
 import { isEmpty } from 'lodash';
 import { FinancialSheet } from './FinancialSheet';
+import { isAllZero } from './ownAmounts';
 
 export interface IFinancialNodeWithChildren {
   children?: IFinancialNodeWithChildren[];
@@ -19,11 +20,13 @@ export const FinancialFilter = <T extends GConstructor<FinancialSheet>>(
       !isEmpty(node.children);
 
     /**
-     * Detarmines whether the given node has no zero amount.
+     * Detarmines whether the given node has an amount in any column. A row
+     * dropped for a zero current amount would leave its comparison amounts in
+     * the parent's own figures.
      * @param   {IBalanceSheetCommonNode} node
      * @returns {boolean}
      */
     public isNodeNoneZero = (node) => {
-      return node.total.amount !== 0;
+      return !isAllZero(node);
     };
   };

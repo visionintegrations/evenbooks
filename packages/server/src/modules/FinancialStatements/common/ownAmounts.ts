@@ -94,7 +94,8 @@ const ownFigures = (
   return own;
 };
 
-const isAllZero = (node: any): boolean =>
+/** Whether the node has no amount in any column of the report. */
+export const isAllZero = (node: any): boolean =>
   AMOUNT_KEYS.every((key) => !node[key]?.amount) &&
   (node.horizontalTotals ?? []).every(isAllZero);
 
