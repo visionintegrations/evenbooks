@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { ReportTable } from '@/features/reports/report-model';
 import type { BillSummary, InvoiceSummary, PaymentSummary } from './types';
 import { ApiError } from '@/lib/api/errors';
-import { agingBuckets, billAging, section, invoiceFigures, monthLabels, parsePnl, topExpenses } from './home';
+import {
+  agingBuckets,
+  billAging,
+  section,
+  invoiceFigures,
+  monthLabels,
+  parsePnl,
+  topExpenses,
+  homeRanges,
+  sortAccounts,
+} from './home';
 import { changeText } from '@/features/dashboard/DashboardPage';
 
 const table = (rows: ReportTable['rows'], cols = ['Total']): ReportTable => ({
@@ -51,7 +61,15 @@ describe('parsePnl', () => {
         row('NET_INCOME', 'Net Income', ['$0.00']),
       ]),
     );
-    expect(f).toEqual({ income: [0], expenses: [0], net: [0], expenseLines: [] });
+    expect(f).toEqual({
+      income: [0],
+      cogs: [0],
+      expenses: [0],
+      otherIncome: [0],
+      otherExpenses: [0],
+      net: [0],
+      expenseLines: [],
+    });
   });
 
   it('reads the Total child when the section row itself is blank, and negative nets in brackets', () => {
@@ -128,10 +146,82 @@ describe('expenses and labels', () => {
     expect(monthLabels('2026-02-10', 3)).toEqual(['Dec', 'Jan', 'Feb']);
   });
   it('claims no change when last month had no profit', () => {
-    expect(changeText(500, null, false)).toBe('');
-    expect(changeText(500, 0, false)).toBe('');
-    expect(changeText(150, 100, false)).toBe('+50% from last month');
-    expect(changeText(150, 100, true)).not.toMatch(/50/);
+    const v = 'the month before';
+    expect(changeText(500, null, false, v)).toBe('');
+    expect(changeText(500, 0, false, v)).toBe('');
+    expect(changeText(150, 100, false, v)).toBe('+50% from the month before');
+    expect(changeText(150, 100, true, v)).not.toMatch(/50/);
+  });
+});
+
+describe('cost of goods sold and other income', () => {
+  it('reads them so that the lines add up to net income', () => {
+    const f = parsePnl(
+      table([
+        row('INCOME', 'Income', ['$1,000.00']),
+        row('COST_OF_SALES', 'Cost of sales', ['$300.10']),
+        row('GROSS_PROFIT', 'Gross profit', ['$699.90']),
+        row('EXPENSES', 'Expenses', ['$200.00']),
+        row('OTHER_INCOME', 'Other income', ['$50.00']),
+        row('OTHER_EXPENSES', 'Other expenses', ['$20.00']),
+        row('NET_INCOME', 'Net Income', ['$529.90']),
+      ]),
+    );
+    expect([f.income, f.cogs, f.expenses, f.otherIncome, f.otherExpenses, f.net]).toEqual([
+      [100000],
+      [30010],
+      [20000],
+      [5000],
+      [2000],
+      [52990],
+    ]);
+  });
+});
+
+describe('tile periods', () => {
+  const r = homeRanges;
+  it('compares each period with the equivalent one before it', () => {
+    const today = '2026-12-21';
+    expect(r('this_month', today)).toEqual({
+      current: { from: '2026-12-01', to: today },
+      previous: { from: '2026-11-01', to: '2026-11-21' },
+    });
+    expect(r('last_month', today)).toEqual({
+      current: { from: '2026-11-01', to: '2026-11-30' },
+      previous: { from: '2026-10-01', to: '2026-10-31' },
+    });
+    expect(r('last_30_days', today)).toEqual({
+      current: { from: '2026-11-22', to: today },
+      previous: { from: '2026-10-23', to: '2026-11-21' },
+    });
+    expect(r('this_quarter', today)).toEqual({
+      current: { from: '2026-10-01', to: today },
+      previous: { from: '2026-07-01', to: '2026-09-21' },
+    });
+    expect(r('this_year', today)).toEqual({
+      current: { from: '2026-01-01', to: today },
+      previous: { from: '2025-01-01', to: '2025-12-21' },
+    });
+  });
+  it('keeps month ends whole and clamps days a shorter month lacks', () => {
+    expect(r('this_month', '2026-11-30').previous.to).toBe('2026-10-31');
+    expect(r('this_month', '2026-03-30').previous.to).toBe('2026-02-28');
+    expect(r('this_year', '2028-02-29').previous.to).toBe('2027-02-28');
+  });
+});
+
+describe('sortAccounts', () => {
+  it('puts accounts with nothing in them last and otherwise keeps the order', () => {
+    const a = (id: string, booksBalance: number, bankBalance: number | null = null, toReview = 0) => ({
+      id,
+      name: id,
+      booksBalance,
+      bankBalance,
+      toReview,
+      updated: '',
+    });
+    const sorted = sortAccounts([a('zero', 0), a('books', 5), a('bank', 0, -2), a('review', 0, 0, 1)]);
+    expect(sorted.map((x) => x.id)).toEqual(['books', 'bank', 'review', 'zero']);
   });
 });
 
