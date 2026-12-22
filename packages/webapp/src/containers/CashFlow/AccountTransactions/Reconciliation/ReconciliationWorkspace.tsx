@@ -17,6 +17,7 @@ import { ReconciliationSummary } from './ReconciliationSummary';
 import { ReconciliationTransactionsTable } from './ReconciliationTransactionsTable';
 import {
   getReconciliationDifference,
+  getReconciliationMovement,
   isReconciliationBalanced,
   formatReconciliationPeriod,
   formatReconciliationDate,
@@ -37,6 +38,7 @@ interface ReconciliationWorkspaceProps {
   detail: BankReconciliationDetailResponse;
   accountId: number;
   accountName?: string;
+  accountType?: string;
   currencyCode?: string | null;
   onUndo: () => void;
   onDelete: () => void;
@@ -49,6 +51,7 @@ export function ReconciliationWorkspace({
   detail,
   accountId,
   accountName,
+  accountType,
   currencyCode,
   onUndo,
   onDelete,
@@ -109,7 +112,7 @@ export function ReconciliationWorkspace({
     : Number(reconciliation.beginningBalance) +
       selectedTransactions.reduce(
         (total, transaction) =>
-          total + (transaction.debit - transaction.credit),
+          total + getReconciliationMovement(accountType, transaction),
         0,
       );
 

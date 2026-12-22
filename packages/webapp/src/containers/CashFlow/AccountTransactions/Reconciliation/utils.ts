@@ -101,6 +101,20 @@ export const getReconciliationTransactionStatusLabel = (
   intl.get(`banking.reconciliation.transaction_status.${status}`) ||
   intl.get('banking.reconciliation.unknown_status');
 
+/**
+ * What a ledger line adds to the statement balance; same rule as the server.
+ * A card balance is the amount owed, so a charge (credit) increases it.
+ */
+export const getReconciliationMovement = (
+  accountType: string | undefined,
+  line: { debit?: number | null; credit?: number | null },
+): number => {
+  const debit = Number(line.debit ?? 0);
+  const credit = Number(line.credit ?? 0);
+
+  return accountType === 'credit-card' ? credit - debit : debit - credit;
+};
+
 export const getReconciliationDifference = (
   endingBalance: number | null | undefined,
   clearedBalance: number,
