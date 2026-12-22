@@ -73,8 +73,9 @@ Customer Balance Summary uses, so a statement's ending balance equals that repor
   invariant runs at today's date). Open balances are current state, so a past statement date reflects later payments
   (documented limitation; QuickBooks behaves the same way for open-item statements printed later).
 - Every type returns an **aging table** (Current, 1–30, 31–60, 61–90, 91+ days past due as of the end/statement date)
-  computed from the open invoices, plus `unapplied_credits`; aging buckets sum + credits = open-item total. The invoice
-  part equals the engine's A/R aging summary for the customer.
+  computed from the open invoices, plus `unapplied_credits`; aging buckets sum + credits = open-item total. For
+  invoices, payments and credit memos that total equals the A/R aging summary for the customer, which puts each credit in
+  the bucket of its own date.
 - **Statement records**: `POST /ob/statements` saves one non-posting `ob_statements` row per selected customer with the
   parameters and the ending balance snapshot (QuickBooks' "Statement" in the transaction list). Records can be listed,
   re-rendered (recomputed live) and printed.
@@ -149,7 +150,7 @@ open invoices (100.00 − 150.00 applied first … per actual applications) minu
 - Deleting that invoice re-opens them; editing it to drop a pulled line re-opens only that document.
 - A closed delayed transaction cannot be pulled again or edited.
 - Statement (all three types): ending balance == Customer Balance Summary row for the customer == open-item total;
-  open-item invoices == the customer's A/R aging total; aging buckets + credits == ending balance; balance-forward
+  aging buckets + credits == the customer's A/R aging total == ending balance; balance-forward
   opening + activity == ending. Includes an A5 unapplied payment.
 - `GET /ob/customers/:id/statement/pdf` returns a PDF (`%PDF`).
 

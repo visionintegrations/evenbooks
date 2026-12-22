@@ -57,6 +57,8 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
     this.currentInvoicesByContactId =
       this.repository.currentInvoicesByContactId;
 
+    this.ledgerItemsByContactId = this.repository.ledgerItemsByContactId ?? {};
+
     // Initializes the aging periods.
     this.agingPeriods = this.agingRangePeriods(
       this.query.asDate,
@@ -76,7 +78,7 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
     const agingPeriods = this.getContactAgingPeriods(customer.id);
     const currentTotal = this.getContactCurrentTotal(customer.id);
     const agingPeriodsTotal = this.getAgingPeriodsTotal(agingPeriods);
-    const amount = sum([agingPeriodsTotal, currentTotal]);
+    const amount = this.roundAmount(sum([agingPeriodsTotal, currentTotal]));
 
     return {
       customerName: customer.displayName,
@@ -105,7 +107,7 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
   private filterNoneZeroAccountNode = (
     node: IARAgingSummaryCustomer,
   ): boolean => {
-    return node.total.amount !== 0;
+    return this.isNoneZeroContact(node);
   };
 
   /**

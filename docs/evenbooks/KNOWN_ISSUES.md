@@ -200,7 +200,10 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
     row that holds a number.
 - **Aging ignored the as-of date (fixed).** A/R and A/P aging, Open Invoices / Unpaid Bills and customer statements
   now show balances and buckets as of the chosen date (`modules/ob/Aging/openDocumentsAsOf.ts`). Limits:
-  - Aging lists documents only. The A/R or A/P ledger balance is the aging total less open credits on that date.
+  - The aging summaries also count open credits and journal lines, each in the column of its own date, so their total is
+    the accrual A/R or A/P balance (`modules/ob/Aging/agingLedgerItems.ts`). Aging Detail, Open Invoices, Unpaid Bills and
+    Collections list documents only. With a branch, class or location filter an item counts when its own transaction
+    matches; a payment settles invoices of other branches too, so such a total can differ from the filtered balance sheet.
   - A credit application has no date of its own, so it counts from the credit's date.
   - Invoices and bills whose remaining balance is only tax (or adjustment) are now listed; they were missing before,
     also as of today, because the old filter compared settlements with the pre-tax subtotal.

@@ -81,8 +81,9 @@ Errors: `400 REPORT_TYPE_UNKNOWN`, `400 SAVED_REPORT_NAME_REQUIRED`, `400 SAVED_
   (= credits); Account = the line that carries the whole amount (A/R on an invoice, the bank on an expense), Split
   = the other side.
 - **Open documents.** The same engine query modifiers as the A/R and A/P aging summaries (`dueInvoicesFromDate` +
-  `overdueInvoicesFromDate`; bills likewise), so the open-balance total equals the aging summary total and the A/R
-  (A/P) account balance. Columns: Date, Transaction type, No., Name, Due date, Past due (days), Amount, Open balance;
+  `overdueInvoicesFromDate`; bills likewise), so the open-balance total equals the invoice (bill) part of the aging
+  summary. The aging summary also counts open credits and journal lines, so its total is the A/R (A/P) account balance;
+  these document reports list invoices and bills only. Columns: Date, Transaction type, No., Name, Due date, Past due (days), Amount, Open balance;
   aging bucket (Current, 1-30, 31-60, 61-90, 91 and over) per row. Collections = overdue only, grouped by customer.
 - **Contact summary.** Sales by Customer = income + other income accounts by transaction customer; Expenses by
   Vendor = cost of goods sold + expense + other expense accounts by transaction vendor; a "Not specified" row keeps
@@ -158,7 +159,7 @@ Transaction Detail by Account for Rent in the period lists the expense line 333.
   CSV quoting, engine source wire shapes.
 - Invariants (section `C3 reports tie-out`): TB debits = credits (accrual and cash); BS assets = L + E (both
   bases); P&L net income = change in current-year earnings on the BS; A/R aging total = A/R ledger = customer
-  balance summary = open invoices; same for A/P; P&L by Customer / Class / Location columns sum to total and total
+  balance summary = open invoices less open credits; same for A/P; P&L by Customer / Class / Location columns sum to total and total
   = P&L; drill-down transactions total = P&L / BS cell; Sales by Customer = P&L income; saved report round-trip.
 
 ## Upstream files touched

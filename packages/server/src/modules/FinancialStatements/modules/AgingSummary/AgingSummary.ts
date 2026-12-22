@@ -18,6 +18,7 @@ import {
   asOfDate,
   overdueDaysAsOf,
 } from '@/modules/ob/Aging/openDocumentsAsOf';
+import type { AgingLedgerItem } from '@/modules/ob/Aging/agingLedgerItems';
 
 export abstract class AgingSummaryReport extends AgingReport {
   readonly contacts: ModelObject<Customer | Vendor>[];
@@ -32,6 +33,44 @@ export abstract class AgingSummaryReport extends AgingReport {
     number,
     Array<ModelObject<Bill> | ModelObject<SaleInvoice>>
   >;
+  /**
+   * Evenbooks: credits, journal lines and other amounts of the A/R (A/P) ledger that are not in the
+   * open invoices (bills). Each is aged by its own date.
+   */
+  protected ledgerItemsByContactId: Record<number, AgingLedgerItem[]> = {};
+
+  /**
+   * The ledger keeps three decimals; drops the noise of adding floats.
+   */
+  protected roundAmount(amount: number): number {
+    // `+ 0` turns -0 into 0.
+    return Math.round(amount * 1000) / 1000 + 0;
+  }
+
+  /**
+   * The contact's ledger items dated before the report date (overdue), or on it.
+   */
+  private getLedgerItems(contactId: number, overdue: boolean) {
+    const asDate = asOfDate(this.query.asDate);
+    return (this.ledgerItemsByContactId[contactId] ?? [])
+      .map(({ date, amount }) => ({
+        amount,
+        overdueDays: overdueDaysAsOf(date, asDate),
+      }))
+      .filter((item) => item.overdueDays > 0 === overdue);
+  }
+
+  /**
+   * Whether any column of the contact has an amount. An open invoice and a credit that cancel out
+   * are both still open, so such a contact stays in the report.
+   */
+  protected isNoneZeroContact(contact: IAgingSummaryContact): boolean {
+    return (
+      contact.total.amount !== 0 ||
+      contact.current.amount !== 0 ||
+      contact.aging.some((period) => period.total.amount !== 0)
+    );
+  }
 
   /**
    * Setes initial aging periods to the contact.
@@ -53,7 +92,7 @@ export abstract class AgingSummaryReport extends AgingReport {
     const unpaidInvoices = this.getUnpaidInvoicesByContactId(contactId);
     const initialAgingPeriods = this.getInitialAgingPeriodsTotal();
 
-    return unpaidInvoices.reduce(
+    const documentPeriods = unpaidInvoices.reduce(
       (agingPeriods: IAgingPeriodTotal[], unpaidInvoice) => {
         const newAgingPeriods = this.getContactAgingDueAmount(
           agingPeriods,
@@ -64,6 +103,15 @@ export abstract class AgingSummaryReport extends AgingReport {
         return newAgingPeriods;
       },
       initialAgingPeriods,
+    );
+    return this.getLedgerItems(contactId, true).reduce(
+      (agingPeriods, item) =>
+        this.getContactAgingDueAmount(
+          agingPeriods,
+          item.amount,
+          item.overdueDays,
+        ),
+      documentPeriods,
     );
   }
 
@@ -85,7 +133,7 @@ export abstract class AgingSummaryReport extends AgingReport {
         (!agingPeriod.toDays || overdueDays <= agingPeriod.toDays);
 
       const total: number = isInAgingPeriod
-        ? agingPeriod.total.amount + dueAmount
+        ? this.roundAmount(agingPeriod.total.amount + dueAmount)
         : agingPeriod.total.amount;
 
       return {
@@ -181,7 +229,7 @@ export abstract class AgingSummaryReport extends AgingReport {
 
       return {
         ...agingPeriod,
-        total: this.formatTotalAmount(total),
+        total: this.formatTotalAmount(this.roundAmount(total)),
       };
     });
   }
@@ -204,7 +252,10 @@ export abstract class AgingSummaryReport extends AgingReport {
    */
   protected getContactCurrentTotal(contactId: number): number {
     const currentInvoices = this.getCurrentInvoicesByContactId(contactId);
-    return sumBy(currentInvoices, (invoice) => invoice.dueAmountLocal);
+    return this.roundAmount(
+      sumBy(currentInvoices, (invoice) => invoice.dueAmountLocal) +
+        sumBy(this.getLedgerItems(contactId, false), 'amount'),
+    );
   }
 
   /**
@@ -213,7 +264,9 @@ export abstract class AgingSummaryReport extends AgingReport {
    * @return {number}
    */
   protected getTotalCurrent(contactsSummaries: IAgingSummaryContact[]): number {
-    return sumBy(contactsSummaries, (summary) => summary.current.amount);
+    return this.roundAmount(
+      sumBy(contactsSummaries, (summary) => summary.current.amount),
+    );
   }
 
   /**
@@ -232,6 +285,8 @@ export abstract class AgingSummaryReport extends AgingReport {
   protected getTotalContactsTotals(
     contactsSummaries: IAgingSummaryContact[],
   ): number {
-    return sumBy(contactsSummaries, (summary) => summary.total.amount);
+    return this.roundAmount(
+      sumBy(contactsSummaries, (summary) => summary.total.amount),
+    );
   }
 }

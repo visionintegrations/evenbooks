@@ -49,6 +49,8 @@ export class APAgingSummarySheet extends AgingSummaryReport {
     this.overdueInvoicesByContactId = this.repository.overdueBillsByVendorId;
     this.currentInvoicesByContactId = this.repository.dueBillsByVendorId;
 
+    this.ledgerItemsByContactId = this.repository.ledgerItemsByContactId ?? {};
+
     // Initializes the aging periods.
     this.agingPeriods = this.agingRangePeriods(
       this.query.asDate,
@@ -86,7 +88,7 @@ export class APAgingSummarySheet extends AgingSummaryReport {
     const currentTotal = this.getContactCurrentTotal(vendor.id);
     const agingPeriodsTotal = this.getAgingPeriodsTotal(agingPeriods);
 
-    const amount = sum([agingPeriodsTotal, currentTotal]);
+    const amount = this.roundAmount(sum([agingPeriodsTotal, currentTotal]));
 
     return {
       vendorName: vendor.displayName,
@@ -115,7 +117,7 @@ export class APAgingSummarySheet extends AgingSummaryReport {
   private filterNoneZeroVendorNode = (
     vendorNode: IAPAgingSummaryVendor,
   ): boolean => {
-    return vendorNode.total.amount !== 0;
+    return this.isNoneZeroContact(vendorNode);
   };
 
   /**

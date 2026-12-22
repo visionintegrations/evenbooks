@@ -275,4 +275,69 @@ describe('AgingSummary', () => {
       expect(total.total.currencyCode).toBe('USD');
     });
   });
+
+  describe('credits and journal lines', () => {
+    const item = (daysAgo: number, amount: number) => ({
+      contactId: 1,
+      date: moment(baseQuery.asDate)
+        .subtract(daysAgo, 'days')
+        .format('YYYY-MM-DD'),
+      amount,
+    });
+    const report = (query: Record<string, any> = {}) =>
+      new ARAgingSummarySheet(
+        {
+          ...baseQuery,
+          customersIds: [],
+          ...query,
+        } as unknown as ARAgingSummaryQueryDto,
+        {
+          customers: [
+            { id: 1, displayName: 'Customer A' },
+            { id: 2, displayName: 'Customer B' },
+            { id: 3, displayName: 'Customer C' },
+          ],
+          overdueInvoicesByContactId: {
+            2: [
+              saleInvoice({
+                balance: 50,
+                exchangeRate: 1,
+                dueDate: moment(baseQuery.asDate).subtract(40, 'days').toDate(),
+              }),
+            ],
+          },
+          currentInvoicesByContactId: {},
+          ledgerItemsByContactId: {
+            1: [item(0, -10), item(1, -20.1), item(31, 5), item(90, -40.2)],
+            2: [item(2, -50)],
+          },
+        } as unknown as ARAgingSummaryRepository,
+        baseMeta,
+      ).reportData();
+
+    it('ages each amount by its own date', () => {
+      const [customer] = report().customers;
+
+      expect(customer.current.amount).toBe(-10);
+      expect(customer.aging.map((p) => p.total.amount)).toEqual([
+        -20.1, 5, -40.2,
+      ]);
+      expect(customer.total.amount).toBe(-65.3);
+    });
+
+    it('adds them to the report total', () => {
+      const { total } = report();
+
+      expect(total.aging.map((p) => p.total.amount)).toEqual([
+        -70.1, 55, -40.2,
+      ]);
+      expect(total.total.amount).toBe(-65.3);
+    });
+
+    it('keeps a contact whose columns cancel out, and drops one with no amounts', () => {
+      expect(
+        report({ noneZero: true }).customers.map((c) => c.customerName),
+      ).toEqual(['Customer A', 'Customer B']);
+    });
+  });
 });

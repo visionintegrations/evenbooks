@@ -162,7 +162,7 @@ export async function settlementsAfter(
   return map;
 }
 
-const milliToAmount = (milli: Milli): number => {
+export const milliToAmount = (milli: Milli): number => {
   const abs = milli < ZERO ? -milli : milli;
   const text = `${abs / 1000n}.${String(abs % 1000n).padStart(3, '0')}`;
   return Number(milli < ZERO ? `-${text}` : text);
