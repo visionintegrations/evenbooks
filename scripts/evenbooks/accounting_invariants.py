@@ -9949,6 +9949,8 @@ def landed_stock_value_checks():
     call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
     try:
         inv_acct = acct("Inventory Asset")
+        # Bought and sold a week before the cost moves, so moving it does not recost the sale.
+        early = a4_add_days(d, -7)
 
         def stock_item(name):
             return a4_get(call("POST", "/items", {
@@ -9956,22 +9958,25 @@ def landed_stock_value_checks():
                 "costPrice": 10, "sellAccountId": acct("Sales of Product Income"),
                 "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth), "id")
 
-        def buy(no, item, landed=False):
+        def buy(no, item, day, landed=False):
             b_id = a4_get(call("POST", "/bills", {
-                "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"{no}-{tag}", "exchangeRate": 1,
+                "vendorId": vend_id, "billDate": day, "dueDate": day, "billNumber": f"{no}-{tag}", "exchangeRate": 1,
                 "open": True, "entries": [{"index": 1, "itemId": item, "rate": 10, "quantity": 10,
                                            **({"landedCost": True} if landed else {})}]}, auth), "id")
             return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
 
         for label, sold, refused, allowed in (("partly sold", 8, (100, 20.01), 20), ("sold out", 10, (1,), None)):
+            inv0 = a5_balance(inv_acct)
             src_item, tgt_item = stock_item(f"LSV Source {sold}"), stock_item(f"LSV Target {sold}")
-            src = buy(f"LSV-SRC-{sold}", src_item, landed=True)
-            tgt = buy(f"LSV-TGT-{sold}", tgt_item)
+            src = buy(f"LSV-SRC-{sold}", src_item, early, landed=True)
+            tgt = buy(f"LSV-TGT-{sold}", tgt_item, d)
             call("POST", "/sale-invoices", {
-                "customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True,
+                "customerId": cust_id, "invoiceDate": early, "dueDate": early, "delivered": True,
                 "invoiceNo": f"LSV-I-{sold}-{tag}",
                 "entries": [{"index": 1, "itemId": src_item, "rate": 20, "quantity": sold}]}, auth)
             left = (10 - sold) * 10
+            settled = inv0 + 100 + left  # the cost of the sale posts after the invoice is saved
+            a1_wait(lambda: a5_balance(inv_acct), settled)
 
             def state():
                 moved = call("GET", f"/landed-cost/bills/{tgt[0]}/transactions", auth=auth).get("data") or []
@@ -9989,7 +9994,7 @@ def landed_stock_value_checks():
             after = state()
             check(f"landed cost: more than the stock value left is refused ({label}), ledger and stock unchanged",
                   all(st == 400 and a1_error_type(r) == "LANDED_COST_EXCEEDS_SOURCE_STOCK_VALUE" for st, r in answers)
-                  and near(before[1], left) and near(before[2], 100) and before[3] == 0 and after[3] == 0
+                  and near(before[0], settled) and near(before[1], left) and near(before[2], 100) and before[3] == 0 and after[3] == 0
                   and all(near(x, y) for x, y in zip(before, after)),
                   f"answers={[(st, a1_error_type(r)) for st, r in answers]} before={before} after={after}")
             if allowed:
