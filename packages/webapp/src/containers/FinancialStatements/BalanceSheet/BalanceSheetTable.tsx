@@ -19,6 +19,7 @@ export function BalanceSheetTable({ companyName }: BalanceSheetTableProps) {
 
   return (
     <FinancialStatementTable
+      parentsShowOwnAmount={true}
       reportId="balance-sheet"
       companyName={companyName}
       sheetType={intl.get('balance_sheet')}

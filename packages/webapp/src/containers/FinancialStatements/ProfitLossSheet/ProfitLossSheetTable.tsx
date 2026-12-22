@@ -27,6 +27,7 @@ export function ProfitLossSheetTable({
 
   return (
     <FinancialStatementTable
+      parentsShowOwnAmount={true}
       reportId="profit-loss"
       companyName={companyName}
       sheetType={intl.get('profit_loss_sheet')}
