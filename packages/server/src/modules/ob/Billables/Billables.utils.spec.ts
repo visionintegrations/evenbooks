@@ -206,6 +206,19 @@ describe('Evenbooks M7-3b billable utils', () => {
         ),
       ).toBe(BillableError.BILLABLE_INVENTORY_ITEM);
     });
+    it('rejects a negative line', () => {
+      const validate = (costMilli: number, billable = true) =>
+        code(() =>
+          validateBillableLines(
+            [{ index: 1, billable, billableCustomerId: 7, costMilli }],
+            ctx(),
+          ),
+        );
+      expect(validate(-10)).toBe(BillableError.BILLABLE_NEGATIVE_LINE);
+      expect(validate(0)).toBeNull();
+      expect(validate(10)).toBeNull();
+      expect(validate(-10, false)).toBeNull();
+    });
     it('rejects new billable lines while the feature is off', () => {
       expect(
         code(() =>
