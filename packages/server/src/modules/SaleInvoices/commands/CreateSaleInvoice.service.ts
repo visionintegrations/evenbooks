@@ -102,9 +102,6 @@ export class CreateSaleInvoice {
       saleInvoiceDTO,
       trx,
     );
-    // Evenbooks: validate the invoice total is not below zero.
-    this.validators.validateInvoiceTotalNotNegative(saleInvoiceObj);
-
     // Validate sale invoice number uniquiness.
     if (saleInvoiceObj.invoiceNo) {
       await this.validators.validateInvoiceNumberUnique(
@@ -120,6 +117,10 @@ export class CreateSaleInvoice {
         saleInvoiceDTO,
         trx,
       } as ISaleInvoiceCreatingPaylaod);
+
+      // Evenbooks: validate the invoice total is not below zero, after the subscribers
+      // that refuse for a more specific reason (e.g. a delayed credit above the invoice).
+      this.validators.validateInvoiceTotalNotNegative(saleInvoiceObj);
 
       // Create sale invoice graph to the storage.
       const saleInvoice = await this.saleInvoiceModel()
