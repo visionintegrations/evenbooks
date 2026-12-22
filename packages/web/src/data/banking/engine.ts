@@ -424,17 +424,25 @@ export const engineBanking: BankingSource = {
     };
   },
 
-  async saveReconciliation(recId, keys: ReconcileRowKey[], endingBalance) {
+  async saveReconciliation(recId, keys: ReconcileRowKey[], endingBalance, displayedIds) {
     await request('PUT', '/api/banking/reconciliations/{id}', {
       path: { id: recId },
-      body: { endingBalance: centsToNumber(endingBalance), transactions: keys.map(keyBody) },
+      body: {
+        endingBalance: centsToNumber(endingBalance),
+        transactions: keys.map(keyBody),
+        displayedTransactionIds: displayedIds.map(num),
+      },
     });
   },
 
-  async finishReconciliation(recId, keys, endingBalance) {
+  async finishReconciliation(recId, keys, endingBalance, displayedIds) {
     await request('POST', '/api/banking/reconciliations/{id}/finish', {
       path: { id: recId },
-      body: { endingBalance: centsToNumber(endingBalance), transactions: keys.map(keyBody) },
+      body: {
+        endingBalance: centsToNumber(endingBalance),
+        transactions: keys.map(keyBody),
+        displayedTransactionIds: displayedIds.map(num),
+      },
     });
   },
 

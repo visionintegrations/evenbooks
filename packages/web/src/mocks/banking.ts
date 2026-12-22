@@ -603,8 +603,8 @@ export const mockBanking: BankingSource = {
     return latency(undefined);
   },
 
-  finishReconciliation: async (recId, keys, endingBalance) => {
-    await mockBanking.saveReconciliation(recId, keys, endingBalance);
+  finishReconciliation: async (recId, keys, endingBalance, displayedIds) => {
+    await mockBanking.saveReconciliation(recId, keys, endingBalance, displayedIds);
     const rec = state.recs.find((r) => r.id === recId);
     if (!rec) throw new Error('Reconciliation not found.');
     if (rec.difference !== 0) throw new Error('The difference must be 0.00 to finish.');

@@ -13,12 +13,14 @@ import { bankingDs } from '@/data/banking/source';
 import type { ReconciliationDetail } from '@/data/banking/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { FormTitleBar } from '@/features/expenses/purchase-form';
-import { errorMessage } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
 import {
+  carryTicks,
   checkedKeys,
   clearedTotals,
+  displayedIds,
   isCard,
   rowsForTab,
   sideLabels,
@@ -57,6 +59,14 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
   const [checked, setChecked] = useState<Set<string>>(
     () => new Set(detail.rows.filter((r) => r.checked).map((r) => r.key)),
   );
+  const [rows, setRows] = useState(detail.rows);
+  const [ticksChanged, setTicksChanged] = useState(false);
+  if (rows !== detail.rows) {
+    const carried = carryTicks(rows, detail.rows, checked);
+    setRows(detail.rows);
+    setChecked(carried.checked);
+    if (carried.changed) setTicksChanged(true);
+  }
   const [tab, setTab] = useState<ReconcileTab>('all');
   const [endingText, setEndingText] = useState(formatMoney(summary.endingBalance ?? 0).replace(/,/g, ''));
   const [editingEnding, setEditingEnding] = useState(false);
@@ -78,21 +88,30 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
     if (ending === null) return;
     setBusy(kind);
     setServerError(null);
+    setTicksChanged(false);
     const keys = checkedKeys(detail.rows, checked);
+    const shown = displayedIds(detail.rows);
     try {
       if (kind === 'save') {
-        await bankingDs().saveReconciliation(summary.id, keys, ending);
+        await bankingDs().saveReconciliation(summary.id, keys, ending, shown);
         invalidateBanking(qc);
         toast('Reconciliation saved for later');
         close();
       } else {
-        await bankingDs().finishReconciliation(summary.id, keys, ending);
+        await bankingDs().finishReconciliation(summary.id, keys, ending, shown);
         invalidateBanking(qc);
         toast(`${detail.accountName} reconciled`);
         void navigate({ to: '/reconcile/$id/report', params: { id: summary.id } });
       }
     } catch (err) {
-      setServerError(errorMessage(err));
+      if (err instanceof ApiError && err.codes.includes('BANK_RECONCILIATION_TRANSACTIONS_CHANGED')) {
+        await qc.invalidateQueries({ queryKey: bq.reconciliation(summary.id).queryKey });
+        setServerError(
+          'Some transactions changed after you opened this list. Check your ticks and try again.',
+        );
+      } else {
+        setServerError(errorMessage(err));
+      }
     } finally {
       setBusy(null);
     }
@@ -186,6 +205,15 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
               </p>
             </div>
           </section>
+
+          {ticksChanged ? (
+            <p
+              role="status"
+              className="mt-3 rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg"
+            >
+              A transaction you ticked was changed or removed. Check your ticks before you finish.
+            </p>
+          ) : null}
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as ReconcileTab)} className="mt-5">
             <TabsList aria-label="Show">

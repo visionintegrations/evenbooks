@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockSource } from '@/mocks/api';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { ReconciliationDetail } from '@/data/banking/types';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetMockBanking } from '@/mocks/banking';
 import { ReconcileHistoryPage } from './ReconcileHistoryPage';
@@ -85,6 +86,37 @@ describe('Reconcile', () => {
     const summary = await screen.findByRole('region', { name: 'Summary' });
     expect(summary).toHaveTextContent('Charges cleared (1)$25.00');
     expect(summary).toHaveTextContent('Payments and credits cleared (0)');
+  });
+
+  it('keeps the tick of an edited transaction and says when its amount changed', async () => {
+    const user = userEvent.setup();
+    const { client } = renderAt('/reconcile?accountId=ba1', pages);
+    fireEvent.change(await screen.findByLabelText('Ending date'), { target: { value: '2026-12-31' } });
+    await user.type(screen.getByLabelText('Ending balance'), '39,761.00');
+    await user.click(screen.getByRole('button', { name: 'Begin reconciliation' }));
+    await screen.findByRole('table', { name: 'Transactions to reconcile' });
+    await user.click(screen.getAllByRole('checkbox', { name: /^Cleared:/ })[0]!);
+
+    /** The first row comes back with a new ledger row id, as after an edit. */
+    const edit = (rowId: string, extra: number) =>
+      act(() =>
+        client.setQueriesData<ReconciliationDetail>({ queryKey: ['banking'] }, (d) =>
+          d && 'rows' in d
+            ? {
+                ...d,
+                rows: d.rows.map((r, i) =>
+                  i ? r : { ...r, key: rowId, accountTransactionId: rowId, deposit: r.deposit + extra },
+                ),
+              }
+            : d,
+        ),
+      );
+    edit('new-1', 0);
+    await waitFor(() => expect(screen.getAllByRole('checkbox', { name: /^Cleared:/ })[0]).toBeChecked());
+    expect(screen.queryByText(/A transaction you ticked/)).not.toBeInTheDocument();
+    edit('new-2', 100);
+    expect(await screen.findByText(/A transaction you ticked was changed or removed/)).toBeInTheDocument();
+    expect(screen.getAllByRole('checkbox', { name: /^Cleared:/ })[0]).toBeChecked();
   });
 
   it('select all clears every row and the summary follows', async () => {
