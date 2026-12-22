@@ -20,6 +20,7 @@ export class LandedCostInventoryTransactionsSubscriber {
   @OnEvent(billLandedCostEvents.onCreated, { suppressErrors: false })
   async writeInventoryTransactionsOnceCreated({
     billLandedCost,
+    costTransactionEntry,
     trx,
     bill,
   }: IAllocatedLandedCostCreatedPayload) {
@@ -28,6 +29,7 @@ export class LandedCostInventoryTransactionsSubscriber {
       billLandedCost,
       bill,
       trx,
+      costTransactionEntry?.inventoryItemId,
     );
   }
 

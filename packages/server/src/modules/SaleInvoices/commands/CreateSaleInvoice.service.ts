@@ -95,6 +95,7 @@ export class CreateSaleInvoice {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       saleInvoiceDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Transform DTO object to model object.
     const saleInvoiceObj = await this.transformCreateDTOToModel(
@@ -117,6 +118,10 @@ export class CreateSaleInvoice {
         saleInvoiceDTO,
         trx,
       } as ISaleInvoiceCreatingPaylaod);
+
+      // Evenbooks: validate the invoice total is not below zero, after the subscribers
+      // that refuse for a more specific reason (e.g. a delayed credit above the invoice).
+      this.validators.validateInvoiceTotalNotNegative(saleInvoiceObj);
 
       // Create sale invoice graph to the storage.
       const saleInvoice = await this.saleInvoiceModel()

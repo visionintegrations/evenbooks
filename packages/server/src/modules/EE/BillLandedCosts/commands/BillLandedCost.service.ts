@@ -8,6 +8,7 @@ import { Bill } from '@/modules/Bills/models/Bill';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Item } from '@/modules/Items/models/Item';
 import { ModelObject } from 'objection';
+import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 
 @Injectable()
 export class BillLandedCost {
@@ -55,7 +56,10 @@ export class BillLandedCost {
       unallocatedCostAmount: billEntry.unallocatedCostAmount,
       allocatedCostAmount: billEntry.allocatedCostAmount,
       description: billEntry.description,
-      costAccountId: billEntry.costAccountId || billEntry.item.costAccountId,
+      costAccountId: billEntryAccountId(billEntry),
+      ...(billEntry.item.type === 'inventory' && {
+        inventoryItemId: billEntry.itemId,
+      }),
     };
   }
 }

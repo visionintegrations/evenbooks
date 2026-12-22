@@ -20,6 +20,7 @@ interface ReconciliationDetailPanelProps {
   detail: BankReconciliationDetailResponse;
   accountId: number;
   accountName?: string;
+  accountType?: string;
   currencyCode?: string | null;
   actionsContainer?: HTMLElement | null;
   endActionsContainer?: HTMLElement | null;
@@ -34,6 +35,7 @@ export function ReconciliationDetailPanel({
   detail,
   accountId,
   accountName,
+  accountType,
   currencyCode,
   actionsContainer,
   endActionsContainer,
@@ -103,6 +105,7 @@ export function ReconciliationDetailPanel({
         detail={detail}
         accountId={accountId}
         accountName={accountName}
+        accountType={accountType}
         currencyCode={currencyCode}
         actionsContainer={actionsContainer}
         endActionsContainer={endActionsContainer}

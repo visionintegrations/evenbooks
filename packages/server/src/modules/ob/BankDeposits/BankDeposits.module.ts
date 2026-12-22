@@ -20,6 +20,7 @@ import {
   ObUndepositedFundsController,
 } from './BankDeposits.controller';
 import { ObFxModule } from '../Fx/Fx.module';
+import { ReconciliationLinksModule } from '@/modules/ob/BankFeed/ReconciliationLinks.module';
 
 const models = [
   RegisterTenancyModel(ObBankDeposit),
@@ -39,6 +40,7 @@ const models = [
     SettingsModule,
     PaymentsReceivedModule,
     ObFxModule,
+    ReconciliationLinksModule,
     ...models,
   ],
   controllers: [

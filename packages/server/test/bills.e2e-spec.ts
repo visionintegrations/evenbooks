@@ -1,6 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { fetchAccountsByCode } from './_utils/balance-sheet';
 
 let vendorId;
 let itemId;
@@ -129,7 +130,9 @@ describe('Bills (e2e)', () => {
   });
 
   it('/bills (POST) rejects an invalid cost account type', async () => {
-    await request(app.getHttpServer())
+    // Any line account is allowed except receivable, payable and opening balance equity.
+    const accounts = await fetchAccountsByCode();
+    const response = await request(app.getHttpServer())
       .post('/bills')
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
@@ -141,11 +144,13 @@ describe('Bills (e2e)', () => {
             description: 'Office supplies',
             quantity: 1,
             rate: 100,
-            costAccountId: 1026,
+            costAccountId: accounts['20001'].id,
           },
         ],
       })
       .expect(400);
+
+    expect(response.body.errors[0].type).toBe('ENTRIES_ACCOUNT_TYPE_INVALID');
   });
 
   it('/bills (GET)', () => {

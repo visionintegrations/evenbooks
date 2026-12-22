@@ -78,7 +78,9 @@ export class ExpenseGL {
         ...commonEntry,
         accountId: category.expenseAccountId,
         accountNormal: AccountNormal.DEBIT,
-        debit: localAmount,
+        // A negative line (e.g. tax withheld on a payroll check) is a credit.
+        debit: localAmount > 0 ? localAmount : 0,
+        credit: localAmount < 0 ? -localAmount : 0,
         note: category.description,
         index: index + 2,
         projectId: category.projectId,

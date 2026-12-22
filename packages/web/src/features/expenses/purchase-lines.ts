@@ -109,14 +109,27 @@ export interface LineProblem {
   message: string;
 }
 
+/** Where the engine's line rules differ between documents. */
+export interface LineRules {
+  /** Bills: the total may be zero (never below it). */
+  allowZeroTotal?: boolean;
+  /** Purchase orders: no negative lines. */
+  noNegatives?: boolean;
+  /** Inventory items cannot have a negative quantity or rate. */
+  inventory?: (productId: string) => boolean;
+  /** The account the document is paid from; a line cannot use it. */
+  payAccountId?: string;
+}
+
 /**
- * Problems that block saving the grids; empty when valid. `extra`: lines added outside the grids (M7-3c purchase
+ * Problems that block saving the grids; empty when valid. A negative line is a discount or a deduction. `extra`: lines added outside the grids (M7-3c purchase
  * order lines being received), which count towards "at least one line" and the total.
  */
 export function lineProblems(
   categories: CategoryRow[],
   items: ItemRow[] = [],
   extra: { lines: number; cents: number } = { lines: 0, cents: 0 },
+  rules: LineRules = {},
 ): LineProblem[] {
   const out: LineProblem[] = [];
   const usedCats = categories.filter(categoryUsed);
@@ -129,8 +142,15 @@ export function lineProblems(
     if (!r.accountId) out.push({ field: 'lines', message: `Choose a category on category line ${i + 1}` });
     if (r.amount.trim() && cell(r.amount) === null)
       out.push({ field: 'lines', message: `Enter a valid amount on category line ${i + 1}` });
-    else if (categoryCents(r) < 0)
+    else if (categoryCents(r) < 0 && rules.noNegatives)
       out.push({ field: 'lines', message: `Category line ${i + 1}: the amount can’t be negative` });
+    else if (categoryCents(r) < 0 && r.billable)
+      out.push({
+        field: 'lines',
+        message: `Category line ${i + 1}: a negative line can’t be billed to a customer`,
+      });
+    if (r.accountId && r.accountId === rules.payAccountId)
+      out.push({ field: 'lines', message: `Category line ${i + 1} can’t use the payment account itself` });
     if (r.billable && !r.customerId)
       out.push({ field: 'lines', message: `Choose a customer for billable category line ${i + 1}` });
   });
@@ -140,13 +160,32 @@ export function lineProblems(
       out.push({ field: 'lines', message: `Choose a product or service on item line ${i + 1}` });
     if ((r.qty.trim() && cell(r.qty) === null) || (r.rate.trim() && cell(r.rate) === null))
       out.push({ field: 'lines', message: `Enter a valid quantity and rate on item line ${i + 1}` });
-    else if (itemCents(r) < 0)
-      out.push({ field: 'lines', message: `Item line ${i + 1}: the amount can’t be negative` });
+    else {
+      const negative = (cell(r.qty) ?? 1) < 0 || (cell(r.rate) ?? 0) < 0 || itemCents(r) < 0;
+      if (negative && rules.noNegatives)
+        out.push({ field: 'lines', message: `Item line ${i + 1}: the amount can’t be negative` });
+      else if (negative && rules.inventory?.(r.productId))
+        out.push({
+          field: 'lines',
+          message: `Item line ${i + 1}: an inventory item can’t have a negative quantity or rate`,
+        });
+      else if (itemCents(r) < 0 && r.billable)
+        out.push({
+          field: 'lines',
+          message: `Item line ${i + 1}: a negative line can’t be billed to a customer`,
+        });
+    }
     if (r.billable && !r.customerId)
       out.push({ field: 'lines', message: `Choose a customer for billable item line ${i + 1}` });
   });
-  if (!out.length && purchaseTotals(categories, items).total + extra.cents <= 0)
-    out.push({ field: 'lines', message: 'The total must be more than zero' });
+  const total = purchaseTotals(categories, items).total + extra.cents;
+  if (!out.length && (rules.allowZeroTotal ? total < 0 : total <= 0))
+    out.push({
+      field: 'lines',
+      message: rules.allowZeroTotal
+        ? 'The total can’t be below zero. Use a vendor credit instead'
+        : 'The total must be more than zero',
+    });
   return out;
 }
 

@@ -137,6 +137,7 @@ export class EditBillService {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       billDTO.entries,
       'costAccountId',
+      vendor.currencyCode,
     );
 
     // Transforms the bill DTO to model object.
@@ -145,15 +146,18 @@ export class EditBillService {
       vendor,
       oldBill,
     );
+    // Evenbooks: validate the bill total is not below zero.
+    this.validators.validateBillTotalNotNegative(billObj);
+
     // Validate landed cost entries against the bill edit operation.
     this.landedCostsBridge.validateBillEditEntries(
       oldBill.entries,
       billObj.entries,
     );
-    // Validate bill total amount should be bigger than paid amount
+    // Validate bill total (with tax) should be bigger than paid amount
     // against the locked row.
     this.validators.validateBillAmountBiggerPaidAmount(
-      billObj.amount,
+      billObj,
       oldBill.paymentAmount,
     );
     return { oldBill, billObj };

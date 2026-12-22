@@ -20,18 +20,32 @@ export class ItemEntriesTaxTransactions {
 
   /**
    * Associates tax amount withheld to the model.
+   *
+   * Evenbooks: always set, so an edit that removes the tax stores 0. A line without a tax
+   * rate counts as untaxed, except a saved line sent back without its rate: the storage keeps
+   * the saved rate then, and the ledger posts it.
    * @param model
+   * @param oldEntries - The saved entries of the edited document.
    * @returns
    */
-  public assocTaxAmountWithheldFromEntries = (model: any) => {
-    const entries = model.entries.map((entry) =>
-      this.itemEntryModel().fromJson(entry),
-    );
-    const taxAmountWithheld = sumBy(entries, 'taxAmount');
+  public assocTaxAmountWithheldFromEntries = (
+    model: any,
+    oldEntries: Pick<ItemEntry, 'id' | 'taxRate'>[] = [],
+  ) => {
+    const oldEntriesById = keyBy(oldEntries, 'id');
+    const entries = model.entries.map((entry) => {
+      const taxRate =
+        entry.taxRate === undefined
+          ? oldEntriesById[entry.id]?.taxRate
+          : entry.taxRate;
 
-    if (taxAmountWithheld) {
-      model.taxAmountWithheld = taxAmountWithheld;
-    }
+      return this.itemEntryModel().fromJson({
+        ...entry,
+        taxRate: taxRate ?? 0,
+      });
+    });
+    model.taxAmountWithheld = sumBy(entries, 'taxAmount') || 0;
+
     return model;
   };
 
@@ -66,6 +80,10 @@ export class ItemEntriesTaxTransactions {
    * @returns {Promise<ItemEntry[]>}
    */
   public assocTaxRateFromTaxIdToEntries = async (entries: ItemEntry[]) => {
+    // Evenbooks: a line whose tax rate is cleared loses the saved percentage too.
+    entries.forEach((entry) => {
+      if (entry.taxRateId === null) entry.taxRate = null;
+    });
     const isSalesTaxEnabled = await this.featuresManager.accessible(
       Features.SALES_TAX,
     );

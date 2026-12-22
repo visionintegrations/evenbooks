@@ -8,6 +8,8 @@ export interface ComboOption {
   value: string;
   label: string;
   sub?: string;
+  /** Not offered in the list; only names a value that is already selected. */
+  hidden?: boolean;
 }
 
 /**
@@ -58,9 +60,10 @@ export function Combobox({
 
   const filtered = useMemo(() => {
     const s = (text ?? '').trim().toLowerCase();
+    const offered = options.filter((o) => !o.hidden);
     return s
-      ? options.filter((o) => o.label.toLowerCase().includes(s) || o.sub?.toLowerCase().includes(s))
-      : options;
+      ? offered.filter((o) => o.label.toLowerCase().includes(s) || o.sub?.toLowerCase().includes(s))
+      : offered;
   }, [options, text]);
   // Thousands of rows make opening and arrow keys slow, so only the first matches are drawn; typing finds the rest.
   // When the list is cut, an exact name and then names starting with the text come first, so they are never cut off.

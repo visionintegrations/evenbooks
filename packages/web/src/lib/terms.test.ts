@@ -41,9 +41,15 @@ describe('payment terms → due date (mirrors the engine rule)', () => {
     expect(defaultTermFor(BUILTIN_TERMS)?.id).toBe('net_30');
   });
 
-  it('never invents a term from the engine list: no customer or company term means none', () => {
+  it('falls back to the Net 30 in the engine list when neither customer nor company set a term', () => {
     const engine = BUILTIN_TERMS.map((t, i) => ({ ...t, id: String(i + 1), builtin: undefined }));
-    expect(defaultTermFor(engine, null)).toBeUndefined();
+    expect(defaultTermFor(engine, null)?.name).toBe('Net 30');
     expect(defaultTermFor(engine, '4')?.name).toBe('Net 60');
+    expect(
+      defaultTermFor(
+        engine.filter((t) => t.name !== 'Net 30'),
+        null,
+      ),
+    ).toBeUndefined();
   });
 });

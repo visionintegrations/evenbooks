@@ -18,6 +18,7 @@ export enum BillableError {
   BILLABLE_DISABLED = 'BILLABLE_DISABLED',
   BILLABLE_CUSTOMER_REQUIRED = 'BILLABLE_CUSTOMER_REQUIRED',
   BILLABLE_INVENTORY_ITEM = 'BILLABLE_INVENTORY_ITEM',
+  BILLABLE_NEGATIVE_LINE = 'BILLABLE_NEGATIVE_LINE',
   BILLABLE_LINE_BILLED = 'BILLABLE_LINE_BILLED',
   BILLABLE_CHARGE_NOT_FOUND = 'BILLABLE_CHARGE_NOT_FOUND',
   BILLABLE_CHARGE_NOT_OPEN = 'BILLABLE_CHARGE_NOT_OPEN',
@@ -33,6 +34,7 @@ const MESSAGES: Record<BillableError, string> = {
   BILLABLE_DISABLED: 'Billable expenses are turned off for this company.',
   BILLABLE_CUSTOMER_REQUIRED: 'A billable line needs an active customer.',
   BILLABLE_INVENTORY_ITEM: 'Inventory items cannot be billed to a customer.',
+  BILLABLE_NEGATIVE_LINE: 'A negative line cannot be billed to a customer.',
   BILLABLE_LINE_BILLED:
     'This line is already on an invoice. Void the invoice or remove the line from it first.',
   BILLABLE_CHARGE_NOT_FOUND: 'The billable charge was not found.',
@@ -237,6 +239,7 @@ export interface LineToValidate {
   billable?: boolean | null;
   billableCustomerId?: number | null;
   itemId?: number | null;
+  costMilli?: number;
 }
 
 export function validateBillableLines(
@@ -263,6 +266,12 @@ export function validateBillableLines(
     }
     if (l.itemId && ctx.inventoryItemIds.has(Number(l.itemId))) {
       throw billableError(BillableError.BILLABLE_INVENTORY_ITEM, {
+        index: l.index,
+      });
+    }
+    // Charges are never negative, so the line would silently not be billed.
+    if ((l.costMilli ?? 0) < 0) {
+      throw billableError(BillableError.BILLABLE_NEGATIVE_LINE, {
         index: l.index,
       });
     }

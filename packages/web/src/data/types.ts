@@ -261,6 +261,8 @@ export interface PaymentSummary extends DocFxFields {
   customerId: string;
   paymentDate: string;
   amount: Cents;
+  /** Received but not applied to an invoice (nor refunded): the customer's credit. */
+  unapplied?: Cents;
 }
 
 export interface Capabilities {
@@ -518,6 +520,8 @@ export interface PurchaseProduct {
   description: string;
   /** Cost in cents. */
   cost: Cents;
+  /** Stock-tracked: its lines cannot be negative. */
+  inventory?: boolean;
 }
 
 // B1 customer deposits (retainers) held as a liability (design/b1-deposits-retainers.md).

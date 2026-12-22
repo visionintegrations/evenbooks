@@ -63,6 +63,7 @@ export class CreateVendorCreditService {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       vendorCreditCreateDTO.entries,
       'costAccountId',
+      vendor.currencyCode,
     );
     // Transforms the credit DTO to storage layer.
     const vendorCreditModel =

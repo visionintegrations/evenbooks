@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -12,6 +12,8 @@ import {
 } from '@tanstack/react-router';
 import { ToastProvider } from '@/components/ui/toast';
 import { customFieldsSample } from '@/features/custom-fields/mocks';
+import { q } from '@/data/queries';
+import { CUSTOMERS } from '@/mocks/fixtures/customers';
 import { InvoiceEditPage, InvoiceFormPage } from './InvoiceFormPage';
 
 // Radix measures popovers with ResizeObserver, which jsdom lacks.
@@ -87,5 +89,52 @@ describe('<InvoiceFormPage /> custom fields', () => {
     const block = await screen.findByRole('region', { name: 'Custom fields' });
     expect(within(block).getByRole('alert')).toHaveTextContent('Custom fields were not saved: Server down');
     expect(within(block).getByLabelText('Crew lead')).toHaveValue('Robin');
+  });
+});
+
+describe('<InvoiceFormPage /> payment terms', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('starts a new invoice on Net 30, due 30 days after its date', async () => {
+    renderInvoiceRoutes();
+    const terms = await screen.findByLabelText('Terms');
+    expect(terms).toHaveDisplayValue('Net 30');
+    const date = (label: string) => new Date((screen.getByLabelText(label) as HTMLInputElement).value);
+    expect(Math.round((date('Due date').getTime() - date('Invoice date').getTime()) / 86_400_000)).toBe(30);
+  });
+});
+
+describe('<InvoiceFormPage /> payment terms on a saved invoice', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('keeps the terms and due date when the customer is changed', async () => {
+    const user = userEvent.setup();
+    const router = renderInvoiceRoutes();
+    await screen.findByLabelText('Terms');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/invoices\/(?!new)/));
+    await screen.findByRole('region', { name: 'Custom fields' });
+
+    const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+    const dueDate = value('Due date');
+    const termId = value('Terms');
+    // A customer whose own terms are not Net 30.
+    const other = CUSTOMERS.find((c) => c.termId === 'net_60')!;
+    const lookup = vi.spyOn(q, 'customer');
+    await user.click(screen.getByRole('combobox', { name: 'Customer' }));
+    await user.click(await screen.findByRole('option', { name: new RegExp(other.displayName) }));
+    await waitFor(() => expect(lookup).toHaveBeenCalledWith(other.id));
+    // Let the lookup resolve and the form apply what it returns.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+
+    expect(screen.getByRole('combobox', { name: 'Customer' })).toHaveValue(other.displayName);
+    expect(value('Terms')).toBe(termId);
+    expect(value('Due date')).toBe(dueDate);
   });
 });

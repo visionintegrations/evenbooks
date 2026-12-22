@@ -12,6 +12,7 @@ import {
   IBillItemAllocatedCost,
   IBillLandedCostLedgerEntry,
 } from '../integrations/BillLandedCostsBridge';
+import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 
 export class BillGL {
@@ -97,14 +98,10 @@ export class BillGL {
     const totalLocal = this.bill.exchangeRate * entry.totalExcludingTax;
     const landedCostAmount = this.itemAllocatedCosts.get(entry.id) ?? 0;
 
-    const isInventoryItem = entry.item?.type === 'inventory';
-
     return {
       ...commonJournalMeta,
       debit: totalLocal + landedCostAmount,
-      accountId: isInventoryItem
-        ? entry.item.inventoryAccountId
-        : (entry.costAccountId ?? entry.item?.costAccountId),
+      accountId: billEntryAccountId(entry),
       index: index + 1,
       indexGroup: 10,
       itemId: entry.itemId,
@@ -164,10 +161,13 @@ export class BillGL {
    */
   private getBillTaxEntry(entry: ItemEntry, index: number): ILedgerEntry {
     const commonJournalMeta = this.billCommonEntry;
+    const taxLocal = entry.taxAmount * (this.bill.exchangeRate || 1);
 
     return {
       ...commonJournalMeta,
-      debit: entry.taxAmount * (this.bill.exchangeRate || 1),
+      // A negative line reverses its tax: posted to the opposite side.
+      debit: taxLocal > 0 ? taxLocal : 0,
+      credit: taxLocal < 0 ? -taxLocal : 0,
       index,
       indexGroup: 30,
       accountId: this.taxPayableAccountId,
@@ -184,7 +184,7 @@ export class BillGL {
    */
   private getBillTaxEntries = (): ILedgerEntry[] => {
     return this.bill.entries
-      .filter((entry) => entry.taxAmount > 0)
+      .filter((entry) => entry.taxAmount)
       .map((entry, index) => this.getBillTaxEntry(entry, index));
   };
 

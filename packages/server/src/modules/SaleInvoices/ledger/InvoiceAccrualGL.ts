@@ -143,10 +143,13 @@ export class InvoiceAccrualGL {
    */
   private getInvoiceTaxEntry(entry: ItemEntry, index: number): ILedgerEntry {
     const commonEntry = this.invoiceGLCommonEntry;
+    const taxLocal = entry.taxAmount * this.saleInvoice.exchangeRate;
 
     return {
       ...commonEntry,
-      credit: entry.taxAmount * this.saleInvoice.exchangeRate,
+      // A negative line reverses its tax: posted to the opposite side.
+      credit: taxLocal > 0 ? taxLocal : 0,
+      debit: taxLocal < 0 ? -taxLocal : 0,
       accountId: this.taxPayableAccountId,
       index: index + 1,
       indexGroup: 30,
@@ -200,7 +203,7 @@ export class InvoiceAccrualGL {
       this.getInvoiceItemEntry(entry, index),
     );
     const taxEntries = this.saleInvoice.entries
-      .filter((entry) => entry.taxAmount > 0)
+      .filter((entry) => entry.taxAmount)
       .map((entry, index) => this.getInvoiceTaxEntry(entry, index));
 
     return [

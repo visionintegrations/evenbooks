@@ -73,6 +73,7 @@ export class CreateSaleEstimate {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       estimateDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Creates a sale estimate transaction with associated transactions as UOW.
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {

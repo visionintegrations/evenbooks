@@ -150,6 +150,7 @@ export class EditSaleInvoice {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       saleInvoiceDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Validate the items entries existance.
     await this.itemsEntriesService.validateEntriesIdsExistance(
@@ -170,11 +171,11 @@ export class EditSaleInvoice {
         saleInvoiceId,
       );
     }
-    // Validate the invoice amount is not smaller than the invoice payment amount
+    // Validate the invoice total is not smaller than the invoice payment amount
     // against the locked row.
-    this.validators.validateInvoiceAmountBiggerPaymentAmount(
-      saleInvoiceObj.balance,
-      oldSaleInvoice.paymentAmount,
+    this.validators.validateInvoiceTotalCoversPayment(
+      saleInvoiceObj,
+      oldSaleInvoice,
     );
     return { oldSaleInvoice, saleInvoiceObj };
   }

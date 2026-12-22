@@ -14,6 +14,7 @@ import { BranchTransactionDTOTransformer } from '@/modules/Branches/integrations
 import { IVendorCreditCreatePayload } from '@/modules/VendorCredit/types/VendorCredit.types';
 import { events } from '@/common/events/events';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { ERRORS } from '../constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { RefundVendorCreditDto } from '../dtos/RefundVendorCredit.dto';
@@ -177,7 +178,13 @@ export class CreateRefundVendorCredit {
     vendorCredit: VendorCredit,
     amount: number,
   ) {
-    if (vendorCredit.creditsRemaining < amount) {
+    if (
+      exceedsDocumentAmount(
+        amount,
+        vendorCredit.creditsRemaining,
+        vendorCredit.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.VENDOR_CREDIT_HAS_NO_CREDITS_REMAINING);
     }
   }

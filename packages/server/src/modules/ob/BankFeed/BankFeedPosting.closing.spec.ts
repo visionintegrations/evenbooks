@@ -18,6 +18,8 @@ const q = (result: unknown, calls: string[]) => {
     'forUpdate',
     'withGraphFetched',
     'where',
+    'whereIn',
+    'orderBy',
     'insertGraphAndFetch',
   ])
     b[m] = jest.fn(() => {
@@ -52,8 +54,8 @@ const build = (posting: unknown) => {
     (() => ({})) as any,
     (() => ({ query: () => q(null, reconciledCalls) })) as any,
     {} as any,
-    (() => ({})) as any,
-    (() => ({})) as any,
+    (() => ({ query: () => q([], []) })) as any,
+    (() => ({ query: () => q([], []) })) as any,
     primaryDimensionsFor().service,
   );
   return { s, guard, ledgerStorage, common, postingCalls };

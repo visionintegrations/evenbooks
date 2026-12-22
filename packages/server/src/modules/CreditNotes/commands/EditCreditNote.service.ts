@@ -133,6 +133,7 @@ export class EditCreditNoteService {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       creditNoteEditDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Validate the items entries existance.
     await this.itemsEntriesService.validateEntriesIdsExistance(

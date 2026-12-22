@@ -26,9 +26,12 @@ export interface IBankReconciliationTransactionKey {
   referenceType: string;
   referenceId: number;
   index: number;
+  /** The ledger row. Without it the key means every row with this reference and line index. */
+  accountTransactionId?: number;
 }
 
 export interface IBankReconciliationTransactionRow {
+  /** Unique per ledger row. */
   key: string;
   accountTransactionId: number | null;
   referenceType: string;
@@ -67,11 +70,14 @@ export interface IChangedReconciledTransaction {
 
 export interface IBankReconciliationTransactionsResult {
   rows: IBankReconciliationTransactionRow[];
+  /** The selected keys that match no listed row. */
+  missingKeys: IBankReconciliationTransactionKey[];
 }
 
 export interface IBankReconciliationMeta {
   accountId: number;
   accountName: string;
+  accountType: string;
   currencyCode: string;
   accountAmount: number;
   bankBalance: number | null;

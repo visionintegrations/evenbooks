@@ -1,6 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { fetchAccountsByCode } from './_utils/balance-sheet';
 
 let customerId;
 let itemId;
@@ -175,7 +176,9 @@ describe('Sale Invoices (e2e)', () => {
   });
 
   it('/sale-invoices (POST) rejects an invalid sell account type', async () => {
-    await request(app.getHttpServer())
+    // Any line account is allowed except receivable, payable and opening balance equity.
+    const accounts = await fetchAccountsByCode();
+    const response = await request(app.getHttpServer())
       .post('/sale-invoices')
       .set('organization-id', orgainzationId)
       .set('Authorization', AuthorizationHeader)
@@ -187,12 +190,14 @@ describe('Sale Invoices (e2e)', () => {
               description: 'Consulting services',
               quantity: 1,
               rate: 100,
-              sellAccountId: 1019,
+              sellAccountId: accounts['10007'].id,
             },
           ],
         }),
       )
       .expect(400);
+
+    expect(response.body.errors[0].type).toBe('ENTRIES_ACCOUNT_TYPE_INVALID');
   });
 
   it('/sale-invoices/:id (DELETE)', async () => {

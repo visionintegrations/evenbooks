@@ -1,7 +1,13 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
-import { expectBalanced, expectLegs, fetchLegs, sumDebits } from './_utils/gl';
+import {
+  createCustomer,
+  expectBalanced,
+  fetchLegs,
+  getBaseCurrency,
+  sumDebits,
+} from './_utils/gl';
 
 const authHeaders = () => ({
   'organization-id': orgainzationId,
@@ -14,7 +20,10 @@ const enableFeature = (value: number) =>
     .set(authHeaders())
     .send({ options: [{ group: 'features', key: 'landed_cost', value }] });
 
-const createItem = async (type: 'inventory' | 'service') => {
+const createItem = async (
+  type: 'inventory' | 'service',
+  inventoryAccountId = 1007,
+) => {
   const response = await request(app.getHttpServer())
     .post('/items')
     .set(authHeaders())
@@ -25,7 +34,7 @@ const createItem = async (type: 'inventory' | 'service') => {
       purchasable: true,
       sellAccountId: 1026,
       costAccountId: 1019,
-      ...(type === 'inventory' && { inventoryAccountId: 1007 }),
+      ...(type === 'inventory' && { inventoryAccountId }),
       costPrice: 100,
       sellPrice: 100,
     })
@@ -34,13 +43,17 @@ const createItem = async (type: 'inventory' | 'service') => {
   return parseInt(response.body.id, 10);
 };
 
-const postBill = (itemId: number, entryOverrides: Record<string, any> = {}) =>
+const postBill = (
+  itemId: number,
+  entryOverrides: Record<string, any> = {},
+  billDate = '2023-01-01',
+) =>
   request(app.getHttpServer())
     .post('/bills')
     .set(authHeaders())
     .send({
       vendorId,
-      billDate: '2023-01-01',
+      billDate,
       dueDate: '2023-02-01',
       billNumber: faker.string.alphanumeric(10),
       branchId: 1,
@@ -195,8 +208,18 @@ describe('Bill Landed Costs (e2e)', () => {
     expect(response.body.data).toEqual([]);
   });
 
-  it('/landed-cost/bills/:billId/allocate (POST) allocates a bill landed cost and posts the GL entries', async () => {
-    const costBill = await postBill(inventoryItemId, {
+  it('/landed-cost/bills/:billId/allocate (POST) credits the inventory account the source line posted to', async () => {
+    const account = await request(app.getHttpServer())
+      .post('/accounts')
+      .set(authHeaders())
+      .send({
+        name: `Freight stock ${faker.string.alphanumeric(8)}`,
+        code: faker.string.numeric(6),
+        accountType: 'inventory',
+      })
+      .expect(201);
+    const sourceItemId = await createItem('inventory', account.body.id);
+    const costBill = await postBill(sourceItemId, {
       landedCost: true,
     }).expect(201);
     const targetBill = await postBill(inventoryItemId).expect(201);
@@ -221,13 +244,19 @@ describe('Bill Landed Costs (e2e)', () => {
     expect(targetTransactions.body.data[0].allocate_entries[0].cost).toBe(100);
 
     const legs = await fetchLegs('LandedCost', allocated.body.id);
-    expectLegs(
-      legs,
-      [
-        { accountCode: '10008', debit: 100 },
-        { accountCode: '40002', credit: 100 },
-      ],
-      'LandedCost',
+    expectBalanced(legs);
+    expect(sumDebits(legs)).toBe(100);
+    expect(
+      legs.map((leg) => [
+        Number(leg.accountId),
+        leg.debit.amount,
+        leg.credit.amount,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [1007, 100, 0],
+        [Number(account.body.id), 0, 100],
+      ]),
     );
   });
 
@@ -308,6 +337,68 @@ describe('Bill Landed Costs (e2e)', () => {
 
   it('rejects creating a bill with a landed cost entry on a non-inventory item', async () => {
     await postBill(serviceItemId, { landedCost: true }).expect(400);
+  });
+
+  describe('Cost taken from sold stock', () => {
+    /** Buys 10 at 10, sells some, then moves the cost out a week later. */
+    const moveAfterSelling = async (sold: number, cost: number) => {
+      const sourceItemId = await createItem('inventory');
+      const line = { quantity: 10, rate: 10 };
+      const source = await postBill(sourceItemId, {
+        ...line,
+        landedCost: true,
+      }).expect(201);
+      const target = await postBill(inventoryItemId, line, '2023-01-09').expect(
+        201,
+      );
+      const customerId = await createCustomer(await getBaseCurrency());
+      await request(app.getHttpServer())
+        .post('/sale-invoices')
+        .set(authHeaders())
+        .send({
+          customerId,
+          invoiceDate: '2023-01-05',
+          dueDate: '2023-01-05',
+          invoiceNo: faker.string.uuid(),
+          delivered: true,
+          branchId: 1,
+          warehouseId: 1,
+          entries: [
+            { index: 1, itemId: sourceItemId, quantity: sold, rate: 20 },
+          ],
+        })
+        .expect(201);
+
+      const res = await allocateLandedCost(
+        target.body.id,
+        source.body.id,
+        'Bill',
+        await getBillEntryId(source.body.id),
+        await getBillEntryId(target.body.id),
+        cost,
+      );
+      const left = await request(app.getHttpServer())
+        .get(`/landed-cost/bills/${target.body.id}/transactions`)
+        .set(authHeaders())
+        .expect(200);
+
+      return [
+        res.status,
+        (res.body.errors ?? []).map((error: any) => error.type),
+        left.body.data.length,
+      ];
+    };
+    const REFUSED = [400, ['LANDED_COST_EXCEEDS_SOURCE_STOCK_VALUE'], 0];
+
+    it('takes no more than the value of the units left', async () => {
+      expect(await moveAfterSelling(8, 100)).toEqual(REFUSED);
+      expect(await moveAfterSelling(8, 20.01)).toEqual(REFUSED);
+      expect(await moveAfterSelling(8, 20)).toEqual([201, [], 1]);
+    });
+
+    it('refuses a source that is sold out', async () => {
+      expect(await moveAfterSelling(10, 1)).toEqual(REFUSED);
+    });
   });
 
   it('should reject the landed cost endpoints when the feature is disabled', async () => {

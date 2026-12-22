@@ -18,6 +18,9 @@ import {
   IBankReconciliationTransactionRow,
 } from '../types/BankingReconciliation.types';
 import { events } from '@/common/events/events';
+import { assertTickedDocumentsWereShown, toTick } from '../reconciliationTicks';
+import { fromMilli, toMilli } from '@/modules/ob/BankFeed/money';
+import { movementMilli } from '@/modules/ob/BankFeed/reconcile.utils';
 
 /**
  * Detects MySQL/MariaDB duplicate-key errors.
@@ -52,6 +55,8 @@ export class FinishBankReconciliationService {
     reconciliationDTO: FinishBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a void of a ticked document locks the same row.
+      await this.repository.lockReconciliation(reconciliationId, trx);
       const reconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,
@@ -60,12 +65,18 @@ export class FinishBankReconciliationService {
         reconciliation,
         reconciliationDTO,
       );
-      const selectedRows = await this.getSelectedRows(
-        reconciliation,
-        selectedKeys,
-        trx,
-      );
+      const rows = await this.getListedRows(reconciliation, selectedKeys, trx);
+      // Saved ticks need no check: a void removes them from the draft.
+      if (reconciliationDTO.transactions !== undefined) {
+        assertTickedDocumentsWereShown(
+          rows,
+          selectedKeys,
+          reconciliationDTO.displayedTransactionIds,
+        );
+      }
+      const selectedRows = rows.filter((row) => row.isChecked);
       const balances = this.calculateValidatedBalances(
+        reconciliation.account.accountType,
         reconciliation.beginningBalance,
         endingBalance,
         selectedRows,
@@ -116,11 +127,7 @@ export class FinishBankReconciliationService {
 
     const selectedKeys =
       dto.transactions !== undefined
-        ? dto.transactions.map(({ referenceType, referenceId, index }) => ({
-            referenceType,
-            referenceId,
-            index: Number(index ?? 0),
-          }))
+        ? dto.transactions.map(toTick)
         : (reconciliation.draftTransactions ?? []);
 
     return {
@@ -131,10 +138,10 @@ export class FinishBankReconciliationService {
   }
 
   /**
-   * Checks for previously reconciled selections and loads the selected ledger
-   * entries eligible for this account and statement period.
+   * Checks for previously reconciled selections and loads the ledger entries
+   * eligible for this account and statement period, with the selected ones checked.
    */
-  private async getSelectedRows(
+  private async getListedRows(
     reconciliation: BankReconciliation,
     selectedKeys: IBankReconciliationTransactionKey[],
     trx: Knex.Transaction,
@@ -150,42 +157,14 @@ export class FinishBankReconciliationService {
       accountId,
       startDate,
     );
-    const { rows } = await this.repository.getUnreconciledTransactions({
-      accountId,
-      startDate,
-      endDate,
-      firstStartDate,
-      selectedKeys,
-    });
-    return this.resolveSelectedRows(rows, selectedKeys);
-  }
-
-  /**
-   * Matches selection keys to ledger entries and returns one row per account
-   * transaction ID. Throws with all keys that fail to resolve.
-   */
-  private resolveSelectedRows(
-    rows: IBankReconciliationTransactionRow[],
-    selectedKeys: IBankReconciliationTransactionKey[],
-  ) {
-    const rowsByKey = new Map(rows.map((row) => [row.key, row]));
-    const rowsById = new Map<number, IBankReconciliationTransactionRow>();
-    const missingKeys: IBankReconciliationTransactionKey[] = [];
-
-    for (const key of selectedKeys) {
-      const rowKey = this.repository.buildTransactionKey(
-        key.referenceType,
-        key.referenceId,
-        key.index,
-      );
-      const row = rowsByKey.get(rowKey);
-      if (row?.accountTransactionId == null) {
-        missingKeys.push(key);
-      } else {
-        rowsById.set(row.accountTransactionId, row);
-      }
-    }
-
+    const { rows, missingKeys } =
+      await this.repository.getUnreconciledTransactions({
+        accountId,
+        startDate,
+        endDate,
+        firstStartDate,
+        selectedKeys,
+      });
     if (missingKeys.length > 0) {
       throw new ServiceError(
         ERRORS.BANK_RECONCILIATION_TRANSACTIONS_CHANGED,
@@ -193,27 +172,32 @@ export class FinishBankReconciliationService {
         { missingKeys },
       );
     }
-    return Array.from(rowsById.values());
+    return rows;
   }
 
   /**
-   * Adds the selected entries’ net debits to the beginning balance and rejects
+   * Adds the selected entries’ net movement to the beginning balance and rejects
    * a difference from the statement ending balance that exceeds the tolerance.
    */
   private calculateValidatedBalances(
+    accountType: string,
     beginningBalance: number,
     endingBalance: number,
     rows: IBankReconciliationTransactionRow[],
   ) {
     const netMovement = rows.reduce(
-      (total, row) => total + ((row.debit ?? 0) - (row.credit ?? 0)),
+      (total, row) => total + movementMilli(accountType, row),
       0,
     );
-    const clearedBalance = Number(beginningBalance) + netMovement;
-    const difference = Number(endingBalance) - clearedBalance;
-    const balances = { endingBalance, clearedBalance, difference };
+    const cleared = toMilli(beginningBalance) + netMovement;
+    const difference = toMilli(endingBalance) - cleared;
+    const balances = {
+      endingBalance,
+      clearedBalance: fromMilli(cleared),
+      difference: fromMilli(difference),
+    };
 
-    if (Math.abs(difference) > RECONCILIATION_TOLERANCE) {
+    if (Math.abs(difference) > toMilli(RECONCILIATION_TOLERANCE)) {
       throw new ServiceError(
         ERRORS.BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO,
         'The difference between the statement ending balance and the cleared balance must be zero.',

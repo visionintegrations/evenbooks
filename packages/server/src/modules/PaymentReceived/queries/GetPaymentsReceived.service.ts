@@ -7,6 +7,7 @@ import { PaymentReceived } from '../models/PaymentReceived';
 import { IFilterMeta, IPaginationMeta } from '@/interfaces/Model';
 import { GetPaymentsReceivedQueryDto } from '../dtos/GetPaymentsReceivedQuery.dto';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { attachUnappliedAmounts } from '@/modules/ob/BankDeposits/listUnappliedAmounts';
 
 @Injectable()
 export class GetPaymentsReceivedService {
@@ -58,6 +59,9 @@ export class GetPaymentsReceivedService {
         }
       })
       .pagination(filter.page - 1, filter.pageSize);
+
+    // Evenbooks: the list shows the credit a payment still holds.
+    await attachUnappliedAmounts(this.paymentReceivedModel, results);
 
     // Transformer the payment receives models to POJO.
     const data = await this.transformer.transform(

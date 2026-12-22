@@ -1,3 +1,4 @@
+import { sumBy } from 'lodash';
 import { AccountNormal } from '@/modules/Accounts/Accounts.types';
 import { BillGL } from './BillsGL';
 
@@ -122,5 +123,35 @@ describe('BillGL', () => {
     const itemEntryOne = entries.find((entry) => entry.itemId === 10);
 
     expect(itemEntryOne.debit).toBe(2100);
+  });
+
+  it('credits the tax of a negative line and debits the tax of the others', () => {
+    const line = (
+      id: number,
+      totalExcludingTax: number,
+      taxAmount: number,
+    ) => ({
+      id,
+      totalExcludingTax,
+      taxAmount,
+      taxRateId: taxAmount ? 5 : null,
+      costAccountId: 200,
+    });
+    // (1000 + 100) - (200 + 20) + 50 = 930 USD at a rate of 2.
+    const entries = buildLedger(
+      buildBill({
+        exchangeRate: 2,
+        totalLocal: 1860,
+        entries: [line(1, 1000, 100), line(2, -200, -20), line(3, 50, 0)],
+      }),
+    ).getEntries();
+    const taxes = entries.filter((entry) => entry.accountId === 2);
+
+    expect(taxes.map(({ debit, credit }) => [debit, credit])).toEqual([
+      [200, 0],
+      [0, 40],
+    ]);
+    expect(taxes.map((entry) => entry.taxRateId)).toEqual([5, 5]);
+    expect(sumBy(entries, 'debit')).toBeCloseTo(sumBy(entries, 'credit'), 2);
   });
 });

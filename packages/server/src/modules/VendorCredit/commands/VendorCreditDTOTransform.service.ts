@@ -11,6 +11,8 @@ import { assocItemEntriesDefaultIndex } from '@/utils/associate-item-entries-ind
 import { formatDateFields } from '@/utils/format-date-fields';
 import { VendorCreditAutoIncrementService } from './VendorCreditAutoIncrement.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { fromMilli, toMilli } from '@/modules/ob/Billables/Billables.utils';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { Injectable } from '@nestjs/common';
 import {
   CreateVendorCreditDto,
@@ -103,7 +105,13 @@ export class VendorCreditDTOTransformService {
     vendorCredit: VendorCredit,
     amount: number,
   ) => {
-    if (vendorCredit.creditsRemaining < amount) {
+    if (
+      exceedsDocumentAmount(
+        amount,
+        vendorCredit.creditsRemaining,
+        vendorCredit.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.VENDOR_CREDIT_HAS_NO_REMAINING_AMOUNT);
     }
   };
@@ -118,10 +126,14 @@ export class VendorCreditDTOTransformService {
     vendorCredit: VendorCredit,
     newAmount: number,
   ) => {
-    const usedAmount =
-      vendorCredit.refundedAmount + vendorCredit.invoicedAmount;
+    const usedAmount = fromMilli(
+      toMilli(vendorCredit.refundedAmount) +
+        toMilli(vendorCredit.invoicedAmount),
+    );
 
-    if (newAmount < usedAmount) {
+    if (
+      exceedsDocumentAmount(usedAmount, newAmount, vendorCredit.currencyCode)
+    ) {
       throw new ServiceError(ERRORS.VENDOR_CREDIT_AMOUNT_SMALLER_THAN_USED);
     }
   };

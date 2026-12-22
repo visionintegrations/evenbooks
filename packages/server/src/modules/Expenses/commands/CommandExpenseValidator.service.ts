@@ -1,15 +1,19 @@
-import { sumBy, difference } from 'lodash';
+import { sumBy, difference, keyBy, round } from 'lodash';
 import { Knex } from 'knex';
 import { ERRORS, SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES } from '../constants';
-import { ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { ACCOUNT_ROOT_TYPE, ACCOUNT_TYPE } from '@/constants/accounts';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { Injectable } from '@nestjs/common';
 import { Expense } from '../models/Expense.model';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { hasAccountInOtherCurrency } from '@/modules/ob/Fx/line-account-currency';
 import { CreateExpenseDto, EditExpenseDto } from '../dtos/Expense.dto';
 
 @Injectable()
 export class CommandExpenseValidator {
+  constructor(private readonly tenancyContext: TenancyContext) {}
+
   /**
    * Validates expense categories not equals zero.
    * @param  {IExpenseCreateDTO | IExpenseEditDTO} expenseDTO
@@ -18,7 +22,9 @@ export class CommandExpenseValidator {
   public validateCategoriesNotEqualZero = (
     expenseDTO: CreateExpenseDto | EditExpenseDto,
   ) => {
-    const totalAmount = sumBy(expenseDTO.categories, 'amount') || 0;
+    // Rounded to the stored precision: with negative lines, float noise could
+    // otherwise pass a zero total (0.1 + 0.2 - 0.3 > 0).
+    const totalAmount = round(sumBy(expenseDTO.categories, 'amount') || 0, 3);
 
     if (totalAmount <= 0) {
       throw new ServiceError(ERRORS.TOTAL_AMOUNT_EQUALS_ZERO);
@@ -47,20 +53,80 @@ export class CommandExpenseValidator {
   }
 
   /**
-   * Validate expenses accounts type.
+   * Validate the accounts of the expense lines. A check or expense can also pay
+   * down a loan or payroll liability, buy an asset, etc. Receivable and payable
+   * accounts need a contact's document, and the paying account cannot pay itself.
+   * @param {Account[]} expensesAccounts
+   * @param {number} paymentAccountId
+   * @throws {ServiceError}
+   */
+  public validateExpensesAccountsType = (
+    expensesAccounts: Account[],
+    paymentAccountId: number,
+  ) => {
+    const hasInvalidAccount = expensesAccounts.some(
+      (account) =>
+        account.id === paymentAccountId ||
+        account.slug === 'opening-balance-equity' ||
+        account.isAccountType([
+          ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
+          ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
+        ]),
+    );
+    if (hasInvalidAccount) {
+      throw new ServiceError(ERRORS.EXPENSES_ACCOUNT_HAS_INVALID_TYPE);
+    }
+  };
+
+  /**
+   * Evenbooks: the account of a line is in the expense's currency or in the
+   * home currency. An expense without a currency is in the home currency.
+   * @param {Account[]} expensesAccounts
+   * @param {string} currencyCode - The expense's currency.
+   * @throws {ServiceError}
+   */
+  public validateExpensesAccountsCurrency = async (
+    expensesAccounts: Account[],
+    currencyCode?: string,
+  ) => {
+    const hasOtherCurrency = await hasAccountInOtherCurrency(
+      expensesAccounts,
+      currencyCode,
+      this.tenancyContext,
+    );
+    if (hasOtherCurrency) {
+      throw new ServiceError(
+        ERRORS.EXPENSE_ACCOUNT_CURRENCY_INVALID,
+        'A line account must be in the currency of the expense or in the home currency.',
+      );
+    }
+  };
+
+  /**
+   * Validates the landed cost lines. Allocating a landed cost credits the
+   * line's account, so only a positive line on an expense account can carry it.
+   * @param {CreateExpenseDto | EditExpenseDto} expenseDTO
    * @param {Account[]} expensesAccounts
    * @throws {ServiceError}
    */
-  public validateExpensesAccountsType = (expensesAccounts: Account[]) => {
-    const invalidExpenseAccounts: number[] = [];
-
-    expensesAccounts.forEach((expenseAccount) => {
-      if (!expenseAccount.isRootType(ACCOUNT_ROOT_TYPE.EXPENSE)) {
-        invalidExpenseAccounts.push(expenseAccount.id);
-      }
-    });
-    if (invalidExpenseAccounts.length > 0) {
-      throw new ServiceError(ERRORS.EXPENSES_ACCOUNT_HAS_INVALID_TYPE);
+  public validateLandedCostCategories = (
+    expenseDTO: CreateExpenseDto | EditExpenseDto,
+    expensesAccounts: Account[],
+  ) => {
+    const accountsById = keyBy(expensesAccounts, 'id');
+    const hasInvalidLine = expenseDTO.categories.some(
+      (category) =>
+        category.landedCost &&
+        (category.amount < 0 ||
+          !accountsById[category.expenseAccountId]?.isRootType(
+            ACCOUNT_ROOT_TYPE.EXPENSE,
+          )),
+    );
+    if (hasInvalidLine) {
+      throw new ServiceError(
+        ERRORS.EXPENSE_LANDED_COST_LINE_INVALID,
+        'A landed cost line needs an expense account and a positive amount.',
+      );
     }
   };
 

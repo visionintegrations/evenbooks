@@ -4,18 +4,22 @@ import { Money } from '@/components/ui/misc';
 import type { ReconcileRow } from '@/data/banking/types';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { sideLabels } from './reconcile-math';
 
 export function ReconcileTable({
+  accountType,
   rows,
   checked,
   onToggle,
   onToggleAll,
 }: {
+  accountType: string;
   rows: ReconcileRow[];
   checked: ReadonlySet<string>;
   onToggle: (key: string, on: boolean) => void;
   onToggleAll: (on: boolean) => void;
 }) {
+  const labels = sideLabels(accountType);
   const n = rows.filter((r) => checked.has(r.key)).length;
   const all = rows.length > 0 && n === rows.length;
   return (
@@ -36,10 +40,10 @@ export function ReconcileTable({
               Payee / Memo
             </th>
             <th scope="col" className="w-32 px-3 text-right">
-              Payment
+              {labels.paymentColumn}
             </th>
             <th scope="col" className="w-32 px-3 text-right">
-              Deposit
+              {labels.depositColumn}
             </th>
             <th scope="col" className="w-12 px-3 text-center">
               <Checkbox

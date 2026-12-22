@@ -78,6 +78,7 @@ export class CreateBill {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       billDTO.entries,
       'costAccountId',
+      vendor.currencyCode,
     );
     // Validates the cost entries should be with inventory items.
     await this.validators.validateCostEntriesShouldBeInventoryItems(
@@ -85,6 +86,9 @@ export class CreateBill {
     );
     // Transform the bill DTO to model object.
     const billObj = await this.transformerDTO.billDTOToModel(billDTO, vendor);
+
+    // Evenbooks: validate the bill total is not below zero.
+    this.validators.validateBillTotalNotNegative(billObj);
 
     // Write new bill transaction with associated transactions under UOW env.
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {

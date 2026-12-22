@@ -1820,6 +1820,115 @@ def c1_checks():
 c1_checks()
 
 
+def c1_card_checks():
+    """A card statement shows the amount owed: a charge raises it, a card credit lowers it."""
+    tag = secrets.token_hex(3)
+    rent = acct("Rent")
+    card = a4_get(call("POST", "/accounts", {"name": f"C1 Card {tag}", "accountType": "credit-card",
+                                             "currencyCode": "USD"}, auth), "id")
+    call("POST", "/expenses", {"referenceNo": f"C1K-{tag}", "paymentDate": d, "paymentAccountId": card,
+                               "publish": True,
+                               "categories": [{"index": 1, "expenseAccountId": rent, "amount": 100.10}]}, auth)
+    credit = a4_get(call("POST", "/ob/credit-card-credits", {"cardAccountId": card, "creditDate": d, "lines": [
+        {"accountId": rent, "amount": 20.05}]}, auth), "id")
+    rec_id = a4_get(call("POST", "/banking/reconciliations", {
+        "accountId": card, "startDate": d, "endDate": d, "endingBalance": 80.05}, auth), "id")
+    path = f"/banking/reconciliations/{rec_id}"
+    detail = call("GET", path, auth=auth)
+    keys = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+             "index": a4_get(r, "index") or 0} for r in a4_get(detail, "transactions") or []]
+    charge = [k for k in keys if k["referenceType"] == "Expense"]
+
+    def totals():
+        r = a4_get(call("GET", path, auth=auth), "reconciliation")
+        return (a4_get(r, "status"), round(float(a4_get(r, "cleared_balance")), 2),
+                round(float(a4_get(r, "difference")), 2))
+
+    call("PUT", path, {"transactions": charge}, auth)
+    one = totals()
+    err = c1_err("POST", f"{path}/finish", {})
+    check("C1 card: a charge raises the amount owed, and it cannot finish with a difference",
+          len(keys) == 2 and one[1:] == (100.10, -20.05) and err == "BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO",
+          f"{one} {err}")
+    call("POST", f"{path}/finish", {"transactions": keys, "endingBalance": 80.05}, auth)
+    done = totals()
+    check("C1 card: reconciled balance == statement balance == amount owed in the books",
+          done == ("reconciled", 80.05, 0.0) and near(a5_balance(card), 80.05), f"{done} card={a5_balance(card)}")
+    a4_expect_error("C1 card: a reconciled card credit cannot be voided", "CARD_CREDIT_RECONCILED", "POST",
+                    f"/ob/credit-card-credits/{credit}/void", {})
+    call("POST", f"{path}/undo", {}, auth)
+    call("POST", f"/ob/credit-card-credits/{credit}/void", {"reason": "C1 card"}, auth)
+    after = totals()
+    tb = c1_tb()
+    check("C1 card: after undo, voiding the credit unticks it and the books still balance",
+          after[0] != "reconciled" and after[1:] == (100.10, -20.05) and near(a5_balance(card), 100.10)
+          and near(tb[0], tb[1]), f"{after} card={a5_balance(card)} tb={tb}")
+
+
+c1_card_checks()
+
+
+def c1_voided_pair_checks():
+    """A voided document and its reversal share reference and line index: each is a row of its own."""
+    tag = secrets.token_hex(3)
+    rent = acct("Rent")
+    for kind in ("bank", "credit-card"):
+        name = f"C1 voided pair ({kind})"
+        acc = a4_get(call("POST", "/accounts", {"name": f"C1 Pair {kind} {tag}", "accountType": kind,
+                                                "currencyCode": "USD"}, auth), "id")
+
+        def post(amount):
+            line = [{"accountId": rent, "amount": amount}]
+            if kind == "bank":
+                return a4_get(call("POST", "/ob/bank-deposits", {
+                    "depositAccountId": acc, "depositDate": d, "lines": line}, auth), "id")
+            return a4_get(call("POST", "/ob/credit-card-credits", {
+                "cardAccountId": acc, "creditDate": d, "lines": line}, auth), "id")
+
+        kept, voided = post(100.10), post(20.05)
+        base = "/ob/bank-deposits" if kind == "bank" else "/ob/credit-card-credits"
+        call("POST", f"{base}/{voided}/void", {"reason": "C1 pair"}, auth)
+        end = 100.10 if kind == "bank" else -100.10
+        rec_id = a4_get(call("POST", "/banking/reconciliations", {
+            "accountId": acc, "startDate": d, "endDate": d, "endingBalance": end}, auth), "id")
+        path = f"/banking/reconciliations/{rec_id}"
+
+        def rows():
+            return a4_get(call("GET", path, auth=auth), "transactions") or []
+
+        opened = rows()
+        pair = [r for r in opened if int(a4_get(r, "reference_id")) == int(voided)]
+        ticks = [{"referenceType": a4_get(r, "reference_type"), "referenceId": a4_get(r, "reference_id"),
+                  "index": a4_get(r, "index") or 0,
+                  "accountTransactionId": a4_get(r, "account_transaction_id")} for r in opened]
+        check(f"{name}: three rows with different keys, and the pair nets to zero",
+              len(opened) == 3 and len({a4_get(r, "key") for r in opened}) == 3 and len(pair) == 2
+              and near(sum(float(a4_get(r, "debit")) - float(a4_get(r, "credit")) for r in pair), 0),
+              f"kept={kept} {[a4_get(r, 'key') for r in opened]}")
+        # A screen loaded before the void shows no reversal: its ticks balance, but must be refused.
+        first = min(pair, key=lambda r: int(a4_get(r, "account_transaction_id")))
+        reversal = [r for r in pair if r is not first]
+        hidden = {a4_get(r, "account_transaction_id") for r in reversal}
+        stale = [t for t in ticks if t["accountTransactionId"] not in hidden]
+        for method, url in (("PUT", path), ("POST", f"{path}/finish")):
+            a4_expect_error(f"{name}: {method} refuses ticks of a screen that has not seen the void",
+                            "BANK_RECONCILIATION_TRANSACTIONS_CHANGED", method, url,
+                            {"transactions": stale, "endingBalance": 120.15 if kind == "bank" else -120.15,
+                             "displayedTransactionIds": [t["accountTransactionId"] for t in stale]})
+        call("POST", f"{path}/finish", {"transactions": ticks, "endingBalance": end}, auth)
+        rec = a4_get(call("GET", path, auth=auth), "reconciliation")
+        done = rows()
+        tb = c1_tb()
+        check(f"{name}: finishes with both rows reconciled, difference 0, and the books balance",
+              a4_get(rec, "status") == "reconciled" and near(float(a4_get(rec, "cleared_balance")), end)
+              and near(float(a4_get(rec, "difference")), 0) and len(done) == 3
+              and all(a4_get(r, "is_reconciled") for r in done) and near(tb[0], tb[1]),
+              f"{a4_get(rec, 'status')} cleared={a4_get(rec, 'cleared_balance')} rows={len(done)} tb={tb}")
+
+
+c1_voided_pair_checks()
+
+
 def c1_review_checks():
     """PR #19 review fixes: match guard, 1 MB upload, voided items in the report, undo in a reconcile draft."""
     tag = secrets.token_hex(3)
@@ -2473,34 +2582,42 @@ def c1u2_checks():
     call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
     try:
         inv_acct = acct("Inventory Asset")
-        it = call("POST", "/items", {"name": f"C1U2 Crate {tag}", "type": "inventory", "sellable": True,
-                                     "purchasable": True, "sellPrice": 90, "costPrice": 50,
-                                     "sellAccountId": acct("Sales of Product Income"),
-                                     "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth)
-        it_id = a4_get(it, "id")
 
+        def stock_item(name):
+            return a4_get(call("POST", "/items", {
+                "name": f"{name} {tag}", "type": "inventory", "sellable": True, "purchasable": True, "sellPrice": 90,
+                "costPrice": 50, "sellAccountId": acct("Sales of Product Income"),
+                "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth), "id")
+
+        it_id, src_item = stock_item("C1U2 Crate"), stock_item("C1U2 Source")
+
+        # A bill line with a landed cost is always a stock item, so its value moves to the target item.
         def bill(no, day, landed=False):
             r = call("POST", "/bills", {"vendorId": vend_id, "billDate": day, "dueDate": day, "billNumber": no,
                                         "exchangeRate": 1, "open": True,
-                                        "entries": [{"index": 1, "itemId": it_id, "rate": 50, "quantity": 2,
+                                        "entries": [{"index": 1, "rate": 50, "quantity": 2,
+                                                     "itemId": src_item if landed else it_id,
                                                      **({"landedCost": True} if landed else {})}]}, auth)
             b_id = a4_get(r, "id")
             return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
 
-        def allocate(target, source, cost):
+        def allocate(target, source, cost, kind="Bill"):
             r = call("POST", f"/landed-cost/bills/{target[0]}/allocate", {
-                "transactionId": source[0], "transactionType": "Bill", "transactionEntryId": source[1],
+                "transactionId": source[0], "transactionType": kind, "transactionEntryId": source[1],
                 "allocationMethod": "value", "description": "C1u-2 freight",
                 "items": [{"entryId": target[1], "cost": cost}]}, auth)
             return a4_get(r, "id")
 
         src = bill(f"C1U2-SRC-{tag}", d, landed=True)
         tgt = bill(f"C1U2-TGT-{tag}", d)
-        val0 = a1_wait(lambda: c1u2_valuation(it_id), 200)
+        val0 = a1_wait(lambda: c1u2_valuation(it_id), 100)
+        from0 = a1_wait(lambda: c1u2_valuation(src_item), 100)
         inv0 = a5_balance(inv_acct)
         lc_id = allocate(tgt, src, 20)
         lc_before = c1u_legs("LandedCost", lc_id)
         val1 = a1_wait(lambda: c1u2_valuation(it_id), val0 + 20)
+        from1 = a1_wait(lambda: c1u2_valuation(src_item), from0 - 20)
+        inv1 = a5_balance(inv_acct)
         call("DELETE", f"/landed-cost/{lc_id}", None, auth)
         lc_after = c1u_legs("LandedCost", lc_id)
         tb = c1_tb()
@@ -2509,10 +2626,29 @@ def c1u2_checks():
               len(lc_before) == 2 and len(lc_after) == 4 and c1u_kept(lc_before, lc_after)
               and c1u_nets_zero(lc_after) and near(tb[0], tb[1]), f"before={lc_before} after={lc_after} tb={tb}")
         val2 = a1_wait(lambda: c1u2_valuation(it_id), val0)
+        from2 = a1_wait(lambda: c1u2_valuation(src_item), from0)
         check("C1u-2 landed-cost removal returns the inventory account, item valuation and source allocation",
-              near(a5_balance(inv_acct), inv0) and near(val1, val0 + 20) and near(val2, val0)
+              near(val0, 100) and near(from0, 100) and near(val1, val0 + 20) and near(from1, from0 - 20)
+              and near(val2, val0) and near(from2, from0) and near(inv1, inv0) and near(a5_balance(inv_acct), inv0)
               and near(float(a4_get(src_bill, "allocated_cost_amount") or 0), 0),
-              f"inv={a5_balance(inv_acct)} inv0={inv0} val0={val0} val1={val1} val2={val2}")
+              f"inv={inv0}/{inv1}/{a5_balance(inv_acct)} target={val0}/{val1}/{val2} source={from0}/{from1}/{from2}")
+
+        # A cost from an expense adds to the inventory account and the item's valuation.
+        exp = call("POST", "/expenses", {"paymentAccountId": bank["id"], "paymentDate": d, "exchangeRate": 1,
+                                         "publish": True, "referenceNo": f"C1U2-EXP-{tag}",
+                                         "categories": [{"index": 1, "expenseAccountId": acct("Cost of Goods Sold"),
+                                                         "amount": 20, "landedCost": True}]}, auth)
+        exp_id = a4_get(exp, "id")
+        exp_line = a4_get(call("GET", f"/expenses/{exp_id}", auth=auth), "categories")[0]["id"]
+        lc3 = allocate(tgt, (exp_id, exp_line), 20, kind="Expense")
+        val1 = a1_wait(lambda: c1u2_valuation(it_id), val0 + 20)
+        inv1 = a5_balance(inv_acct)
+        call("DELETE", f"/landed-cost/{lc3}", None, auth)
+        val2 = a1_wait(lambda: c1u2_valuation(it_id), val0)
+        check("C1u-2 landed cost from an expense adds to the inventory account and its removal takes it back",
+              near(val1, val0 + 20) and near(inv1, inv0 + 20) and near(val2, val0)
+              and near(a5_balance(inv_acct), inv0),
+              f"inv={inv0}/{inv1}/{a5_balance(inv_acct)} target={val0}/{val1}/{val2}")
 
         # Closed period: the removal now checks the closing date on the target bill's date.
         old = (datetime.date.fromisoformat(d) - datetime.timedelta(days=40)).isoformat()
@@ -9886,6 +10022,130 @@ try:
 except Exception as e:  # reported as a failed check
     check("bill numbers: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
 # ---- end bill numbers are unique per vendor ----
+
+
+# ---- negative lines: the tax posts to the opposite side ----
+def negative_line_checks():
+    tag = secrets.token_hex(3)
+    rate = c2_id(call("POST", "/tax-rates", {"name": f"Neg Tax {tag}", "code": f"NEG-{tag}", "rate": 10,
+                                             "active": True}, auth))
+    line = lambda i, side, account, amount: {"index": i, side: acct(account), "description": f"Line {i}",
+                                             "quantity": 1, "rate": amount, "taxRateId": rate}
+    call("POST", "/sale-invoices", {
+        "customerId": cust_id, "invoiceDate": d, "dueDate": d, "delivered": True, "invoiceNo": f"NEG-I-{tag}",
+        "entries": [line(1, "sellAccountId", "Sales of Product Income", 1000),
+                    line(2, "sellAccountId", "Sales of Product Income", -200)]}, auth)
+    bill = lambda no, amounts: {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"{no}-{tag}", "exchangeRate": 1, "open": True,
+        "entries": [line(i + 1, "costAccountId", "Cost of Goods Sold", a) for i, a in enumerate(amounts)]}
+    call("POST", "/bills", bill("NEG-B", [500, -100]), auth)
+    total = call("GET", "/reports/trial-balance-sheet" + q, auth=auth)["data"]["total"]
+    check("negative lines: trial balance ties with taxed negative lines", near(total["debit"], total["credit"]),
+          f"debit={total['debit']} credit={total['credit']}")
+    a4_expect_error("negative lines: a bill total cannot be below zero", "BILL_TOTAL_NEGATIVE", "POST", "/bills",
+                    bill("NEG-C", [100, -200]))
+
+
+try:
+    negative_line_checks()
+except Exception as e:  # reported as a failed check
+    check("negative lines: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end negative lines ----
+
+# ---- landed cost stays within stock value; a paid bill keeps its total ----
+def landed_stock_value_checks():
+    tag = secrets.token_hex(3)
+    call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
+    try:
+        inv_acct = acct("Inventory Asset")
+        # Bought and sold a week before the cost moves, so moving it does not recost the sale.
+        early = a4_add_days(d, -7)
+
+        def stock_item(name):
+            return a4_get(call("POST", "/items", {
+                "name": f"{name} {tag}", "type": "inventory", "sellable": True, "purchasable": True, "sellPrice": 20,
+                "costPrice": 10, "sellAccountId": acct("Sales of Product Income"),
+                "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth), "id")
+
+        def buy(no, item, day, landed=False):
+            b_id = a4_get(call("POST", "/bills", {
+                "vendorId": vend_id, "billDate": day, "dueDate": day, "billNumber": f"{no}-{tag}", "exchangeRate": 1,
+                "open": True, "entries": [{"index": 1, "itemId": item, "rate": 10, "quantity": 10,
+                                           **({"landedCost": True} if landed else {})}]}, auth), "id")
+            return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
+
+        for label, sold, refused, allowed in (("partly sold", 8, (100, 20.01), 20), ("sold out", 10, (1,), None)):
+            inv0 = a5_balance(inv_acct)
+            src_item, tgt_item = stock_item(f"LSV Source {sold}"), stock_item(f"LSV Target {sold}")
+            src = buy(f"LSV-SRC-{sold}", src_item, early, landed=True)
+            tgt = buy(f"LSV-TGT-{sold}", tgt_item, d)
+            call("POST", "/sale-invoices", {
+                "customerId": cust_id, "invoiceDate": early, "dueDate": early, "delivered": True,
+                "invoiceNo": f"LSV-I-{sold}-{tag}",
+                "entries": [{"index": 1, "itemId": src_item, "rate": 20, "quantity": sold}]}, auth)
+            left = (10 - sold) * 10
+            settled = inv0 + 100 + left  # the cost of the sale posts after the invoice is saved
+            a1_wait(lambda: a5_balance(inv_acct), settled)
+
+            def state():
+                moved = call("GET", f"/landed-cost/bills/{tgt[0]}/transactions", auth=auth).get("data") or []
+                return (a5_balance(inv_acct), a1_wait(lambda: c1u2_valuation(src_item), left),
+                        a1_wait(lambda: c1u2_valuation(tgt_item), 100), len(moved))
+
+            def move(cost):
+                return a1_call("POST", f"/landed-cost/bills/{tgt[0]}/allocate", {
+                    "transactionId": src[0], "transactionType": "Bill", "transactionEntryId": src[1],
+                    "allocationMethod": "value", "description": "LSV freight",
+                    "items": [{"entryId": tgt[1], "cost": cost}]})
+
+            before = state()
+            answers = [move(cost) for cost in refused]
+            after = state()
+            check(f"landed cost: more than the stock value left is refused ({label}), ledger and stock unchanged",
+                  all(st == 400 and a1_error_type(r) == "LANDED_COST_EXCEEDS_SOURCE_STOCK_VALUE" for st, r in answers)
+                  and near(before[0], settled) and near(before[1], left) and near(before[2], 100) and before[3] == 0 and after[3] == 0
+                  and all(near(x, y) for x, y in zip(before, after)),
+                  f"answers={[(st, a1_error_type(r)) for st, r in answers]} before={before} after={after}")
+            if allowed:
+                st, r = move(allowed)
+                src_value = a1_wait(lambda: c1u2_valuation(src_item), left - allowed)
+                tgt_value = a1_wait(lambda: c1u2_valuation(tgt_item), 100 + allowed)
+                check(f"landed cost: an amount within the stock value left still moves ({label})",
+                      st == 201 and near(src_value, left - allowed) and near(tgt_value, 100 + allowed)
+                      and near(a5_balance(inv_acct), before[0]),
+                      f"status={st} source={src_value} target={tgt_value} inv={before[0]}/{a5_balance(inv_acct)}")
+    finally:
+        call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 0}]}, auth)
+
+
+def paid_taxed_bill_checks():
+    tag = secrets.token_hex(3)
+    rate = c2_id(call("POST", "/tax-rates", {"name": f"Paid Tax {tag}", "code": f"PAID-{tag}", "rate": 10,
+                                             "active": True}, auth))
+    body = lambda amount, note: {
+        "vendorId": vend_id, "billDate": d, "dueDate": d, "billNumber": f"PTB-{tag}", "exchangeRate": 1, "open": True,
+        "note": note, "entries": [{"index": 1, "costAccountId": acct("Cost of Goods Sold"), "description": "Paid line",
+                                   "quantity": 1, "rate": amount, "taxRateId": rate}]}
+    bill_id = a4_get(call("POST", "/bills", body(100, "new"), auth), "id")
+    call("POST", "/bill-payments", {"vendorId": vend_id, "paymentAccountId": bank["id"], "paymentDate": d,
+                                    "exchangeRate": 1, "entries": [{"index": 1, "billId": bill_id, "paymentAmount": 110}]}, auth)
+    st, r = a1_call("PUT", f"/bills/{bill_id}", body(100, "edited"))
+    check("paid bill: a fully paid taxed bill can be edited with the same total", st == 200,
+          f"status={st} type={a1_error_type(r)}")
+    st, r = a1_call("PUT", f"/bills/{bill_id}", body(99, "lower"))
+    bill = call("GET", f"/bills/{bill_id}", auth=auth)
+    total = float(a4_get(bill, "total") or 0)
+    check("paid bill: a total below what was paid is refused and the bill keeps its total",
+          st == 400 and a1_error_type(r) == "BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT" and near(total, 110),
+          f"status={st} type={a1_error_type(r)} total={total}")
+
+
+for name, fn in (("landed cost stock value", landed_stock_value_checks), ("paid taxed bill", paid_taxed_bill_checks)):
+    try:
+        fn()
+    except Exception as e:  # reported as a failed check
+        check(f"{name}: checks ran without an error", False, f"{type(e).__name__}: {e}"[:300])
+# ---- end landed cost and paid bill ----
 
 if os.environ.get("EVENBOOKS_SHOW_CREDENTIALS"):
     print("\ncredentials for UI login:", email, pw)

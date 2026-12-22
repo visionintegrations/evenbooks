@@ -8,7 +8,14 @@ import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { entriesAmountDiff } from '@/utils/entries-amount-diff';
 import { ItemEntryDto } from '../TransactionItemEntry/dto/ItemEntry.dto';
 import { Account } from '../Accounts/models/Account.model';
-import { ACCOUNT_PARENT_TYPE, ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import {
+  ACCOUNT_PARENT_TYPE,
+  ACCOUNT_ROOT_TYPE,
+  ACCOUNT_TYPE,
+} from '@/constants/accounts';
+import { billEntryCostMilli } from '@/modules/ob/Billables/Billables.utils';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { hasAccountInOtherCurrency } from '@/modules/ob/Fx/line-account-currency';
 import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
@@ -20,6 +27,8 @@ const ERRORS = {
   ENTRIES_ACCOUNT_REQUIRED: 'ENTRIES_ACCOUNT_REQUIRED',
   ENTRIES_ACCOUNT_NOT_FOUND: 'ENTRIES_ACCOUNT_NOT_FOUND',
   ENTRIES_ACCOUNT_TYPE_INVALID: 'ENTRIES_ACCOUNT_TYPE_INVALID',
+  ENTRIES_ACCOUNT_CURRENCY_INVALID: 'ENTRIES_ACCOUNT_CURRENCY_INVALID',
+  ENTRIES_INVENTORY_ITEM_NEGATIVE: 'ENTRIES_INVENTORY_ITEM_NEGATIVE',
 };
 
 export type ItemEntryAccountField = 'sellAccountId' | 'costAccountId';
@@ -39,6 +48,8 @@ export class ItemsEntriesService {
 
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   /**
@@ -248,10 +259,12 @@ export class ItemsEntriesService {
    * required to post the entry to the ledger.
    * @param {ItemEntryDto[]} entries - Items entries.
    * @param {ItemEntryAccountField} accountField - The account field name.
+   * @param {string} documentCurrency - Currency of the customer or vendor.
    */
   public async validateEntriesItemOrAccount(
     entries: ItemEntryDto[],
     accountField: ItemEntryAccountField,
+    documentCurrency: string,
   ) {
     const accountRequiredEntries = entries.filter((entry) => !entry.itemId);
 
@@ -269,6 +282,29 @@ export class ItemsEntriesService {
         );
       }
     });
+
+    const itemsIds = uniq(entries.map((e) => e.itemId).filter(Boolean));
+    const inventoryItems = itemsIds.length
+      ? await this.itemModel()
+          .query()
+          .whereIn('id', itemsIds)
+          .where('type', 'inventory')
+      : [];
+    const inventoryItemsIds = new Set(inventoryItems.map((item) => item.id));
+
+    // Evenbooks: a negative line is a discount or a deduction. On a stock item it
+    // would move the quantity or the stock value the wrong way.
+    const negativeStockEntry = entries.find(
+      (entry) =>
+        inventoryItemsIds.has(entry.itemId) &&
+        (entry.quantity < 0 || entry.rate < 0 || billEntryCostMilli(entry) < 0),
+    );
+    if (negativeStockEntry) {
+      throw new ServiceError(
+        ERRORS.ENTRIES_INVENTORY_ITEM_NEGATIVE,
+        'An inventory item line cannot be negative.',
+      );
+    }
 
     const accountIds = uniq(
       entries.map((entry) => entry[accountField]).filter(Boolean),
@@ -302,25 +338,48 @@ export class ItemsEntriesService {
           'The selected account was not found.',
         );
       }
+      // A line can also collect sales tax, buy an asset, repay a loan, etc. The
+      // receivable and payable accounts belong to the document's own total,
+      // and Opening Balance Equity is only for opening balances (handled above).
       if (
-        accountField === 'sellAccountId' &&
-        !account.isRootType(ACCOUNT_ROOT_TYPE.INCOME)
+        account.slug === 'opening-balance-equity' ||
+        account.isAccountType([
+          ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
+          ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
+        ])
       ) {
         throw new ServiceError(
           ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
-          'The sell account must be an income account.',
+          'A line cannot use an accounts receivable, accounts payable or opening balance equity account.',
         );
       }
+      // Stock sales and cost of goods sold must stay on income and expense.
       if (
-        accountField === 'costAccountId' &&
-        !account.isParentType(ACCOUNT_PARENT_TYPE.EXPENSE)
+        inventoryItemsIds.has(entry.itemId) &&
+        !(accountField === 'sellAccountId'
+          ? account.isRootType(ACCOUNT_ROOT_TYPE.INCOME)
+          : account.isParentType(ACCOUNT_PARENT_TYPE.EXPENSE))
       ) {
         throw new ServiceError(
           ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
-          'The cost account must be an expense account.',
+          'An inventory item line needs an income account when sold and an expense account when purchased.',
         );
       }
     });
+
+    // Evenbooks: an account in another currency would take the document's
+    // amounts as its own.
+    const hasOtherCurrency = await hasAccountInOtherCurrency(
+      accounts,
+      documentCurrency,
+      this.tenancyContext,
+    );
+    if (hasOtherCurrency) {
+      throw new ServiceError(
+        ERRORS.ENTRIES_ACCOUNT_CURRENCY_INVALID,
+        'A line account must be in the currency of the transaction or in the home currency.',
+      );
+    }
   }
 
   /**

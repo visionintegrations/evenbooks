@@ -76,6 +76,7 @@ export class EditSaleReceipt {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       saleReceiptDTO.entries,
       'sellAccountId',
+      paymentCustomer.currencyCode,
     );
     // Validate sale receipt number uniuqiness.
     if (saleReceiptDTO.receiptNumber) {

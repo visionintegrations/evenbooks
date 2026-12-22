@@ -92,6 +92,7 @@ interface RawItem {
   id: number;
   name: string;
   code?: string | null;
+  type?: string;
   purchasable?: boolean | number;
   active?: boolean | number;
   costPrice?: number | null;
@@ -110,6 +111,7 @@ export async function listPurchaseProducts(): Promise<PurchaseProduct[]> {
       sku: str(i.code) ?? '',
       description: str(i.purchaseDescription) ?? '',
       cost: toCents(i.costPrice),
+      inventory: i.type === 'inventory',
     }));
 }
 

@@ -35,6 +35,8 @@ export class DeleteBankReconciliationService {
     reconciliationId: number,
   ): Promise<void> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: finishing it locks the same row.
+      await this.repository.lockReconciliation(reconciliationId, trx);
       const reconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,

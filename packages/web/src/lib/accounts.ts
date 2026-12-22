@@ -4,6 +4,7 @@
  *   the spec's section 8 table, which the engine's A3 catalogue groups also follow.
  * - The list shows sub-accounts indented under their parent, siblings ordered by number then name.
  */
+import type { ComboOption } from '@/components/ui/combobox';
 import type { Account } from '@/data/types';
 
 export interface AccountGroup {
@@ -40,8 +41,8 @@ const groupIndex = (engineType: string) => {
   return i < 0 ? ACCOUNT_GROUPS.length : i;
 };
 
-/** Engine types a Category line may post to (the engine requires an expense root type on expenses). */
-export const EXPENSE_CATEGORY_TYPES = ['expense', 'other-expense', 'cost-of-goods-sold'];
+/** Listed first in the Category picker: what most purchase lines use. */
+const EXPENSE_CATEGORY_TYPES = ['expense', 'other-expense', 'cost-of-goods-sold'];
 /** Expense / credit-card expense payment accounts (engine SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES, QBO subset). */
 export const EXPENSE_PAYMENT_TYPES = ['bank', 'cash', 'credit-card'];
 /** Check and Pay bills: bank accounts only (the engine's bill payment also takes cash). */
@@ -50,6 +51,17 @@ export const CHECK_PAYMENT_TYPES = ['bank', 'cash'];
 /** The engine's stable slug for the Undeposited Funds system account (never matched by display name). */
 export const UNDEPOSITED_FUNDS_SLUG = 'undeposited-funds';
 export const isUndepositedFunds = (a: { slug?: string | null }) => a.slug === UNDEPOSITED_FUNDS_SLUG;
+
+/**
+ * Whether the engine accepts the account on a purchase line: a loan, asset, liability, equity or bank account is
+ * fine; receivable, payable, opening balance equity and the paying account itself are not.
+ */
+export const lineAccountAllowed = (a: Account, payAccountId = '') =>
+  a.active &&
+  a.id !== payAccountId &&
+  a.slug !== 'opening-balance-equity' &&
+  a.accountType !== 'accounts-receivable' &&
+  a.accountType !== 'accounts-payable';
 
 export interface AccountRow extends Account {
   depth: number;
@@ -129,4 +141,31 @@ export function filterAccounts(
       (opts.status === 'all' || (opts.status === 'active' ? a.active : !a.active)) &&
       (!s || a.fullName.toLowerCase().includes(s) || a.code.toLowerCase().includes(s)),
   );
+}
+
+/**
+ * Category picker options: the allowed accounts, expense accounts first. The rest follow as hidden options, so a
+ * saved line on an inactive (or otherwise not offered) account still shows its name.
+ */
+export function categoryAccountOptions(
+  accounts: Account[],
+  allowed: (a: Account) => boolean = (a) => lineAccountAllowed(a),
+): ComboOption[] {
+  const options = (list: Account[], hidden?: boolean): ComboOption[] =>
+    accountTree(list, accounts).map((a) => ({
+      value: a.id,
+      label: a.fullName,
+      sub: accountTypeLabel(a.accountType),
+      ...(hidden ? { hidden } : {}),
+    }));
+  const offered = accounts.filter(allowed);
+  const expense = (a: Account) => EXPENSE_CATEGORY_TYPES.includes(a.accountType);
+  return [
+    ...options(offered.filter(expense)),
+    ...options(offered.filter((a) => !expense(a))),
+    ...options(
+      accounts.filter((a) => !allowed(a)),
+      true,
+    ),
+  ];
 }

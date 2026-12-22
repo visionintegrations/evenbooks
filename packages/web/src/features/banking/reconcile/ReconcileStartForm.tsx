@@ -17,8 +17,11 @@ interface Adj {
   amount: string;
   accountId: string;
 }
+import { isCard } from './reconcile-math';
 
 type Errors = Partial<Record<'endingBalance' | 'endDate' | 'serviceCharge' | 'interest', string>>;
+
+const CARD_CHARGE_LABEL = 'Interest or fees charged';
 
 export function StartForm({
   accountId,
@@ -30,6 +33,7 @@ export function StartForm({
   onStarted: (id: string) => void;
 }) {
   const accounts = useQuery(q.accounts());
+  const card = isCard(meta.accountType);
   const [startDate, setStartDate] = useState(meta.suggestedStartDate);
   const [endDate, setEndDate] = useState(meta.suggestedEndDate);
   const [endingBalance, setEndingBalance] = useState('');
@@ -125,8 +129,14 @@ export function StartForm({
               inputMode="decimal"
               value={endingBalance}
               aria-invalid={Boolean(errors.endingBalance) || undefined}
+              aria-describedby={card ? 'rec-ending-hint' : undefined}
               onChange={(e) => setEndingBalance(e.target.value)}
             />
+            {card ? (
+              <p id="rec-ending-hint" className="mt-1 text-xs text-muted">
+                Enter the amount you owe as a positive number.
+              </p>
+            ) : null}
             <FieldError>{errors.endingBalance}</FieldError>
           </div>
         </div>
@@ -134,24 +144,29 @@ export function StartForm({
 
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">
-          Bank fees or interest on this statement (optional)
+          {card
+            ? 'Interest or fees on this statement (optional)'
+            : 'Bank fees or interest on this statement (optional)'}
         </legend>
         <AdjRow
           id="rec-charge"
-          label="Service charge"
+          label={card ? CARD_CHARGE_LABEL : 'Service charge'}
           value={charge}
           onChange={setCharge}
           options={options.expense}
           error={errors.serviceCharge}
         />
-        <AdjRow
-          id="rec-interest"
-          label="Interest earned"
-          value={interest}
-          onChange={setInterest}
-          options={options.income}
-          error={errors.interest}
-        />
+        {/* A card charges interest, it does not pay it; one amount field avoids posting it the wrong way. */}
+        {card ? null : (
+          <AdjRow
+            id="rec-interest"
+            label="Interest earned"
+            value={interest}
+            onChange={setInterest}
+            options={options.income}
+            error={errors.interest}
+          />
+        )}
       </fieldset>
 
       <FormAlert>{serverError}</FormAlert>

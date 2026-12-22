@@ -25,6 +25,7 @@ import type { ProviderEvent } from './providers/PaymentProvider';
 import { PaymentsSettingsService } from './PaymentsSettings.service';
 import { decideFee, FEE_ERRORS, FeeStatus } from './Payments.fees';
 import { milliToDecimal, milliToNumber, toMilli } from './Payments.money';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 export const PAYMENT_FEE_REFERENCE = 'ObPaymentFee';
 
@@ -85,6 +86,7 @@ export class PaymentFeeService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   /** Idempotent: an existing fee row or a settled `fee_status` is a no-op. Never throws. */
@@ -267,6 +269,12 @@ export class PaymentFeeService {
           HttpStatus.CONFLICT,
         );
       }
+      // Before the ledger rows: the order a finish locks them in.
+      await this.reconciliationLinks.lockDrafts(
+        [PAYMENT_FEE_REFERENCE],
+        id,
+        trx,
+      );
       const stored = await this.transactionModel()
         .query(trx)
         .where({ referenceType: PAYMENT_FEE_REFERENCE, referenceId: id })
@@ -303,6 +311,12 @@ export class PaymentFeeService {
           HttpStatus.CONFLICT,
         );
       }
+      await this.reconciliationLinks.untick(
+        [PAYMENT_FEE_REFERENCE],
+        id,
+        stored,
+        trx,
+      );
       await this.ledgerStorage.commit(new Ledger(reversal), trx);
       await this.feeModel()
         .query(trx)

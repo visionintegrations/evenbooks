@@ -171,7 +171,7 @@ function PurchaseOrderForm({ initial, saved }: { initial?: Values; saved?: Purch
     const errs: Record<string, string> = {};
     if (!v.vendorId) errs.vendorId = 'Choose a vendor';
     if (!v.poDate) errs.poDate = 'Enter the purchase order date';
-    const problems = lineProblems(v.categories, v.items);
+    const problems = lineProblems(v.categories, v.items, undefined, { noNegatives: true });
     if (problems.length) errs.lines = problems.map((p) => p.message).join('. ');
     setErrors(errs);
     if (Object.keys(errs).length) return null;

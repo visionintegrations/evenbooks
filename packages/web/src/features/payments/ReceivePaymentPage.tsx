@@ -29,6 +29,7 @@ import { newIdempotencyKey, sfs, type OpenCredit } from '@/data/sales-forms';
 import { SALES_FORM_KEYS, sfq } from '@/data/sales-forms-queries';
 import type { FxOpenDocument, FxPaymentPreviewRequest, OpenInvoice, PaymentDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { applyDateKey, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
@@ -168,9 +169,10 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
           ? { kind: 'loading' }
           : { kind: 'ready' };
 
-  // Default Deposit to = Undeposited Funds (QBO default), once accounts load.
+  // Deposit to: the one last used here, else Undeposited Funds (listed first, the QBO default).
   useEffect(() => {
-    if (!depositAccountId && accounts.data?.length) setDepositAccountId(accounts.data[0]!.id);
+    if (!depositAccountId && accounts.data?.length)
+      setDepositAccountId(defaultMoneyAccount(accounts.data, 'receive-payment'));
   }, [accounts.data, depositAccountId]);
 
   // ?invoiceId= (Receive payment from an invoice row): tick that invoice and fill the amount.
@@ -340,6 +342,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
     try {
       if (!editing && creditsUsed > 0) {
         await saveWithCredits(action);
+        rememberAccount('receive-payment', depositAccountId);
         return;
       }
       const input = {
@@ -353,6 +356,7 @@ function ReceivePaymentForm({ editing }: { editing?: PaymentDetail }) {
         ...fx.input,
       };
       const r = editing ? await ds().updatePayment(editing.id, input) : await ds().savePayment(input);
+      if (!editing) rememberAccount('receive-payment', depositAccountId);
       await Promise.all(SALES_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       const credit = totals.amountToCredit > 0 ? ` ${shown(totals.amountToCredit)} kept as credit.` : '';
       // M8-FX slice 3: only when the engine reports it (never computed here).

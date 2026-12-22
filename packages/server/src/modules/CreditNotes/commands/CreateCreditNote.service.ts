@@ -68,6 +68,7 @@ export class CreateCreditNoteService {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       creditNoteDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Transformes the given DTO to storage layer data.
     const creditNoteModel =

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type * as BankingSource from '@/data/banking/source';
 import type { FeedLine } from '@/data/banking/types';
 import { FeedRowEditor, type FeedAction } from './FeedRowEditor';
 
@@ -37,7 +38,7 @@ vi.mock('@/data/engine/http', () => ({
   })),
 }));
 vi.mock('@/data/banking/source', async (orig) => {
-  const real = await orig<typeof import('@/data/banking/source')>();
+  const real = await orig<typeof BankingSource>();
   const { engineBanking } = await import('@/data/banking/engine');
   const { mockBanking } = await import('@/mocks/banking');
   return { ...real, bankingDs: () => ({ ...mockBanking, matches: engineBanking.matches }) };

@@ -13,7 +13,7 @@ import { useIsSampleData } from '@/data/use-sample-data';
 import { CategoryGrid } from '@/features/expenses/PurchaseGrids';
 import { DateField, FieldError } from '@/features/expenses/purchase-form';
 import { newCategoryRow, type CategoryRow } from '@/features/expenses/purchase-lines';
-import { accountTree, accountTypeLabel } from '@/lib/accounts';
+import { categoryAccountOptions } from '@/lib/accounts';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
@@ -70,11 +70,7 @@ export function CardCreditFormPage() {
     [all],
   );
   const categoryOptions = useMemo<ComboOption[]>(
-    () =>
-      accountTree(
-        all.filter((a) => categoryAccountAllowed(a, cardAccountId)),
-        all,
-      ).map((a) => ({ value: a.id, label: a.fullName, sub: accountTypeLabel(a.accountType) })),
+    () => categoryAccountOptions(all, (a) => categoryAccountAllowed(a, cardAccountId)),
     [all, cardAccountId],
   );
   const total = cardCreditTotal(rows);

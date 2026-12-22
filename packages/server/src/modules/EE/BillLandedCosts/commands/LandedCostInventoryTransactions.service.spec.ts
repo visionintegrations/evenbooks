@@ -59,6 +59,48 @@ describe('LandedCostInventoryTransactions', () => {
     });
   });
 
+  it('takes the cost out of the stock value of a source inventory item', async () => {
+    await service.recordInventoryTransactions(
+      {
+        id: 99,
+        amount: 25,
+        fromTransactionEntryId: 8,
+        allocateEntries: [{ entryId: 1, cost: 25, billLocatedCostId: 99 }],
+      } as any,
+      { billDate: '2023-01-01', entries: [{ id: 1, itemId: 10 }] } as any,
+      undefined,
+      12,
+    );
+    const [records] =
+      inventoryTransactionsService.recordInventoryTransactions.mock.calls[0];
+
+    expect(records.map((r) => [r.itemId, r.entryId, r.rate])).toEqual([
+      [10, 1, 25],
+      [12, 8, -25],
+    ]);
+  });
+
+  it('writes both stock rows of a foreign cost in the home currency', async () => {
+    await service.recordInventoryTransactions(
+      {
+        id: 99,
+        amount: 100,
+        localAmount: 110,
+        exchangeRate: 1.1,
+        fromTransactionEntryId: 8,
+        allocateEntries: [{ entryId: 1, cost: 100, billLocatedCostId: 99 }],
+      } as any,
+      { billDate: '2023-01-01', entries: [{ id: 1, itemId: 10 }] } as any,
+      undefined,
+      12,
+    );
+    const [records] =
+      inventoryTransactionsService.recordInventoryTransactions.mock.calls[0];
+
+    expect(records[0].rate).toBeCloseTo(110, 6);
+    expect(records[1].rate).toBe(-110);
+  });
+
   describe('removeInventoryTransactions', () => {
     it('deletes the landed cost inventory transactions', async () => {
       const trx = { id: 'trx' };

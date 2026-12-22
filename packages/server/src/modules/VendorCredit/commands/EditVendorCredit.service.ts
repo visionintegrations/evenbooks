@@ -136,6 +136,7 @@ export class EditVendorCreditService {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       vendorCreditDTO.entries,
       'costAccountId',
+      vendor.currencyCode,
     );
     // Validate the items entries existance.
     await this.itemsEntriesService.validateEntriesIdsExistance(

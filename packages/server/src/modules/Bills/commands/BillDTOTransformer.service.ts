@@ -105,9 +105,10 @@ export class BillDTOTransformer {
       this.warehouseDTOTransform.transformDTO<Bill>,
     )(initialDTO);
 
-    return R.compose(
-      // Associates tax amount withheld to the model.
-      this.taxDTOTransformer.assocTaxAmountWithheldFromEntries,
-    )(asyncDto) as Bill;
+    // Associates tax amount withheld to the model.
+    return this.taxDTOTransformer.assocTaxAmountWithheldFromEntries(
+      asyncDto,
+      oldBill?.entries,
+    ) as Bill;
   }
 }

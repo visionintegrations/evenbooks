@@ -16,6 +16,7 @@ import { newIdempotencyKey } from '@/data/sales-forms';
 import { ds } from '@/data/source';
 import { vcq } from '@/data/vendor-credits';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { accountTree, CHECK_PAYMENT_TYPES, isUndepositedFunds } from '@/lib/accounts';
 import { formatDate, todayIso } from '@/lib/dates';
@@ -125,14 +126,11 @@ export function PayBillsPage() {
   );
   const creditsSettled = vendorCredits.isFetched || vendorCredits.isError;
 
-  // Default payment account: Settings → Expenses (when still active), else the first bank account.
+  // Default payment account: Settings → Expenses (when still active), else the one last used here (default-account.ts).
   const prefsSettled = prefs.isFetched || prefs.isError;
   useEffect(() => {
     if (!paymentAccountId && payAccounts.length && prefsSettled) {
-      const preferred = payAccounts.find((a) => a.id === prefs.data?.billPaymentAccountId);
-      setPaymentAccountId(
-        (preferred ?? payAccounts.find((a) => a.accountType === 'bank') ?? payAccounts[0]!).id,
-      );
+      setPaymentAccountId(defaultMoneyAccount(payAccounts, 'pay-bills', prefs.data?.billPaymentAccountId));
     }
   }, [payAccounts, paymentAccountId, prefsSettled, prefs.data]);
 
@@ -283,6 +281,7 @@ export function PayBillsPage() {
         // One key per Save click: a double click or a retry of this click can't pay or apply twice.
         idempotencyKey: newIdempotencyKey(),
       });
+      if (r.paid.length) rememberAccount('pay-bills', paymentAccountId);
       await Promise.all(
         [...PURCHASE_KEYS, ['vendor-credits']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
       );

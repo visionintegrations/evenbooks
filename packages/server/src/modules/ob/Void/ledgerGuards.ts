@@ -27,6 +27,10 @@ export interface LedgerGuardCodes {
 /**
  * Refuses when the document is matched to a bank transaction, was created from a bank-feed line
  * (when `codes.categorized` is given) or any of its ledger rows is in a bank reconciliation.
+ *
+ * Lock order of every reversal: the document, the reconciliations in progress
+ * (`ReconciliationLinksService.lockDrafts`), the ledger rows, then the reconciliation links read here.
+ * Finishing a reconciliation takes the last three in the same order.
  */
 export async function assertLedgerRowsUnlocked(
   trx: Knex.Transaction,
@@ -62,6 +66,7 @@ export async function assertLedgerRowsUnlocked(
   if (ref.glIds.length) {
     const reconciled = await trx('bankReconciliationTransactions')
       .whereIn('accountTransactionId', ref.glIds)
+      .forUpdate()
       .first('reconciliationId');
     if (reconciled) {
       throw new ServiceError(

@@ -13,10 +13,19 @@ import { bankingDs } from '@/data/banking/source';
 import type { ReconciliationDetail } from '@/data/banking/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { FormTitleBar } from '@/features/expenses/purchase-form';
-import { errorMessage } from '@/lib/api/errors';
+import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
-import { checkedKeys, clearedTotals, rowsForTab, type ReconcileTab } from './reconcile-math';
+import {
+  carryTicks,
+  checkedKeys,
+  clearedTotals,
+  displayedIds,
+  isCard,
+  rowsForTab,
+  sideLabels,
+  type ReconcileTab,
+} from './reconcile-math';
 import { ReconcileTable } from './ReconcileTable';
 
 export function ReconcileScreen() {
@@ -50,6 +59,14 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
   const [checked, setChecked] = useState<Set<string>>(
     () => new Set(detail.rows.filter((r) => r.checked).map((r) => r.key)),
   );
+  const [rows, setRows] = useState(detail.rows);
+  const [ticksChanged, setTicksChanged] = useState(false);
+  if (rows !== detail.rows) {
+    const carried = carryTicks(rows, detail.rows, checked);
+    setRows(detail.rows);
+    setChecked(carried.checked);
+    if (carried.changed) setTicksChanged(true);
+  }
   const [tab, setTab] = useState<ReconcileTab>('all');
   const [endingText, setEndingText] = useState(formatMoney(summary.endingBalance ?? 0).replace(/,/g, ''));
   const [editingEnding, setEditingEnding] = useState(false);
@@ -58,10 +75,11 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
 
   const ending = parseMoney(endingText);
   const totals = useMemo(
-    () => clearedTotals(detail.rows, checked, summary.beginningBalance),
-    [detail.rows, checked, summary.beginningBalance],
+    () => clearedTotals(detail.rows, checked, summary.beginningBalance, detail.accountType),
+    [detail.rows, checked, summary.beginningBalance, detail.accountType],
   );
   const difference = ending === null ? null : ending - totals.cleared;
+  const labels = sideLabels(detail.accountType);
   const visible = rowsForTab(detail.rows, tab);
 
   const close = () => void navigate({ to: '/reconcile', search: { accountId: summary.accountId } });
@@ -70,21 +88,30 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
     if (ending === null) return;
     setBusy(kind);
     setServerError(null);
+    setTicksChanged(false);
     const keys = checkedKeys(detail.rows, checked);
+    const shown = displayedIds(detail.rows);
     try {
       if (kind === 'save') {
-        await bankingDs().saveReconciliation(summary.id, keys, ending);
+        await bankingDs().saveReconciliation(summary.id, keys, ending, shown);
         invalidateBanking(qc);
         toast('Reconciliation saved for later');
         close();
       } else {
-        await bankingDs().finishReconciliation(summary.id, keys, ending);
+        await bankingDs().finishReconciliation(summary.id, keys, ending, shown);
         invalidateBanking(qc);
         toast(`${detail.accountName} reconciled`);
         void navigate({ to: '/reconcile/$id/report', params: { id: summary.id } });
       }
     } catch (err) {
-      setServerError(errorMessage(err));
+      if (err instanceof ApiError && err.codes.includes('BANK_RECONCILIATION_TRANSACTIONS_CHANGED')) {
+        await qc.invalidateQueries({ queryKey: bq.reconciliation(summary.id).queryKey });
+        setServerError(
+          'Some transactions changed after you opened this list. Check your ticks and try again.',
+        );
+      } else {
+        setServerError(errorMessage(err));
+      }
     } finally {
       setBusy(null);
     }
@@ -115,6 +142,7 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
           <p className="text-sm text-muted">
             Statement ending date{' '}
             <span className="num font-medium text-fg">{formatDate(summary.endDate)}</span>
+            {isCard(detail.accountType) ? ' · Balances are the amount you owe' : null}
           </p>
 
           <section
@@ -160,8 +188,8 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
               </p>
               <p className="num text-xs text-muted">
                 {formatMoney(summary.beginningBalance, { symbol: true })} beginning · {totals.paymentsCount}{' '}
-                payments {formatMoney(totals.payments)} · {totals.depositsCount} deposits{' '}
-                {formatMoney(totals.deposits)}
+                {labels.payments.toLowerCase()} {formatMoney(totals.payments)} · {totals.depositsCount}{' '}
+                {labels.deposits.toLowerCase()} {formatMoney(totals.deposits)}
               </p>
             </div>
             <span className="pb-1 text-xl text-muted" aria-hidden>
@@ -178,15 +206,30 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
             </div>
           </section>
 
+          {ticksChanged ? (
+            <p
+              role="status"
+              className="mt-3 rounded-md border border-border bg-surface px-3 py-2 text-sm text-fg"
+            >
+              A transaction you ticked was changed or removed. Check your ticks before you finish.
+            </p>
+          ) : null}
+
           <Tabs value={tab} onValueChange={(v) => setTab(v as ReconcileTab)} className="mt-5">
             <TabsList aria-label="Show">
-              <TabsTrigger value="payments">Payments</TabsTrigger>
-              <TabsTrigger value="deposits">Deposits</TabsTrigger>
+              <TabsTrigger value="payments">{labels.payments}</TabsTrigger>
+              <TabsTrigger value="deposits">{labels.deposits}</TabsTrigger>
               <TabsTrigger value="all">All</TabsTrigger>
             </TabsList>
           </Tabs>
           <div className="mt-3">
-            <ReconcileTable rows={visible} checked={checked} onToggle={toggle} onToggleAll={toggleAll} />
+            <ReconcileTable
+              accountType={detail.accountType}
+              rows={visible}
+              checked={checked}
+              onToggle={toggle}
+              onToggleAll={toggleAll}
+            />
           </div>
           <div className="mt-3">
             <FormAlert>{serverError}</FormAlert>

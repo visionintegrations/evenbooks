@@ -6,11 +6,13 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
+import { assertTickedDocumentsWereShown, toTick } from '../reconciliationTicks';
 import { UpdateBankReconciliationDto } from '../dtos/UpdateBankReconciliation.dto';
 import { BankingReconciliationRepository } from '../queries/BankingReconciliationRepository';
 import { BankReconciliationBeginningBalanceService } from './BankReconciliationBeginningBalance.service';
 import { BankReconciliationValidator } from './BankReconciliationValidator.service';
 import { events } from '@/common/events/events';
+import { reconciliationMovement } from '../reconciliationSign';
 
 @Injectable()
 export class UpdateBankReconciliationService {
@@ -35,6 +37,8 @@ export class UpdateBankReconciliationService {
     reconciliationDTO: UpdateBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a void of a ticked document changes the same draft.
+      await this.repository.lockReconciliation(reconciliationId, trx);
       const oldReconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,
@@ -71,11 +75,7 @@ export class UpdateBankReconciliationService {
 
       const draftTransactions =
         reconciliationDTO.transactions !== undefined
-          ? reconciliationDTO.transactions.map((transaction) => ({
-              referenceType: transaction.referenceType,
-              referenceId: transaction.referenceId,
-              index: Number(transaction.index ?? 0),
-            }))
+          ? reconciliationDTO.transactions.map(toTick)
           : (oldReconciliation.draftTransactions ?? []);
 
       const firstStartDate = await this.repository.getFirstStartDate(
@@ -90,12 +90,27 @@ export class UpdateBankReconciliationService {
         firstStartDate,
         selectedKeys: draftTransactions,
       });
+      if (reconciliationDTO.transactions !== undefined) {
+        assertTickedDocumentsWereShown(
+          rows,
+          draftTransactions,
+          reconciliationDTO.displayedTransactionIds,
+        );
+      }
 
       const clearedBalance =
         beginningBalance +
         rows
           .filter((row) => row.isChecked)
-          .reduce((total, row) => total + (row.debit - row.credit), 0);
+          .reduce(
+            (total, row) =>
+              total +
+              reconciliationMovement(
+                oldReconciliation.account.accountType,
+                row,
+              ),
+            0,
+          );
 
       const endingBalance =
         reconciliationDTO.endingBalance ?? oldReconciliation.endingBalance;

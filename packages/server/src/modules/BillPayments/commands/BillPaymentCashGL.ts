@@ -2,6 +2,7 @@ import * as moment from 'moment';
 import { defaultTo } from 'lodash';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
+import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 import { AccountNormal } from '@/interfaces/Account';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Bill } from '@/modules/Bills/models/Bill';
@@ -180,10 +181,14 @@ export class BillPaymentCashGL {
     const billExchangeRate = defaultTo(bill.exchangeRate, 1);
 
     return billEntries
-      .filter((item) => item.taxAmount > 0)
+      .filter((item) => item.taxAmount)
       .map((item, index) => ({
         ...this.cashEntriesCommonEntry,
-        debit: item.taxAmount * billExchangeRate * ratio,
+        // A negative line reverses its tax: posted to the opposite side.
+        debit:
+          item.taxAmount > 0 ? item.taxAmount * billExchangeRate * ratio : 0,
+        credit:
+          item.taxAmount < 0 ? -item.taxAmount * billExchangeRate * ratio : 0,
         accountId: this.taxPayableAccountId,
         index: billEntries.length + index + 2,
         accountNormal: AccountNormal.CREDIT,
@@ -312,14 +317,10 @@ export class BillPaymentCashGL {
     ratio: number,
     billExchangeRate: number,
   ): ILedgerEntry => {
-    const isInventoryItem = item.item?.type === 'inventory';
-
     return {
       ...this.cashEntriesCommonEntry,
       debit: item.totalExcludingTax * billExchangeRate * ratio,
-      accountId: isInventoryItem
-        ? item.item.inventoryAccountId
-        : (item.costAccountId ?? item.item?.costAccountId),
+      accountId: billEntryAccountId(item),
       index: index + 2,
       itemId: item.itemId,
       accountNormal: AccountNormal.DEBIT,

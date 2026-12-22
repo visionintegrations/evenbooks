@@ -372,6 +372,20 @@ export function mapDimensionReport(raw: DimensionRaw): ReportTable {
     cols.forEach((c) => (cells[c.key] = r.values[c.key] ?? 0));
     return cells;
   };
+  // A parent account's row carries what was posted to the parent itself (blank when nothing was); its "Total"
+  // row keeps the rolled-up values.
+  const ownCellsOf = (index: number, r: DimensionRaw['rows'][number]) => {
+    const subAccounts: DimensionRaw['rows'] = [];
+    for (const next of raw.rows.slice(index + 1)) {
+      if (next.depth <= r.depth) break;
+      if (next.depth === r.depth + 1) subAccounts.push(next);
+    }
+    const own = cols.map((c) => {
+      const rest = subAccounts.reduce((sum, s) => sum - (s.values[c.key] ?? 0), r.values[c.key] ?? 0);
+      return [c.key, Math.round(rest * 1000) / 1000 || 0] as const;
+    });
+    return own.every(([, v]) => v === 0) ? { name: r.name } : { name: r.name, ...Object.fromEntries(own) };
+  };
   let i = 0;
   const build = (depth: number): ReportRow[] => {
     const out: ReportRow[] = [];
@@ -382,11 +396,12 @@ export function mapDimensionReport(raw: DimensionRaw): ReportTable {
       const hasChildren = (raw.rows[i]?.depth ?? -1) > r.depth;
       const isAccount = (r.nodeType ?? '').toUpperCase() === 'ACCOUNT';
       if (hasChildren) {
+        const cells = isAccount ? ownCellsOf(i - 1, r) : { name: r.name };
         const children = build(r.depth + 1);
         out.push({
           id: `${r.nodeType ?? ''}:${r.id}`,
           kind: 'section',
-          cells: { name: r.name },
+          cells,
           ...(isAccount ? { drill: drillFor(String(r.id)) } : {}),
           children: [
             ...children,

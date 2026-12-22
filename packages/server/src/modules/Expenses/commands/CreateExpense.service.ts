@@ -65,7 +65,18 @@ export class CreateExpense {
     this.validator.validatePaymentAccountType(paymentAccount);
 
     // Validate expenses accounts type.
-    this.validator.validateExpensesAccountsType(expenseAccounts);
+    this.validator.validateExpensesAccountsType(
+      expenseAccounts,
+      paymentAccount.id,
+    );
+
+    // Validate the currency of the expense accounts.
+    await this.validator.validateExpensesAccountsCurrency(
+      expenseAccounts,
+      expenseDTO.currencyCode,
+    );
+    // Validate the landed cost lines.
+    this.validator.validateLandedCostCategories(expenseDTO, expenseAccounts);
 
     // Validate the given expense categories not equal zero.
     this.validator.validateCategoriesNotEqualZero(expenseDTO);

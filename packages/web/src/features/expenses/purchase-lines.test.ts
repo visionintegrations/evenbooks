@@ -66,7 +66,9 @@ describe('lineProblems', () => {
       'Choose a category on category line 1',
     ]);
     expect(lineProblems([cat('a', '0')]).map((p) => p.message)).toEqual(['The total must be more than zero']);
-    expect(lineProblems([cat('a', '-5')])[0]!.message).toMatch(/negative/);
+    expect(lineProblems([cat('a', '-5')]).map((p) => p.message)).toEqual([
+      'The total must be more than zero',
+    ]);
     expect(lineProblems([cat('a', 'abc')])[0]!.message).toMatch(/valid amount/);
   });
   it('needs a product on a used item line', () => {
@@ -191,5 +193,46 @@ describe('billable lines (M7-3b)', () => {
       [false, ''],
       [false, ''],
     ]);
+  });
+});
+
+describe('negative lines (discounts, deductions)', () => {
+  const stock = { inventory: (id: string) => id === 'stock' };
+
+  it('accepts negative category and non-stock item lines, with the sign kept in totals and lines', () => {
+    const cats = [cat('a', '100'), cat('b', '-10.005')];
+    const items = [item('p', '2', '-5'), item('p', '-1', '3')];
+    expect(lineProblems(cats, items, undefined, stock)).toEqual([]);
+    expect(purchaseTotals(cats, items)).toEqual({ categories: 8999, items: -1300, total: 7699 });
+    expect(toCategoryLines(cats)[1]!.amount).toBe(-1001);
+    expect(formatMoneyCell('-5')).toBe('-5.00');
+  });
+
+  it('refuses a negative quantity or rate on an inventory item', () => {
+    for (const row of [item('stock', '-1', '5'), item('stock', '1', '-5'), item('stock', '-1', '-5')]) {
+      expect(lineProblems([cat('a', '100')], [row], undefined, stock)[0]!.message).toMatch(/inventory item/);
+    }
+  });
+
+  it('refuses a negative billable line', () => {
+    const row = cat('a', '-5', { billable: true, customerId: 'c1' });
+    expect(lineProblems([cat('a', '100'), row])[0]!.message).toMatch(/billed to a customer/);
+  });
+
+  it('lets a bill total zero but not go below it', () => {
+    const rules = { allowZeroTotal: true };
+    expect(lineProblems([cat('a', '5'), cat('b', '-5')], [], undefined, rules)).toEqual([]);
+    expect(lineProblems([cat('a', '-5')], [], undefined, rules)[0]!.message).toMatch(/below zero/);
+  });
+
+  it('keeps refusing negative lines where the server does (purchase orders)', () => {
+    const rules = { noNegatives: true };
+    expect(lineProblems([cat('a', '-5')], [], undefined, rules)[0]!.message).toMatch(/negative/);
+    expect(lineProblems([], [item('p', '1', '-5')], undefined, rules)[0]!.message).toMatch(/negative/);
+  });
+
+  it('refuses a category line on the payment account itself', () => {
+    const problems = lineProblems([cat('chk', '5')], [], undefined, { payAccountId: 'chk' });
+    expect(problems[0]!.message).toMatch(/payment account/);
   });
 });

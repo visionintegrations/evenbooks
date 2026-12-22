@@ -172,6 +172,9 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
 
   describe('remove landed cost', () => {
     let itemId: number;
+    // Kept on its own inventory account, so moving its cost onto the other item
+    // changes the balance of account 1007.
+    let freightItemId: number;
 
     const bill = async (date: string, landedCost = false) => {
       const res = await api().post('/bills', {
@@ -185,7 +188,7 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
         entries: [
           {
             index: 1,
-            itemId,
+            itemId: landedCost ? freightItemId : itemId,
             quantity: 2,
             rate: 100,
             ...(landedCost ? { landedCost: true } : {}),
@@ -241,6 +244,26 @@ describe('Evenbooks C1u undo as reversal, part 2 (e2e)', () => {
       });
       expect(res.status).toBe(201);
       itemId = Number(res.body.id);
+
+      const account = await api().post('/accounts', {
+        name: `C1U2 Stock ${uniq()}`,
+        code: faker.string.alphanumeric(6),
+        accountType: 'inventory',
+      });
+      expect(account.status).toBe(201);
+      const freight = await api().post('/items', {
+        name: `C1U2 Freight ${uniq()}`,
+        type: 'inventory',
+        sellable: true,
+        purchasable: true,
+        sellAccountId: 1026,
+        costAccountId: 1019,
+        inventoryAccountId: Number(account.body.id),
+        costPrice: 100,
+        sellPrice: 150,
+      });
+      expect(freight.status).toBe(201);
+      freightItemId = Number(freight.body.id);
     });
 
     it('keeps the LandedCost rows plus a reversal and returns the allocation', async () => {

@@ -12,23 +12,26 @@ import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 import { BANK_FEED_POSTING_REFERENCE } from './posting.utils';
-import { draftTotalsAfter, hiddenVoidedRefs, refOf } from './reconcile.utils';
+import {
+  draftTotalsAfter,
+  hiddenVoidedRefs,
+  movementMilli,
+  refOf,
+} from './reconcile.utils';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
 import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
 import { ObCreditCardCredit } from '@/modules/ob/CreditCardCredits/models/ObCreditCardCredit.model';
 import { CREDIT_CARD_CREDIT_REFERENCE } from '@/modules/ob/CreditCardCredits/CreditCardCredits.utils';
+import {
+  tickedRowIds,
+  toTick,
+} from '@/modules/BankingReconciliation/reconciliationTicks';
 import { fromMilli, toMilli } from './money';
 import { ReconcileAdjustmentDto } from './dtos/BankFeed.dto';
 
 const ymd = (d: any) =>
   d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);
-
-const keyOf = (t: {
-  referenceType: string;
-  referenceId: number;
-  index?: number | null;
-}) => `${t.referenceType}:${t.referenceId}:${Number(t.index ?? 0)}`;
 
 /** Ledger rows the reconcile screen reads (the engine excludes cash-basis-only rows). */
 const generalBasis = (q: any) =>
@@ -105,7 +108,8 @@ export class ReconcileExtrasService {
   }
 
   /**
-   * Service charge: Dr expense / Cr bank. Interest earned: Dr bank / Cr income. Both dated within the
+   * Service charge: Dr expense / Cr account. Interest earned: Dr account / Cr income. The account is a
+   * bank account or a credit card (a charge then adds to the amount owed). Both dated within the
    * statement period and ticked as cleared in the in-progress reconciliation.
    */
   public addAdjustments(reconciliationId: number, dto: ReconcileAdjustmentDto) {
@@ -176,14 +180,6 @@ export class ReconcileExtrasService {
         );
         created.push(posting);
       }
-      const draft = [...(rec.draftTransactions || [])];
-      for (const p of created) {
-        draft.push({
-          referenceType: BANK_FEED_POSTING_REFERENCE,
-          referenceId: p.id,
-          index: 1,
-        });
-      }
       // The new ticks move the stored cleared balance and difference, by the same rule as undo.
       const ticked = created.length
         ? await generalBasis(
@@ -198,9 +194,22 @@ export class ReconcileExtrasService {
               .where('index', 1),
           )
         : [];
+      const draft = [
+        ...(rec.draftTransactions || []),
+        ...created.map((p) =>
+          toTick({
+            referenceType: BANK_FEED_POSTING_REFERENCE,
+            referenceId: p.id,
+            index: 1,
+            accountTransactionId: ticked.find(
+              (r: AccountTransaction) => Number(r.referenceId) === Number(p.id),
+            )?.id,
+          }),
+        ),
+      ];
       const delta = ticked.reduce(
         (a: number, r: AccountTransaction) =>
-          a + toMilli(r.debit) - toMilli(r.credit),
+          a + movementMilli(bank.accountType, r),
         0,
       );
       await this.reconciliationModel()
@@ -225,6 +234,9 @@ export class ReconcileExtrasService {
   /**
    * Reconciliation report (QuickBooks layout): summary, cleared payments and deposits, uncleared
    * items as of the statement date and after it. Amounts in base currency.
+   * Balances and signed amounts follow the statement. `paymentsCleared` are the credit lines (payments of a
+   * bank account, charges of a card) and `depositsCleared` the debit lines (deposits, or payments and
+   * credits of a card); both totals are positive.
    */
   public async report(reconciliationId: number) {
     const rec = await this.reconciliationModel()
@@ -234,40 +246,8 @@ export class ReconcileExtrasService {
     if (!rec)
       throw bankFeedError(BankFeedError.BANK_FEED_RECONCILIATION_NOT_FOUND);
     const endDate = ymd(rec.endDate);
-
-    // Cleared = the links of a finished reconciliation, or the draft ticks of one in progress.
-    let clearedKeys: Set<string>;
-    if (rec.status === BankReconciliationStatus.Reconciled) {
-      const links = await this.linkModel()
-        .query()
-        .where('reconciliationId', rec.id);
-      clearedKeys = new Set(
-        links.map((l) =>
-          keyOf({
-            referenceType: l.referenceType,
-            referenceId: l.referenceId,
-            index: l.transactionIndex,
-          }),
-        ),
-      );
-    } else {
-      clearedKeys = new Set(
-        (rec.draftTransactions || []).map((k: any) => keyOf(k)),
-      );
-    }
-    const allLinks = await this.linkModel()
-      .query()
-      .where('accountId', rec.accountId)
-      .whereNot('reconciliationId', rec.id);
-    const reconciledElsewhere = new Set(
-      allLinks.map((l) =>
-        keyOf({
-          referenceType: l.referenceType,
-          referenceId: l.referenceId,
-          index: l.transactionIndex,
-        }),
-      ),
-    );
+    const accountType = rec.account.accountType;
+    const movement = (r: AccountTransaction) => movementMilli(accountType, r);
 
     const rows = await this.ledgerModel()
       .query()
@@ -275,6 +255,25 @@ export class ReconcileExtrasService {
       .modify(generalBasis)
       .orderBy('date')
       .orderBy('id');
+    const linkedRowIds = (links: BankReconciliationTransaction[]) =>
+      new Set(links.map((l) => Number(l.accountTransactionId)));
+    const reconciledElsewhere = linkedRowIds(
+      await this.linkModel()
+        .query()
+        .where('accountId', rec.accountId)
+        .whereNot('reconciliationId', rec.id),
+    );
+    // Cleared = the links of a finished reconciliation, or the draft ticks of one in progress.
+    const clearedIds =
+      rec.status === BankReconciliationStatus.Reconciled
+        ? linkedRowIds(
+            await this.linkModel().query().where('reconciliationId', rec.id),
+          )
+        : tickedRowIds(rows, rec.draftTransactions || []);
+    const isElsewhere = (r: { id: number }) =>
+      reconciledElsewhere.has(Number(r.id));
+    const isCleared = (r: { id: number }) =>
+      clearedIds.has(Number(r.id)) && !isElsewhere(r);
     const view = (r: AccountTransaction) => ({
       date: ymd(r.date),
       referenceType: r.referenceType,
@@ -289,7 +288,7 @@ export class ReconcileExtrasService {
       ),
       referenceNo: r.referenceNumber ?? r.transactionNumber ?? null,
       note: r.note ?? null,
-      amount: fromMilli(toMilli(r.debit) - toMilli(r.credit)),
+      amount: fromMilli(movement(r)),
     });
     // Rows before the account's first reconciliation are its opening balance, not uncleared items.
     const first = await this.reconciliationModel()
@@ -299,23 +298,23 @@ export class ReconcileExtrasService {
       .orderBy('startDate', 'asc')
       .first();
     const firstStart = ymd(first?.startDate ?? rec.startDate);
-    const cleared = rows.filter((r) => clearedKeys.has(keyOf(r as any)));
+    const cleared = rows.filter(isCleared);
     // Voided documents (original + same-date reversal, net zero) are not uncleared items, unless a
     // row of theirs is cleared or reconciled (then both stay so the totals tie out).
     const hidden = hiddenVoidedRefs(
       rows as any[],
       await this.voidedRefs(rows),
-      (r) => clearedKeys.has(keyOf(r)) || reconciledElsewhere.has(keyOf(r)),
+      (r) => isCleared(r) || isElsewhere(r),
     );
     const open = rows.filter(
       (r) =>
         ymd(r.date) >= firstStart &&
-        !clearedKeys.has(keyOf(r as any)) &&
-        !reconciledElsewhere.has(keyOf(r as any)) &&
+        !isCleared(r) &&
+        !isElsewhere(r) &&
         !hidden.has(refOf(r as any)),
     );
     const sum = (list: AccountTransaction[]) =>
-      list.reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
+      list.reduce((a, r) => a + movement(r), 0);
     const payments = cleared.filter(
       (r) => toMilli(r.credit) > toMilli(r.debit),
     );
@@ -331,7 +330,8 @@ export class ReconcileExtrasService {
       reconciliation: {
         id: rec.id,
         accountId: rec.accountId,
-        accountName: (rec as any).account?.name ?? null,
+        accountName: rec.account.name ?? null,
+        accountType,
         status: rec.status,
         startDate: ymd(rec.startDate),
         endDate,
@@ -341,11 +341,11 @@ export class ReconcileExtrasService {
         beginningBalance: fromMilli(beginning),
         paymentsCleared: {
           count: payments.length,
-          total: fromMilli(-sum(payments)),
+          total: fromMilli(Math.abs(sum(payments))),
         },
         depositsCleared: {
           count: deposits.length,
-          total: fromMilli(sum(deposits)),
+          total: fromMilli(Math.abs(sum(deposits))),
         },
         clearedBalance: fromMilli(clearedBalance),
         statementEndingBalance:

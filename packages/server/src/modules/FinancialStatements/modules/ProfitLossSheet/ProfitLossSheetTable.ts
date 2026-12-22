@@ -136,7 +136,9 @@ export class ProfitLossSheetTable extends flow(
    * @returns {ITableRow[]}
    */
   public tableRows = (): ITableRow[] =>
-    this.mapStatementRows(this.reportData, this.nodeToTableRowCompose);
+    this.mapStatementRows(this.reportData, this.nodeToTableRowCompose, {
+      ownAmounts: true,
+    });
 
   // ----------------------------------
   // # Columns.

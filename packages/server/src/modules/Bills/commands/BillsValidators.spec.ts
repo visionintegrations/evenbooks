@@ -24,3 +24,59 @@ describe('BillsValidators.validateBillNumberExists', () => {
     expect(query.where).toHaveBeenCalledWith('bill_number', '1001');
   });
 });
+
+describe('BillsValidators.validateBillTotalNotNegative', () => {
+  const validate = (bill: Record<string, unknown>) =>
+    BillsValidators.prototype.validateBillTotalNotNegative(bill as any);
+
+  it.each([
+    ['negative lines above the others', { amount: -50 }],
+    ['an adjustment above the lines', { amount: 100, adjustment: -100.01 }],
+    [
+      'a discount above the lines',
+      { amount: 100, discount: 150, discountType: 'amount' },
+    ],
+    ['negative tax above the lines', { amount: 5, taxAmountWithheld: -6 }],
+  ])('refuses a total below zero: %s', (_label, bill) => {
+    expect(() => validate(bill)).toThrow(
+      expect.objectContaining({ errorType: 'BILL_TOTAL_NEGATIVE' }),
+    );
+  });
+
+  it.each([
+    ['a positive total', { amount: 100, discount: 10 }],
+    ['a zero total', { amount: 0 }],
+    ['float noise around zero', { amount: 0.1 + 0.2 - 0.3 - 1e-12 }],
+    ['tax that lifts the total to zero', { amount: -5, taxAmountWithheld: 5 }],
+    [
+      'tax already inside the lines',
+      { amount: 5, taxAmountWithheld: -6, isInclusiveTax: true },
+    ],
+  ])('accepts %s', (_label, bill) => {
+    expect(() => validate(bill)).not.toThrow();
+  });
+});
+
+describe('BillsValidators.validateBillAmountBiggerPaidAmount', () => {
+  const validate = (bill: object, paid: number) =>
+    new (BillsValidators as any)().validateBillAmountBiggerPaidAmount(
+      { amount: 100, currencyCode: 'USD', ...bill },
+      paid,
+    );
+  const refusal = expect.objectContaining({
+    errorType: 'BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT',
+  });
+
+  it('compares the total with its tax, discount and adjustment', () => {
+    expect(() => validate({ taxAmountWithheld: 10 }, 110)).not.toThrow();
+    expect(() => validate({ taxAmountWithheld: 10 }, 110.01)).toThrow(refusal);
+    expect(() =>
+      validate({ discount: 20, discountType: 'amount' }, 80.01),
+    ).toThrow(refusal);
+    expect(() => validate({ adjustment: -20 }, 80)).not.toThrow();
+  });
+
+  it('ignores float noise', () => {
+    expect(() => validate({ amount: 0.3 }, 0.1 + 0.2)).not.toThrow();
+  });
+});

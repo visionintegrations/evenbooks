@@ -3,6 +3,7 @@ import { Knex } from 'knex';
 import { sumBy } from 'lodash';
 import {
   IVendorCreditApplyToBillsCreatedPayload,
+  IVendorCreditApplyToInvoiceDTO,
   IVendorCreditApplyToInvoicesDTO,
   IVendorCreditApplyToInvoicesModel,
 } from '../types/VendorCreditApplyBills.types';
@@ -17,6 +18,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { events } from '@/common/events/events';
 import { VendorCreditDTOTransformService } from '@/modules/VendorCredit/commands/VendorCreditDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 
 @Injectable()
 export class ApplyVendorCreditToBillsService {
@@ -118,7 +120,7 @@ export class ApplyVendorCreditToBillsService {
     // Validate bills has remaining amount to apply.
     this.validateBillsRemainingAmount(
       appliedBills,
-      vendorCreditAppliedModel.amount,
+      vendorCreditAppliedModel.entries,
     );
     // Validate vendor credit remaining credit amount against the locked row.
     this.vendorCreditDTOTransform.validateCreditRemainingAmount(
@@ -152,12 +154,23 @@ export class ApplyVendorCreditToBillsService {
   };
 
   /**
-   * Validate bills remaining amount.
-   * @param {IBill[]} bills
-   * @param {number} amount
+   * Validate each bill has enough remaining amount for its own part of the credit.
+   * @param {Bill[]} bills
+   * @param {IVendorCreditApplyToInvoiceDTO[]} entries
    */
-  private validateBillsRemainingAmount = (bills: Bill[], amount: number) => {
-    const invalidBills = bills.filter((bill) => bill.dueAmount < amount);
+  private validateBillsRemainingAmount = (
+    bills: Bill[],
+    entries: IVendorCreditApplyToInvoiceDTO[],
+  ) => {
+    const invalidBills = bills.filter((bill) => {
+      const billEntries = entries.filter((entry) => entry.billId === bill.id);
+
+      return exceedsDocumentAmount(
+        sumBy(billEntries, 'amount'),
+        bill.dueAmount,
+        bill.currencyCode,
+      );
+    });
     if (invalidBills.length > 0) {
       throw new ServiceError(ERRORS.BILLS_HAS_NO_REMAINING_AMOUNT);
     }

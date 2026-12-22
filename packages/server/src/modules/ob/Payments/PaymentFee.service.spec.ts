@@ -86,6 +86,7 @@ const build = (opts: {
         ),
     })) as any,
     (() => ({ query: () => chain([], []) })) as any,
+    {} as any,
   );
   return { s, intentCalls, feeCalls, ledger, provider };
 };
