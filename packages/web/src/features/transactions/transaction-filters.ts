@@ -117,6 +117,14 @@ export function invoiceRow(i: InvoiceSummary, today = todayIso()): TxnRow {
   };
 }
 
+/** A payment still holding credit shows it as a negative open balance (customer page and All sales). */
+export function paymentBalance(p: PaymentSummary): { balance: Cents; status: TxnRow['status'] } {
+  const unapplied = p.unapplied ?? 0;
+  if (unapplied <= 0) return { balance: 0, status: CLOSED };
+  const label = unapplied >= p.amount ? 'Unapplied' : 'Partially applied';
+  return { balance: -unapplied, status: { key: 'open', label, tone: 'info' } };
+}
+
 export function paymentRow(p: PaymentSummary, customerNames: Map<string, string>): TxnRow {
   return {
     key: `payment:${p.id}`,
@@ -130,8 +138,7 @@ export function paymentRow(p: PaymentSummary, customerNames: Map<string, string>
     contactName: customerNames.get(p.customerId) ?? '',
     category: '',
     amount: p.amount,
-    balance: 0,
-    status: CLOSED,
+    ...paymentBalance(p),
     link: { to: '/payments/$id', id: p.id },
     ...docOf(p),
   };

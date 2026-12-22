@@ -71,6 +71,17 @@ describe('transaction rows', () => {
     });
   });
 
+  it('shows the credit a payment still holds as a negative open balance', () => {
+    const pay = (unapplied: number) =>
+      paymentRow(
+        { id: 'p1', paymentNo: '', customerId: 'c1', paymentDate: '2026-12-05', amount: 2_500, unapplied },
+        new Map(),
+      );
+    expect(pay(0)).toMatchObject({ balance: 0, status: { label: 'Closed' } });
+    expect(pay(2_500)).toMatchObject({ balance: -2_500, status: { key: 'open', label: 'Unapplied' } });
+    expect(pay(1_000)).toMatchObject({ balance: -1_000, status: { label: 'Partially applied' } });
+  });
+
   it('bill status: open, partially paid, overdue, paid; bill payment opens its form', () => {
     expect(billRow(bill('1', {}), TODAY).status.label).toBe('Open');
     expect(billRow(bill('2', { paid: 1_000, balance: 4_000 }), TODAY).status).toMatchObject({

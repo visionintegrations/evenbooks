@@ -236,6 +236,7 @@ interface RawPayment {
   exchangeRate?: number | string | null;
   /** Slice 3 engine PR (not on main yet): the realized gain or loss of a foreign payment. */
   realizedGainLoss?: unknown;
+  unappliedAmount?: number | string | null;
 }
 
 /** The first `LIST_LIMIT` payments, or every payment with `all`. */
@@ -258,6 +259,7 @@ export async function listPayments(
       customerId: String(p.customerId),
       paymentDate: p.paymentDate,
       amount: toCents(p.amount),
+      unapplied: toCents(p.unappliedAmount ?? 0),
       ...docFxFields(p),
     }));
 }
