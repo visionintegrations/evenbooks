@@ -18,6 +18,7 @@ export enum BankDepositError {
   BANK_DEPOSIT_NOT_FOUND = 'BANK_DEPOSIT_NOT_FOUND',
   BANK_DEPOSIT_ALREADY_VOIDED = 'BANK_DEPOSIT_ALREADY_VOIDED',
   BANK_DEPOSIT_RECONCILED = 'BANK_DEPOSIT_RECONCILED',
+  BANK_DEPOSIT_MATCHED = 'BANK_DEPOSIT_MATCHED',
   DEPOSIT_EMPTY = 'DEPOSIT_EMPTY',
   DEPOSIT_TOTAL_NOT_POSITIVE = 'DEPOSIT_TOTAL_NOT_POSITIVE',
   DEPOSIT_ACCOUNT_INVALID = 'DEPOSIT_ACCOUNT_INVALID',
@@ -45,6 +46,8 @@ export enum BankDepositError {
 const MESSAGES: Record<BankDepositError, string> = {
   BANK_DEPOSIT_NOT_FOUND: 'The bank deposit was not found.',
   BANK_DEPOSIT_ALREADY_VOIDED: 'The bank deposit is already voided.',
+  BANK_DEPOSIT_MATCHED:
+    'The bank deposit is matched to a bank transaction. Unmatch it first.',
   BANK_DEPOSIT_RECONCILED:
     'The bank deposit belongs to a completed reconciliation. Undo the reconciliation first.',
   DEPOSIT_EMPTY: 'Select at least one payment or add a line to the deposit.',
@@ -83,6 +86,18 @@ const MESSAGES: Record<BankDepositError, string> = {
     'The amount to apply is more than the invoice balance due.',
   DEPOSIT_DATE_BEFORE_ITEM:
     'The deposit date cannot be before the date of a payment in it.',
+};
+
+/** Refusals of the shared bank checks (`assertLedgerRowsUnlocked`). */
+export const BANK_DEPOSIT_GUARD_CODES = {
+  reconciled: {
+    code: BankDepositError.BANK_DEPOSIT_RECONCILED,
+    message: MESSAGES.BANK_DEPOSIT_RECONCILED,
+  },
+  matched: {
+    code: BankDepositError.BANK_DEPOSIT_MATCHED,
+    message: MESSAGES.BANK_DEPOSIT_MATCHED,
+  },
 };
 
 export const depositError = (code: BankDepositError, payload?: any) =>

@@ -136,6 +136,19 @@ export class BankingReconciliationRepository {
   };
 
   /**
+   * Locks the reconciliation row until the transaction ends.
+   */
+  public lockReconciliation = async (
+    reconciliationId: number,
+    trx: Knex.Transaction,
+  ): Promise<void> => {
+    await this.reconciliationModel()
+      .query(trx)
+      .findById(reconciliationId)
+      .forUpdate();
+  };
+
+  /**
    * Retrieves the reconciliation or throws.
    */
   public getReconciliationOrThrow = async (

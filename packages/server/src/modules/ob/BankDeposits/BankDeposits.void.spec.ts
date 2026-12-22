@@ -76,13 +76,24 @@ const DEPOSIT = {
   ],
 };
 
-function setup(storedRows: any[], reconciliationId: number | null = null) {
+function setup(
+  storedRows: any[],
+  reconciliationId: number | null = null,
+  matched: any = undefined,
+) {
+  const trx: any = (table: string) => {
+    const q: any = {};
+    for (const m of ['where', 'whereIn']) q[m] = () => q;
+    q.first = async () =>
+      table === 'matchedBankTransactions' ? matched : undefined;
+    return q;
+  };
   const calls: any[] = [];
   const committed: any[] = [];
   const depositPatches: any[] = [];
   const linePatches: any[] = [];
   const svc = new BankDepositsService(
-    { withTransaction: (fn: any) => fn({}) } as any,
+    { withTransaction: (fn: any) => fn(trx) } as any,
     { get: () => 3 } as any,
     {} as any,
     {
@@ -107,7 +118,7 @@ function setup(storedRows: any[], reconciliationId: number | null = null) {
         calls.push(['untick', types, id, rows.length]),
     } as any,
   );
-  const voidIt = () => (svc as any).voidInTransaction(5, 'test', {});
+  const voidIt = () => (svc as any).voidInTransaction(5, 'test', trx);
   const deleteIt = () => svc.deleteDeposit(5);
   return { voidIt, deleteIt, calls, committed, depositPatches, linePatches };
 }
@@ -165,6 +176,17 @@ describe('A5 voidInTransaction (C3 review)', () => {
       });
       expect(t.calls).toEqual([]);
       expect(t.linePatches).toHaveLength(0);
+      expect(t.depositPatches).toHaveLength(0);
+    }
+  });
+
+  it('refuses to void or delete a deposit matched to a bank transaction', async () => {
+    for (const run of ['voidIt', 'deleteIt'] as const) {
+      const t = setup(STORED, null, { id: 1 });
+      await expect(t[run]()).rejects.toMatchObject({
+        errorType: 'BANK_DEPOSIT_MATCHED',
+      });
+      expect(t.calls).toEqual([]);
       expect(t.depositPatches).toHaveLength(0);
     }
   });

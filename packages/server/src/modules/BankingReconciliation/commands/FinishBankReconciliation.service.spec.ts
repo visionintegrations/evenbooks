@@ -65,6 +65,7 @@ describe('FinishBankReconciliationService', () => {
     ];
 
     const repository = {
+      lockReconciliation: jest.fn().mockResolvedValue(undefined),
       getReconciliationOrThrow: jest.fn().mockResolvedValue(reconciliation),
       getFirstStartDate: jest.fn().mockResolvedValue('2026-11-01'),
       getUnreconciledTransactions: jest.fn().mockResolvedValue({ rows }),

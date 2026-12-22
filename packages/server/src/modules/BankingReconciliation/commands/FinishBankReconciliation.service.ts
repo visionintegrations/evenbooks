@@ -18,13 +18,13 @@ import {
   IBankReconciliationTransactionRow,
 } from '../types/BankingReconciliation.types';
 import { events } from '@/common/events/events';
+import { reconciliationMovement } from '../reconciliationSign';
 
 /**
  * Detects MySQL/MariaDB duplicate-key errors.
  */
 const isDuplicateEntryError = (error: any): boolean =>
   error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
-import { reconciliationMovement } from '../reconciliationSign';
 
 @Injectable()
 export class FinishBankReconciliationService {
@@ -53,6 +53,8 @@ export class FinishBankReconciliationService {
     reconciliationDTO: FinishBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a void of a ticked document locks the same row.
+      await this.repository.lockReconciliation(reconciliationId, trx);
       const reconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,
