@@ -19,7 +19,12 @@ import {
 // A race that fails once in a while must fail the run, not be retried away.
 jest.retryTimes(0);
 
-type Key = { referenceType: string; referenceId: number; index: number };
+type Key = {
+  referenceType: string;
+  referenceId: number;
+  index: number;
+  accountTransactionId?: number;
+};
 
 const OK = [200, 201];
 const CREDIT = 'CreditCardCredit';
@@ -100,6 +105,19 @@ const detail = async (id: number) => {
     cleared: cents(pick(r, 'clearedBalance')),
     difference: cents(pick(r, 'difference')),
     accountType: pick(meta, 'accountType'),
+    rows: rows.map((row) => ({
+      ref: refOf(row),
+      key: row.key as string,
+      checked: Boolean(pick(row, 'isChecked')),
+      reconciled: Boolean(pick(row, 'isReconciled')),
+      /** What the screen sends for a ticked row. */
+      tick: {
+        referenceType: pick(row, 'referenceType'),
+        referenceId: pick(row, 'referenceId'),
+        index: row.index,
+        accountTransactionId: pick(row, 'accountTransactionId'),
+      } as Key,
+    })),
     refs: rows.map(refOf),
     checked: rows.filter((row) => pick(row, 'isChecked')).map(refOf),
     keyOf: (type: string, refId: number): Key => {
@@ -286,6 +304,180 @@ describe('Reconcile a credit card (e2e)', () => {
     expect(after.cleared).toBe(0);
     await expectBooksBalance();
   });
+
+  // The original row and its reversal have the same reference and line index.
+  // Known bug, not fixed yet: change `it.failing` to `it` with the fix.
+  describe.each([
+    ['credit card', 'credit-card', CREDIT, -1],
+    ['bank account', 'bank', 'BankDeposit', 1],
+  ] as const)(
+    'a voided document and its reversal on a %s',
+    (_name, accountType, type, sign) => {
+      /** A cleared row of 100 and a voided document of 20, in a reconciliation ending at 100. */
+      const setup = async (endingBalance = 100) => {
+        const accountId = await account('Void Pair', accountType);
+        const post = async (amount: number) => {
+          if (accountType === 'credit-card')
+            return cardCredit(accountId, amount);
+          const res = await api().post('/ob/bank-deposits', {
+            depositAccountId: accountId,
+            depositDate: today,
+            lines: [{ accountId: expenseId, amount }],
+          });
+          expect(OK).toContain(res.status);
+          return Number(body(res).id);
+        };
+        const keptId =
+          accountType === 'credit-card'
+            ? await charge(accountId, 100)
+            : await post(100);
+        const voidedId = await post(20);
+        const voided =
+          accountType === 'credit-card'
+            ? await voidCredit(voidedId)
+            : await api().post(`/ob/bank-deposits/${voidedId}/void`, {
+                reason: 'Pair e2e',
+              });
+        expect(OK).toContain(voided.status);
+
+        const id = await start(accountId, endingBalance);
+        const open = await detail(id);
+        const pair = open.rows.filter((r) => r.ref === `${type}:${voidedId}`);
+        const kept = open.rows.filter((r) => !pair.includes(r));
+        expect(open.rows).toHaveLength(3);
+        expect(pair).toHaveLength(2);
+        expect(kept[0].ref.endsWith(`:${keptId}`)).toBe(true);
+        return { accountId, id, pair, kept: kept[0], rows: open.rows };
+      };
+
+      const linkedIds = (id: number) =>
+        withTenantKnex(async (knex) => {
+          const links = await knex('bankReconciliationTransactions')
+            .where('reconciliationId', id)
+            .select('accountTransactionId');
+          return links.map((l: any) => Number(l.accountTransactionId)).sort();
+        });
+      const idsOf = (rows: { tick: Key }[]) =>
+        rows.map((r) => Number(r.tick.accountTransactionId)).sort();
+      const report = async (id: number) =>
+        body(await api().get(`/ob/reconciliations/${id}/report`)).summary;
+      const count = (summary: any, name: string) => pick(summary, name).count;
+
+      it.failing(
+        'finishes with both ticked, reconciles both, and undo releases both',
+        async () => {
+          const s = await setup();
+          expect(new Set(s.rows.map((r) => r.key)).size).toBe(3);
+
+          await tick(
+            s.id,
+            s.rows.map((r) => r.tick),
+          );
+          const ready = await detail(s.id);
+          expect(ready.checked).toHaveLength(3);
+          expect([ready.cleared, ready.difference]).toEqual([10000, 0]);
+
+          const finished = await finish(s.id, {
+            transactions: s.rows.map((r) => r.tick),
+            endingBalance: 100,
+          });
+          expect(OK).toContain(finished.status);
+          const done = await detail(s.id);
+          expect(done.status).toBe('reconciled');
+          expect(done.rows.map((r) => r.reconciled)).toEqual([
+            true,
+            true,
+            true,
+          ]);
+          expect([done.cleared, done.difference]).toEqual([10000, 0]);
+          expect(await linkedIds(s.id)).toEqual(idsOf(s.rows));
+          const summary = await report(s.id);
+          expect(count(summary, 'paymentsCleared')).toBe(sign < 0 ? 2 : 1);
+          expect(count(summary, 'depositsCleared')).toBe(sign < 0 ? 1 : 2);
+          expect(count(summary, 'unclearedAsOfStatementDate')).toBe(0);
+
+          expect(OK).toContain((await undo(s.id)).status);
+          expect(await linkedIds(s.id)).toEqual([]);
+          const again = await detail(s.id);
+          expect(again.rows.map((r) => r.checked)).toEqual([true, true, true]);
+          expect(again.rows.map((r) => r.reconciled)).toEqual([
+            false,
+            false,
+            false,
+          ]);
+          expect(again.difference).toBe(0);
+          expect(OK).toContain((await finish(s.id)).status);
+          expect(await linkedIds(s.id)).toEqual(idsOf(s.rows));
+          await expectBooksBalance();
+        },
+      );
+
+      it.failing(
+        'counts only the row that is ticked, and leaves the other one open',
+        async () => {
+          const s = await setup();
+          // Rows come in posting order, so the original is first.
+          const [original, reversal] = s.pair;
+          await tick(s.id, [s.kept.tick, original.tick]);
+          const one = await detail(s.id);
+          expect(one.rows.filter((r) => r.checked).map((r) => r.key)).toEqual(
+            s.rows
+              .filter((r) => r === s.kept || r === original)
+              .map((r) => r.key),
+          );
+          const cleared = 10000 + sign * 2000;
+          expect([one.cleared, one.difference]).toEqual([
+            cleared,
+            10000 - cleared,
+          ]);
+          const draft = await report(s.id);
+          expect(cents(pick(draft, 'clearedBalance'))).toBe(cleared);
+          expect(count(draft, 'unclearedAsOfStatementDate')).toBe(1);
+          expect(errorType(await finish(s.id))).toBe(
+            'BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO',
+          );
+
+          // A statement that really shows the one row can be finished with it.
+          const finished = await finish(s.id, { endingBalance: cleared / 100 });
+          expect(OK).toContain(finished.status);
+          expect(await linkedIds(s.id)).toEqual(idsOf([s.kept, original]));
+          const summary = await report(s.id);
+          expect(cents(pick(summary, 'clearedBalance'))).toBe(cleared);
+          expect(count(summary, 'unclearedAsOfStatementDate')).toBe(1);
+
+          const tomorrow = daysAgo(-1);
+          const next = await detail(
+            await start(s.accountId, 100, tomorrow, tomorrow),
+          );
+          expect(next.rows.map((r) => r.key)).toEqual([reversal.key]);
+          await expectBooksBalance();
+        },
+      );
+
+      it.failing(
+        'still reads ticks without a ledger row id: they mean both rows',
+        async () => {
+          const s = await setup();
+          const old = ({ accountTransactionId: _id, ...key }: Key) => key;
+          // A draft saved by an earlier version.
+          await withTenantKnex((knex) =>
+            knex('bankReconciliations')
+              .where('id', s.id)
+              .update({
+                draftTransactions: JSON.stringify(
+                  s.rows.map((r) => old(r.tick)),
+                ),
+              }),
+          );
+          const saved = await detail(s.id);
+          expect(saved.rows.map((r) => r.checked)).toEqual([true, true, true]);
+          expect([saved.cleared, saved.difference]).toEqual([10000, 0]);
+          expect(OK).toContain((await finish(s.id)).status);
+          expect(await linkedIds(s.id)).toEqual(idsOf(s.rows));
+        },
+      );
+    },
+  );
 
   describe('finish and void at the same time', () => {
     /** A card with a charge of 100 and a credit of 20, both ticked, ready to finish at 80. */
