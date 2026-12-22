@@ -143,8 +143,9 @@ export class CommandSaleInvoiceDTOTransformer {
       ),
     )(initialDTO);
 
-    return R.compose(this.taxDTOTransformer.assocTaxAmountWithheldFromEntries)(
+    return this.taxDTOTransformer.assocTaxAmountWithheldFromEntries(
       initialAsyncDTO,
+      oldSaleInvoice?.entries,
     );
   }
 

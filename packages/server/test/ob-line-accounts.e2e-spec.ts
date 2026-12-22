@@ -354,6 +354,153 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
     });
   });
 
+  describe('Mixed and removed tax', () => {
+    let taxed: { taxRateId: number };
+
+    beforeAll(async () => {
+      taxed = { taxRateId: await createTaxRate(10) };
+    });
+
+    const documents = [
+      {
+        name: 'invoice',
+        path: '/sale-invoices',
+        type: 'SaleInvoice',
+        party: AR,
+        line: INCOME,
+        accountKey: 'sellAccountId',
+        create: (lines: Line[]) => postInvoice(lines),
+        header: () => ({
+          customerId,
+          invoiceDate: '2023-03-01',
+          dueDate: '2023-03-01',
+          invoiceNo: faker.string.uuid(),
+          delivered: true,
+        }),
+      },
+      {
+        name: 'bill',
+        path: '/bills',
+        type: 'Bill',
+        party: AP,
+        line: EXPENSE,
+        accountKey: 'costAccountId',
+        create: (lines: Line[]) => postBill(lines),
+        header: () => ({
+          vendorId,
+          billDate: '2023-03-01',
+          dueDate: '2023-03-01',
+          billNumber: faker.string.alphanumeric(10),
+          open: true,
+        }),
+      },
+    ];
+
+    describe.each(documents)('$name', (doc) => {
+      const load = async (docId: number) =>
+        (
+          await request(app.getHttpServer())
+            .get(`${doc.path}/${docId}`)
+            .set(authHeaders())
+            .expect(200)
+        ).body;
+
+      const edit = (docId: number, lines: object[]) =>
+        request(app.getHttpServer())
+          .put(`${doc.path}/${docId}`)
+          .set(authHeaders())
+          .send({
+            ...doc.header(),
+            branchId: 1,
+            warehouseId: 1,
+            entries: lines.map((line, index) => ({
+              index: index + 1,
+              [doc.accountKey]: id(doc.line),
+              quantity: 1,
+              description: `Line ${index + 1}`,
+              ...line,
+            })),
+          });
+
+      /** The posted party amount and tax, and the document's stored tax. */
+      const amounts = async (docId: number) => {
+        const legs = await fetchLegs(doc.type, docId);
+        const sum = (code: string) =>
+          legs
+            .filter((leg) => leg.accountCode === code)
+            .reduce(
+              (t, l) => t + Math.abs(legAmount(l.debit) - legAmount(l.credit)),
+              0,
+            );
+        expectBalanced(legs);
+
+        return {
+          party: sum(doc.party),
+          tax: sum(TAX_PAYABLE),
+          stored: Number((await load(docId)).tax_amount_withheld),
+        };
+      };
+
+      const createMixed = async () => {
+        const res = await doc.create([
+          [doc.line, 1000, taxed],
+          [doc.line, 200],
+        ]);
+        expect([res.status, errorTypes(res)]).toEqual([201, []]);
+        return res.body.id;
+      };
+
+      it('posts a taxed and an untaxed line', async () => {
+        expect(await amounts(await createMixed())).toEqual({
+          party: 1300,
+          tax: 100,
+          stored: 100,
+        });
+      });
+
+      it('drops the tax when an edit replaces the taxed lines', async () => {
+        const res = await doc.create([[doc.line, 1000, taxed]]).expect(201);
+        const edited = await edit(res.body.id, [{ rate: 1000 }]);
+
+        expect([edited.status, errorTypes(edited)]).toEqual([200, []]);
+        expect(await amounts(res.body.id)).toEqual({
+          party: 1000,
+          tax: 0,
+          stored: 0,
+        });
+      });
+
+      it('drops the tax when an edit clears the rate of a kept line', async () => {
+        const res = await doc.create([[doc.line, 1000, taxed]]).expect(201);
+        const [line] = (await load(res.body.id)).entries;
+        const edited = await edit(res.body.id, [
+          { id: line.id, rate: 1000, taxRateId: null },
+        ]);
+
+        expect([edited.status, errorTypes(edited)]).toEqual([200, []]);
+        expect(await amounts(res.body.id)).toEqual({
+          party: 1000,
+          tax: 0,
+          stored: 0,
+        });
+      });
+
+      // A bill edit updates the kept lines; an invoice edit replaces every line.
+      it('balances a kept line sent without a rate', async () => {
+        const res = await doc.create([[doc.line, 1000, taxed]]).expect(201);
+        const [line] = (await load(res.body.id)).entries;
+        const edited = await edit(res.body.id, [{ id: line.id, rate: 2000 }]);
+
+        expect([edited.status, errorTypes(edited)]).toEqual([200, []]);
+        expect(await amounts(res.body.id)).toEqual(
+          doc.type === 'Bill'
+            ? { party: 2200, tax: 200, stored: 200 }
+            : { party: 2000, tax: 0, stored: 0 },
+        );
+      });
+    });
+  });
+
   describe('Reports of a part-paid invoice', () => {
     const range = { fromDate: '2036-04-01', toDate: '2036-04-30' };
     type Basis = 'cash' | 'accrual';
