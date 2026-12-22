@@ -320,10 +320,12 @@ function InvoiceForm({
       detail = null;
     }
     setCustomerDetail(detail);
-    // Customer terms, else company terms; otherwise no term is chosen for the user (and none is sent).
-    const term = defaultTermFor(terms, detail?.profile?.termId ?? c.termId);
-    if (term) onTermsChange(term.id);
-    else setValue('termId', '', { shouldDirty: true });
+    // Customer terms, else company terms, else Net 30. A saved invoice keeps its own terms and due date.
+    if (!invoiceId) {
+      const term = defaultTermFor(terms, detail?.profile?.termId ?? c.termId);
+      if (term) onTermsChange(term.id);
+      else setValue('termId', '', { shouldDirty: true });
+    }
     // QBO manual sales tax: a tax-exempt customer starts with no sales tax.
     if (detail?.profile?.taxExempt) setValue('taxRateId', '', { shouldDirty: true });
   };

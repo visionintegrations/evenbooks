@@ -61,16 +61,16 @@ export function dueDateForTerm(invoiceDate: string, term: PaymentTerm | undefine
 
 /**
  * The term a new invoice starts with: the customer's terms, else the company's preferred terms (the same order the
- * engine uses). With engine terms there is no further fallback: no term is chosen (and none is sent) unless the
- * customer, the company or the user set one, and the due date is the invoice date. The built-in list (A4 not
- * installed; never sent) still starts on Net 30 like the Phase 1 form.
+ * engine uses), else Net 30 as on the bill form. Undefined only when the company has no active Net 30 term.
  */
 export function defaultTermFor(
   terms: PaymentTerm[],
   customerTermId?: string | null,
 ): PaymentTerm | undefined {
   const active = terms.filter((t) => t.active);
-  const chosen = active.find((t) => t.id === customerTermId) ?? active.find((t) => t.isDefault);
-  if (chosen) return chosen;
-  return active.every((t) => t.builtin) ? active.find((t) => t.name === 'Net 30') : undefined;
+  return (
+    active.find((t) => t.id === customerTermId) ??
+    active.find((t) => t.isDefault) ??
+    active.find((t) => t.name === 'Net 30')
+  );
 }

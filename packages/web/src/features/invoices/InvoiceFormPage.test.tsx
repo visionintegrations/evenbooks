@@ -89,3 +89,18 @@ describe('<InvoiceFormPage /> custom fields', () => {
     expect(within(block).getByLabelText('Crew lead')).toHaveValue('Robin');
   });
 });
+
+describe('<InvoiceFormPage /> payment terms', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('starts a new invoice on Net 30, due 30 days after its date', async () => {
+    renderInvoiceRoutes();
+    const terms = await screen.findByLabelText('Terms');
+    expect(terms).toHaveDisplayValue('Net 30');
+    const date = (label: string) => new Date((screen.getByLabelText(label) as HTMLInputElement).value);
+    expect(Math.round((date('Due date').getTime() - date('Invoice date').getTime()) / 86_400_000)).toBe(30);
+  });
+});
