@@ -10,6 +10,7 @@ import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { EditPaymentReceivedDto } from '../dtos/PaymentReceived.dto';
 
 @Injectable()
@@ -155,9 +156,11 @@ export class PaymentReceivedValidators {
     paymentReceiveEntries.forEach(
       (entry: IPaymentReceivedEntryDTO, index: number) => {
         const entryInvoice = storedInvoicesMap.get(entry.invoiceId);
-        const { dueAmount } = entryInvoice;
+        const { dueAmount, currencyCode } = entryInvoice;
 
-        if (dueAmount < entry.paymentAmount) {
+        if (
+          exceedsDocumentAmount(entry.paymentAmount, dueAmount, currencyCode)
+        ) {
           hasWrongPaymentAmount.push({ index, due_amount: dueAmount });
         }
       },

@@ -9,6 +9,7 @@ import { ServiceError } from '../../Items/ServiceError';
 import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { Account } from '../../Accounts/models/Account.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import {
   BillPaymentEntryDto,
   EditBillPaymentDto,
@@ -186,9 +187,9 @@ export class BillPaymentValidators {
 
     billPaymentEntries.forEach((entry: BillPaymentEntryDto, index: number) => {
       const entryBill = storedBillsMap.get(entry.billId);
-      const { dueAmount } = entryBill;
+      const { dueAmount, currencyCode } = entryBill;
 
-      if (dueAmount < entry.paymentAmount) {
+      if (exceedsDocumentAmount(entry.paymentAmount, dueAmount, currencyCode)) {
         hasWrongPaymentAmount.push({ index, due_amount: dueAmount });
       }
     });

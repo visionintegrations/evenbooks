@@ -18,6 +18,7 @@ import { CreditNote } from '@/modules/CreditNotes/models/CreditNote';
 import { CreditNoteAppliedInvoice } from '../models/CreditNoteAppliedInvoice';
 import { CommandCreditNoteDTOTransform } from '@/modules/CreditNotes/commands/CommandCreditNoteDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { ApplyCreditNoteToInvoicesDto } from '../dtos/ApplyCreditNoteToInvoices.dto';
 
 @Injectable()
@@ -164,7 +165,14 @@ export class CreditNoteApplyToInvoices {
     const invoiceMap = new Map(invoices.map((inv) => [inv.id, inv]));
     const invalidEntries = entries.filter((entry) => {
       const invoice = invoiceMap.get(entry.invoiceId);
-      return invoice != null && invoice.dueAmount < entry.amount;
+      return (
+        invoice != null &&
+        exceedsDocumentAmount(
+          entry.amount,
+          invoice.dueAmount,
+          invoice.currencyCode,
+        )
+      );
     });
     if (invalidEntries.length > 0) {
       throw new ServiceError(ERRORS.INVOICES_HAS_NO_REMAINING_AMOUNT);

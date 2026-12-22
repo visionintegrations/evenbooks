@@ -17,6 +17,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { events } from '@/common/events/events';
 import { VendorCreditDTOTransformService } from '@/modules/VendorCredit/commands/VendorCreditDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 
 @Injectable()
 export class ApplyVendorCreditToBillsService {
@@ -157,7 +158,9 @@ export class ApplyVendorCreditToBillsService {
    * @param {number} amount
    */
   private validateBillsRemainingAmount = (bills: Bill[], amount: number) => {
-    const invalidBills = bills.filter((bill) => bill.dueAmount < amount);
+    const invalidBills = bills.filter((bill) =>
+      exceedsDocumentAmount(amount, bill.dueAmount, bill.currencyCode),
+    );
     if (invalidBills.length > 0) {
       throw new ServiceError(ERRORS.BILLS_HAS_NO_REMAINING_AMOUNT);
     }

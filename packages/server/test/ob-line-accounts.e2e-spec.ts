@@ -501,6 +501,146 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
     });
   });
 
+  describe('Exact final payment', () => {
+    // 3317.20 - 3280.00 is 37.19999... in floating point.
+    const TOTAL = 3317.2;
+    const FIRST = 3280;
+    const REST = 37.2;
+
+    const load = async (path: string, docId: number) =>
+      (
+        await request(app.getHttpServer())
+          .get(`${path}/${docId}`)
+          .set(authHeaders())
+          .expect(200)
+      ).body;
+
+    const payInvoice = (invoiceId: number, paymentAmount: number) =>
+      post('/payments-received', {
+        customerId,
+        paymentDate: '2023-03-02',
+        exchangeRate: 1,
+        referenceNo: faker.string.uuid(),
+        depositAccountId: 1000,
+        paymentReceiveNo: faker.string.uuid(),
+        entries: [{ index: 1, invoiceId, paymentAmount }],
+        branchId: 1,
+      });
+
+    const payBill = (billId: number, paymentAmount: number) =>
+      post('/bill-payments', {
+        vendorId,
+        paymentAccountId: 1000,
+        paymentDate: '2023-03-02',
+        paymentNumber: faker.string.uuid(),
+        exchangeRate: 1,
+        entries: [{ index: 1, billId, paymentAmount }],
+        branchId: 1,
+      });
+
+    const creditLine = async () => {
+      const item = await post('/items', {
+        name: `Service ${faker.string.uuid()}`,
+        type: 'service',
+        sellable: true,
+        purchasable: true,
+        sellAccountId: id(INCOME),
+        costAccountId: id(EXPENSE),
+        costPrice: 100,
+        sellPrice: 100,
+      }).expect(201);
+      return { index: 1, itemId: Number(item.body.id), quantity: 1, rate: 100 };
+    };
+
+    /** Refuses one cent over the amount due, then accepts the exact amount. */
+    const settle = async (
+      pay: (amount: number) => request.Test,
+      error: string,
+      path: string,
+      docId: number,
+    ) => {
+      const over = await pay(37.21).expect(400);
+      expect(errorTypes(over)).toContain(error);
+
+      const exact = await pay(REST);
+      expect([exact.status < 300, errorTypes(exact)]).toEqual([true, []]);
+      expect(Number((await load(path, docId)).due_amount)).toBe(0);
+    };
+
+    it('takes an invoice payment', async () => {
+      const { body } = await postInvoice([[INCOME, TOTAL]]).expect(201);
+      await payInvoice(body.id, FIRST).expect(201);
+
+      await settle(
+        (amount) => payInvoice(body.id, amount),
+        'INVALID_PAYMENT_AMOUNT',
+        '/sale-invoices',
+        body.id,
+      );
+    });
+
+    it('takes a bill payment', async () => {
+      const { body } = await postBill([[EXPENSE, TOTAL]]).expect(201);
+      await payBill(body.id, FIRST).expect(201);
+
+      await settle(
+        (amount) => payBill(body.id, amount),
+        'INVALID_BILL_PAYMENT_AMOUNT',
+        '/bills',
+        body.id,
+      );
+    });
+
+    it('takes a credit note applied to an invoice', async () => {
+      const { body } = await postInvoice([[INCOME, TOTAL]]).expect(201);
+      await payInvoice(body.id, FIRST).expect(201);
+      const credit = await post('/credit-notes', {
+        customerId,
+        creditNoteDate: '2023-03-02',
+        creditNoteNumber: faker.string.uuid(),
+        open: true,
+        entries: [await creditLine()],
+        branchId: 1,
+        warehouseId: 1,
+      }).expect(201);
+
+      await settle(
+        (amount) =>
+          post(`/credit-notes/${credit.body.id}/apply-invoices`, {
+            entries: [{ invoiceId: body.id, amount }],
+          }),
+        'INVOICES_HAS_NO_REMAINING_AMOUNT',
+        '/sale-invoices',
+        body.id,
+      );
+    });
+
+    it('takes a vendor credit applied to a bill', async () => {
+      const { body } = await postBill([[EXPENSE, TOTAL]]).expect(201);
+      await payBill(body.id, FIRST).expect(201);
+      const credit = await post('/vendor-credits', {
+        vendorId,
+        vendorCreditDate: '2023-03-02',
+        vendorCreditNumber: faker.string.uuid(),
+        exchangeRate: 1,
+        open: true,
+        entries: [await creditLine()],
+        branchId: 1,
+        warehouseId: 1,
+      }).expect(201);
+
+      await settle(
+        (amount) =>
+          post(`/vendor-credits/${credit.body.id}/apply-to-bills`, {
+            entries: [{ billId: body.id, amount }],
+          }),
+        'BILLS_HAS_NO_REMAINING_AMOUNT',
+        '/bills',
+        body.id,
+      );
+    });
+  });
+
   describe('Reports of a part-paid invoice', () => {
     const range = { fromDate: '2036-04-01', toDate: '2036-04-30' };
     type Basis = 'cash' | 'accrual';
