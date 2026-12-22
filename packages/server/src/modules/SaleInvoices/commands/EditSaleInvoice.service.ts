@@ -150,6 +150,7 @@ export class EditSaleInvoice {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       saleInvoiceDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Validate the items entries existance.
     await this.itemsEntriesService.validateEntriesIdsExistance(

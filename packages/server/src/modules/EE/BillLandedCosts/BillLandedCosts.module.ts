@@ -16,6 +16,7 @@ import { InventoryCostModule } from '../../InventoryCost/InventoryCost.module';
 import { TransactionLandedCost } from './commands/TransctionLandedCost.service';
 import { ExpenseLandedCost } from './commands/ExpenseLandedCost.service';
 import { BillLandedCost as BillLandedCostService } from './commands/BillLandedCost.service';
+import { TenancyModule } from '../../Tenancy/Tenancy.module';
 import { FeaturesModule } from '../../Features/Features.module';
 import { LandedCostFeatureGuard } from './LandedCostFeatureGuard';
 import { RegisterTenancyModel } from '../../Tenancy/TenancyModels/Tenancy.module';
@@ -23,6 +24,7 @@ import { BillLandedCostsIntegrationModule } from '../../Bills/integrations/BillL
 import { LandedCostsBridgeProvider } from './LandedCostsBridge.provider';
 import { BillLandedCost } from './models/BillLandedCost';
 import { BillLandedCostEntry } from './models/BillLandedCostEntry';
+import { LandedCostSourceStock } from '../../ob/LandedCosts/LandedCostSourceStock.service';
 
 const models = [
   RegisterTenancyModel(BillLandedCost),
@@ -34,6 +36,7 @@ const models = [
     ...models,
     forwardRef(() => InventoryCostModule),
     LedgerModule,
+    TenancyModule,
     FeaturesModule,
     BillLandedCostsIntegrationModule,
   ],
@@ -48,6 +51,7 @@ const models = [
     LandedCostSyncCostTransactions,
     RevertAllocatedLandedCost,
     LandedCostInventoryTransactions,
+    LandedCostSourceStock,
     LandedCostTranasctions,
     LandedCostGLEntriesSubscriber,
     LandedCostInventoryTransactionsSubscriber,

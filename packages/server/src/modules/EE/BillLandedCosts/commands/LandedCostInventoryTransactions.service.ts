@@ -38,7 +38,8 @@ export class LandedCostInventoryTransactions {
         itemId: allocateEntry.entry.itemId,
         direction: 'IN',
         quantity: null,
-        rate: allocateEntry.cost,
+        // In the home currency, as the ledger and the source row below.
+        rate: allocateEntry.cost * (billLandedCost.exchangeRate || 1),
         transactionType: 'LandedCost',
         transactionId: billLandedCost.id,
         entryId: allocateEntry.entryId,

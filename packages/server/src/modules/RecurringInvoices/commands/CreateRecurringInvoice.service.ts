@@ -67,6 +67,7 @@ export class CreateRecurringInvoice {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       recurringInvoiceDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
 
     const tenantMetadata = await this.tenancyContext.getTenantMetadata();

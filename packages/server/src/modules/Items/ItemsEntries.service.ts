@@ -14,6 +14,8 @@ import {
   ACCOUNT_TYPE,
 } from '@/constants/accounts';
 import { billEntryCostMilli } from '@/modules/ob/Billables/Billables.utils';
+import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { hasAccountInOtherCurrency } from '@/modules/ob/Fx/line-account-currency';
 import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
@@ -25,6 +27,7 @@ const ERRORS = {
   ENTRIES_ACCOUNT_REQUIRED: 'ENTRIES_ACCOUNT_REQUIRED',
   ENTRIES_ACCOUNT_NOT_FOUND: 'ENTRIES_ACCOUNT_NOT_FOUND',
   ENTRIES_ACCOUNT_TYPE_INVALID: 'ENTRIES_ACCOUNT_TYPE_INVALID',
+  ENTRIES_ACCOUNT_CURRENCY_INVALID: 'ENTRIES_ACCOUNT_CURRENCY_INVALID',
   ENTRIES_INVENTORY_ITEM_NEGATIVE: 'ENTRIES_INVENTORY_ITEM_NEGATIVE',
 };
 
@@ -45,6 +48,8 @@ export class ItemsEntriesService {
 
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+
+    private readonly tenancyContext: TenancyContext,
   ) {}
 
   /**
@@ -254,10 +259,12 @@ export class ItemsEntriesService {
    * required to post the entry to the ledger.
    * @param {ItemEntryDto[]} entries - Items entries.
    * @param {ItemEntryAccountField} accountField - The account field name.
+   * @param {string} documentCurrency - Currency of the customer or vendor.
    */
   public async validateEntriesItemOrAccount(
     entries: ItemEntryDto[],
     accountField: ItemEntryAccountField,
+    documentCurrency: string,
   ) {
     const accountRequiredEntries = entries.filter((entry) => !entry.itemId);
 
@@ -359,6 +366,20 @@ export class ItemsEntriesService {
         );
       }
     });
+
+    // Evenbooks: an account in another currency would take the document's
+    // amounts as its own.
+    const hasOtherCurrency = await hasAccountInOtherCurrency(
+      accounts,
+      documentCurrency,
+      this.tenancyContext,
+    );
+    if (hasOtherCurrency) {
+      throw new ServiceError(
+        ERRORS.ENTRIES_ACCOUNT_CURRENCY_INVALID,
+        'A line account must be in the currency of the transaction or in the home currency.',
+      );
+    }
   }
 
   /**

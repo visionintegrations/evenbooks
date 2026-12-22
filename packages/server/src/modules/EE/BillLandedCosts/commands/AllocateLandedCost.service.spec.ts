@@ -9,6 +9,7 @@ describe('AllocateLandedCostService', () => {
   let billModel: jest.Mock;
   let billLandedCostModel: jest.Mock;
   let insertGraph: jest.Mock;
+  let sourceStock: { lockItem: jest.Mock; validate: jest.Mock };
   let service: AllocateLandedCostService;
 
   let receiver: Record<string, any>;
@@ -27,6 +28,10 @@ describe('AllocateLandedCostService', () => {
     receiver = { id: 1, itemId: 10, amount: 500, item: { type: 'inventory' } };
     accountType = 'expense';
     insertGraph = jest.fn().mockResolvedValue({ id: 99 });
+    sourceStock = {
+      lockItem: jest.fn().mockResolvedValue(undefined),
+      validate: jest.fn().mockResolvedValue(undefined),
+    };
     uow = {
       withTransaction: jest.fn((callback) => callback({ id: 'trx' })),
     };
@@ -62,6 +67,7 @@ describe('AllocateLandedCostService', () => {
             ),
         }),
       })) as any,
+      sourceStock as any,
     );
   });
 

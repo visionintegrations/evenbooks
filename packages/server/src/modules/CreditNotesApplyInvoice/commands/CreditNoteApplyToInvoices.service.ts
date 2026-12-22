@@ -18,6 +18,7 @@ import { CreditNote } from '@/modules/CreditNotes/models/CreditNote';
 import { CreditNoteAppliedInvoice } from '../models/CreditNoteAppliedInvoice';
 import { CommandCreditNoteDTOTransform } from '@/modules/CreditNotes/commands/CommandCreditNoteDTOTransform.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { fromMilli, toMilli } from '@/modules/ob/Billables/Billables.utils';
 import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { ApplyCreditNoteToInvoicesDto } from '../dtos/ApplyCreditNoteToInvoices.dto';
 
@@ -154,7 +155,8 @@ export class CreditNoteApplyToInvoices {
   };
 
   /**
-   * Validate each invoice has sufficient remaining amount for the applied credit.
+   * Validate each invoice has enough remaining amount for its own part of the
+   * credit, which can be split over several entries.
    * @param {ISaleInvoice[]} invoices
    * @param {ICreditNoteAppliedToInvoice[]} entries
    */
@@ -162,19 +164,18 @@ export class CreditNoteApplyToInvoices {
     invoices: SaleInvoice[],
     entries: ICreditNoteAppliedToInvoice[],
   ) => {
-    const invoiceMap = new Map(invoices.map((inv) => [inv.id, inv]));
-    const invalidEntries = entries.filter((entry) => {
-      const invoice = invoiceMap.get(entry.invoiceId);
-      return (
-        invoice != null &&
-        exceedsDocumentAmount(
-          entry.amount,
-          invoice.dueAmount,
-          invoice.currencyCode,
-        )
+    const invalidInvoices = invoices.filter((invoice) => {
+      const invoiceEntries = entries.filter(
+        (entry) => entry.invoiceId === invoice.id,
+      );
+
+      return exceedsDocumentAmount(
+        fromMilli(sumBy(invoiceEntries, (entry) => toMilli(entry.amount))),
+        invoice.dueAmount,
+        invoice.currencyCode,
       );
     });
-    if (invalidEntries.length > 0) {
+    if (invalidInvoices.length > 0) {
       throw new ServiceError(ERRORS.INVOICES_HAS_NO_REMAINING_AMOUNT);
     }
   };

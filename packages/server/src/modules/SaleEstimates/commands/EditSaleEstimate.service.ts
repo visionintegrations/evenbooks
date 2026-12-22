@@ -93,6 +93,7 @@ export class EditSaleEstimate {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       estimateDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Edits estimate transaction with associated transactions
     // under unit-of-work envirement.

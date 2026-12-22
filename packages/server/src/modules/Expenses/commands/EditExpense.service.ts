@@ -71,6 +71,11 @@ export class EditExpense {
       expenseAccounts,
       paymentAccount.id,
     );
+    // Validate the currency of the expense accounts.
+    await this.validator.validateExpensesAccountsCurrency(
+      expenseAccounts,
+      expenseDTO.currencyCode,
+    );
     // Validate the landed cost lines.
     this.validator.validateLandedCostCategories(expenseDTO, expenseAccounts);
 

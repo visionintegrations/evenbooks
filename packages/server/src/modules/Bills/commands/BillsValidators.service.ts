@@ -1,3 +1,4 @@
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { defaultTo } from 'lodash';
@@ -37,17 +38,36 @@ export class BillsValidators {
   }
 
   /**
-   * Validates the bill amount is bigger than paid amount.
-   * @param {number} billAmount
+   * Validates the bill total, with its tax, discount and adjustment, is not
+   * smaller than the paid amount.
+   * @param {Partial<Bill>} bill - Bill attributes, as built from the DTO.
    * @param {number} paidAmount
    */
   public validateBillAmountBiggerPaidAmount(
-    billAmount: number,
+    bill: Partial<Bill>,
     paidAmount: number,
   ) {
-    if (billAmount < paidAmount) {
+    if (
+      exceedsDocumentAmount(
+        paidAmount,
+        this.getBillTotal(bill),
+        bill.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT);
     }
+  }
+
+  /** The total of a bill that is built from the DTO and not saved yet. */
+  private getBillTotal(bill: Partial<Bill>): number {
+    return Object.assign(new Bill(), {
+      amount: bill.amount,
+      isInclusiveTax: bill.isInclusiveTax,
+      taxAmountWithheld: bill.taxAmountWithheld,
+      discount: defaultTo(bill.discount, 0),
+      discountType: bill.discountType,
+      adjustment: bill.adjustment,
+    }).total;
   }
 
   /**
@@ -56,14 +76,7 @@ export class BillsValidators {
    * @param {Partial<Bill>} bill - Bill attributes, as built from the DTO.
    */
   public validateBillTotalNotNegative(bill: Partial<Bill>) {
-    const { total } = Object.assign(new Bill(), {
-      amount: bill.amount,
-      isInclusiveTax: bill.isInclusiveTax,
-      taxAmountWithheld: bill.taxAmountWithheld,
-      discount: defaultTo(bill.discount, 0),
-      discountType: bill.discountType,
-      adjustment: bill.adjustment,
-    });
+    const total = this.getBillTotal(bill);
 
     // Compared in whole cents, so float noise around zero is not refused.
     if (Math.round(total * 100) < 0) {

@@ -7,6 +7,7 @@ import {
   createCustomer,
   createTaxRate,
   createVendor,
+  enableMultiCurrency,
   expectBalanced,
   expectLegs,
   fetchLegs,
@@ -630,6 +631,33 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
       );
     });
 
+    it('sums the parts of a credit note applied to one invoice', async () => {
+      const { body } = await postInvoice([[INCOME, 100]]).expect(201);
+      const line = await creditLine();
+      const credit = await post('/credit-notes', {
+        customerId,
+        creditNoteDate: '2023-03-02',
+        creditNoteNumber: faker.string.uuid(),
+        open: true,
+        entries: [{ ...line, rate: 200 }],
+        branchId: 1,
+        warehouseId: 1,
+      }).expect(201);
+      const apply = (...amounts: number[]) =>
+        post(`/credit-notes/${credit.body.id}/apply-invoices`, {
+          entries: amounts.map((amount) => ({ invoiceId: body.id, amount })),
+        });
+
+      const refused = await apply(80, 80).expect(400);
+      expect(errorTypes(refused)).toContain('INVOICES_HAS_NO_REMAINING_AMOUNT');
+
+      const exact = await apply(60, 40);
+      expect([exact.status < 300, errorTypes(exact)]).toEqual([true, []]);
+      expect(Number((await load('/sale-invoices', body.id)).due_amount)).toBe(
+        0,
+      );
+    });
+
     it('takes a vendor credit applied to a bill', async () => {
       const { body } = await postBill([[EXPENSE, TOTAL]]).expect(201);
       await payBill(body.id, FIRST).expect(201);
@@ -767,6 +795,145 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
 
       await expectAccepted(invoice.id, body(100, taxed));
       await expectRefused(invoice.id, body(99.99, taxed));
+    });
+  });
+
+  it('edits a bill paid in full with its tax', async () => {
+    const taxRateId = await createTaxRate(10);
+    const body = (rate: number) => ({
+      vendorId,
+      billDate: '2023-03-01',
+      dueDate: '2023-03-01',
+      billNumber: faker.string.alphanumeric(10),
+      open: true,
+      branchId: 1,
+      warehouseId: 1,
+      entries: [
+        {
+          index: 1,
+          costAccountId: id(EXPENSE),
+          quantity: 1,
+          rate,
+          description: 'Line 1',
+          taxRateId,
+        },
+      ],
+    });
+    const edit = (dto: object) =>
+      request(app.getHttpServer())
+        .put(`/bills/${bill.id}`)
+        .set(authHeaders())
+        .send(dto);
+
+    const { body: bill } = await post('/bills', body(100)).expect(201);
+    await post('/bill-payments', {
+      vendorId,
+      paymentAccountId: 1000,
+      paymentDate: '2023-03-02',
+      paymentNumber: faker.string.uuid(),
+      exchangeRate: 1,
+      entries: [{ index: 1, billId: bill.id, paymentAmount: 110 }],
+      branchId: 1,
+    }).expect(201);
+
+    const same = await edit(body(100));
+    expect([same.status, errorTypes(same)]).toEqual([200, []]);
+
+    const refusal = 'BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT';
+    expect(errorTypes(await edit(body(99.99)))).toContain(refusal);
+    // The subtotal still covers the payment, the discounted total does not.
+    const discounted = { ...body(110), discountType: 'amount', discount: 20 };
+    expect(errorTypes(await edit(discounted))).toContain(refusal);
+  });
+
+  describe('Line account in another currency', () => {
+    const INVALID = 'ENTRIES_ACCOUNT_CURRENCY_INVALID';
+    let eurAccountId: number;
+    let eurContacts: { customerId: number; vendorId: number };
+
+    beforeAll(async () => {
+      await enableMultiCurrency();
+      const account = await post('/accounts', {
+        name: `EUR Bank ${faker.string.alphanumeric(8)}`,
+        accountType: 'bank',
+        currencyCode: 'EUR',
+      }).expect(201);
+      eurAccountId = account.body.id;
+      eurContacts = {
+        customerId: await createCustomer('EUR'),
+        vendorId: await createVendor('EUR'),
+      };
+    });
+
+    const line = (field: string, accountId: number) => ({
+      entries: [
+        {
+          index: 1,
+          [field]: accountId,
+          quantity: 1,
+          rate: 100,
+          description: 'Line 1',
+        },
+      ],
+      exchangeRate: 1.1,
+      branchId: 1,
+      warehouseId: 1,
+    });
+    const documents: [string, (contacts: object, accountId: number) => any][] =
+      [
+        [
+          '/sale-invoices',
+          (contacts, accountId) => ({
+            ...contacts,
+            ...line('sellAccountId', accountId),
+            invoiceDate: '2023-03-01',
+            dueDate: '2023-03-01',
+            invoiceNo: faker.string.uuid(),
+            delivered: true,
+          }),
+        ],
+        [
+          '/bills',
+          (contacts, accountId) => ({
+            ...contacts,
+            ...line('costAccountId', accountId),
+            billDate: '2023-03-01',
+            dueDate: '2023-03-01',
+            billNumber: faker.string.alphanumeric(10),
+            open: true,
+          }),
+        ],
+      ];
+
+    it.each(documents)('checks the lines of %s', async (path, document) => {
+      const home = { customerId, vendorId };
+      const refused = await post(path, document(home, eurAccountId));
+      expect(errorTypes(refused)).toContain(INVALID);
+
+      // The document's own currency and the home currency both stay allowed.
+      const code = path === '/bills' ? EXPENSE : INCOME;
+      for (const accountId of [eurAccountId, id(code)]) {
+        const taken = await post(path, document(eurContacts, accountId));
+        expect([taken.status, errorTypes(taken)]).toEqual([201, []]);
+      }
+    });
+
+    it('checks the lines of an expense', async () => {
+      const expense = (currencyCode: string, accountId: number) =>
+        post('/expenses', {
+          exchangeRate: 1,
+          currencyCode,
+          paymentAccountId: 1000,
+          referenceNo: faker.string.alphanumeric(10),
+          publish: true,
+          paymentDate: '2023-03-01',
+          branchId: 1,
+          categories: [{ index: 1, expenseAccountId: accountId, amount: 10 }],
+        });
+      const refused = await expense(await getBaseCurrency(), eurAccountId);
+      expect(errorTypes(refused)).toContain('EXPENSE_ACCOUNT_CURRENCY_INVALID');
+      const taken = await expense(await getBaseCurrency(), id(EXPENSE));
+      expect([taken.status, errorTypes(taken)]).toEqual([201, []]);
     });
   });
 

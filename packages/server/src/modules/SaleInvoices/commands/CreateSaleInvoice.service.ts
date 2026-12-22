@@ -95,6 +95,7 @@ export class CreateSaleInvoice {
     await this.itemsEntriesService.validateEntriesItemOrAccount(
       saleInvoiceDTO.entries,
       'sellAccountId',
+      customer.currencyCode,
     );
     // Transform DTO object to model object.
     const saleInvoiceObj = await this.transformCreateDTOToModel(
