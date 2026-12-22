@@ -4,6 +4,7 @@ import { Account } from '@/modules/Accounts/models/Account.model';
 import { RefundVendorCredit } from '../models/RefundVendorCredit';
 import { VendorCredit } from '@/modules/VendorCredit/models/VendorCredit';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 
 @Injectable()
@@ -59,7 +60,13 @@ export class RefundVendorCreditService {
     vendorCredit: VendorCredit,
     amount: number,
   ) => {
-    if (vendorCredit.creditsRemaining < amount) {
+    if (
+      exceedsDocumentAmount(
+        amount,
+        vendorCredit.creditsRemaining,
+        vendorCredit.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.VENDOR_CREDIT_HAS_NO_CREDITS_REMAINING);
     }
   };

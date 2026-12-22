@@ -2,15 +2,27 @@ import { PaymentReceivedValidators } from '@/modules/PaymentReceived/commands/Pa
 import { BillPaymentValidators } from '@/modules/BillPayments/commands/BillPaymentValidators.service';
 import { CreditNoteApplyToInvoices } from '@/modules/CreditNotesApplyInvoice/commands/CreditNoteApplyToInvoices.service';
 import { ApplyVendorCreditToBillsService } from '@/modules/VendorCreditsApplyBills/command/ApplyVendorCreditToBills.service';
+import { CommandCreditNoteDTOTransform } from '@/modules/CreditNotes/commands/CommandCreditNoteDTOTransform.service';
+import { VendorCreditDTOTransformService } from '@/modules/VendorCredit/commands/VendorCreditDTOTransform.service';
+import { CreateRefundVendorCredit } from '@/modules/VendorCreditsRefund/commands/CreateRefundVendorCredit.service';
+import { RefundVendorCreditService } from '@/modules/VendorCreditsRefund/commands/RefundVendorCredit.service';
 import { exceedsDocumentAmount } from './document-amount';
 
 /** 37.20 left on the document, as floating point subtracts it. */
-const document = { id: 1, dueAmount: 3317.2 - 3280, currencyCode: 'USD' };
+const document = {
+  id: 1,
+  dueAmount: 3317.2 - 3280,
+  creditsRemaining: 3317.2 - 3280,
+  currencyCode: 'USD',
+};
 
 const model = (row: object) =>
   (() => ({ query: () => ({ whereIn: async () => [row] }) })) as any;
 
 const none = undefined as any;
+
+/** The service without its dependencies, which these checks don't use. */
+const make = (Service: any): any => new Service();
 
 const checks: Record<string, (amount: number) => Promise<unknown>> = {
   'invoice payment': (paymentAmount) =>
@@ -42,6 +54,26 @@ const checks: Record<string, (amount: number) => Promise<unknown>> = {
         none,
       ) as any
     ).validateBillsRemainingAmount([document], amount),
+  'credit left on a credit note': async (amount) =>
+    make(CommandCreditNoteDTOTransform).validateCreditRemainingAmount(
+      document,
+      amount,
+    ),
+  'credit left on a vendor credit': async (amount) =>
+    make(VendorCreditDTOTransformService).validateCreditRemainingAmount(
+      document,
+      amount,
+    ),
+  'new vendor credit refund': async (amount) =>
+    make(CreateRefundVendorCredit).validateVendorCreditRemainingCredit(
+      document,
+      amount,
+    ),
+  'vendor credit refund': async (amount) =>
+    make(RefundVendorCreditService).validateVendorCreditRemainingCredit(
+      document,
+      amount,
+    ),
 };
 
 describe('exceedsDocumentAmount', () => {

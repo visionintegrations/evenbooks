@@ -5,6 +5,7 @@ import * as composeAsync from 'async/compose';
 import * as R from 'ramda';
 import { ERRORS } from '../constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { ItemsEntriesService } from '@/modules/Items/ItemsEntries.service';
 import { BranchTransactionDTOTransformer } from '@/modules/Branches/integrations/BranchTransactionDTOTransform';
 import { WarehouseTransactionDTOTransform } from '@/modules/Warehouses/Integrations/WarehouseTransactionDTOTransform';
@@ -143,7 +144,13 @@ export class CommandCreditNoteDTOTransform {
     creditNote: CreditNote,
     amount: number,
   ) => {
-    if (creditNote.creditsRemaining < amount) {
+    if (
+      exceedsDocumentAmount(
+        amount,
+        creditNote.creditsRemaining,
+        creditNote.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.CREDIT_NOTE_HAS_NO_REMAINING_AMOUNT);
     }
   };
