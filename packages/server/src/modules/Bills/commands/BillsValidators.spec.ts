@@ -56,3 +56,27 @@ describe('BillsValidators.validateBillTotalNotNegative', () => {
     expect(() => validate(bill)).not.toThrow();
   });
 });
+
+describe('BillsValidators.validateBillAmountBiggerPaidAmount', () => {
+  const validate = (bill: object, paid: number) =>
+    new (BillsValidators as any)().validateBillAmountBiggerPaidAmount(
+      { amount: 100, currencyCode: 'USD', ...bill },
+      paid,
+    );
+  const refusal = expect.objectContaining({
+    errorType: 'BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT',
+  });
+
+  it('compares the total with its tax, discount and adjustment', () => {
+    expect(() => validate({ taxAmountWithheld: 10 }, 110)).not.toThrow();
+    expect(() => validate({ taxAmountWithheld: 10 }, 110.01)).toThrow(refusal);
+    expect(() =>
+      validate({ discount: 20, discountType: 'amount' }, 80.01),
+    ).toThrow(refusal);
+    expect(() => validate({ adjustment: -20 }, 80)).not.toThrow();
+  });
+
+  it('ignores float noise', () => {
+    expect(() => validate({ amount: 0.3 }, 0.1 + 0.2)).not.toThrow();
+  });
+});

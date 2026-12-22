@@ -5,6 +5,7 @@ import * as composeAsync from 'async/compose';
 import * as R from 'ramda';
 import { ERRORS } from '../constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
+import { fromMilli, toMilli } from '@/modules/ob/Billables/Billables.utils';
 import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { ItemsEntriesService } from '@/modules/Items/ItemsEntries.service';
 import { BranchTransactionDTOTransformer } from '@/modules/Branches/integrations/BranchTransactionDTOTransform';
@@ -165,9 +166,11 @@ export class CommandCreditNoteDTOTransform {
     creditNote: CreditNote,
     newAmount: number,
   ) => {
-    const usedAmount = creditNote.refundedAmount + creditNote.invoicesAmount;
+    const usedAmount = fromMilli(
+      toMilli(creditNote.refundedAmount) + toMilli(creditNote.invoicesAmount),
+    );
 
-    if (newAmount < usedAmount) {
+    if (exceedsDocumentAmount(usedAmount, newAmount, creditNote.currencyCode)) {
       throw new ServiceError(ERRORS.CREDIT_NOTE_AMOUNT_SMALLER_THAN_USED);
     }
   };
