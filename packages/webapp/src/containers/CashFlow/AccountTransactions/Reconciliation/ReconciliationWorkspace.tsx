@@ -147,6 +147,7 @@ export function ReconciliationWorkspace({
       referenceType: transaction.referenceType,
       referenceId: transaction.referenceId,
       index: transaction.index,
+      accountTransactionId: transaction.accountTransactionId ?? undefined,
     }));
 
   const handleSave = () => {

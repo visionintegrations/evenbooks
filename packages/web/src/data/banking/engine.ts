@@ -410,6 +410,7 @@ export const engineBanking: BankingSource = {
         referenceType: t.referenceType,
         referenceId: String(t.referenceId),
         index: Number(t.index ?? 0),
+        accountTransactionId: t.accountTransactionId ? String(t.accountTransactionId) : null,
         date: t.date,
         type: t.transactionTypeLabel ?? t.transactionType ?? t.referenceType,
         refNo: t.referenceNumber ?? t.transactionNumber ?? '',
@@ -494,4 +495,5 @@ const keyBody = (k: ReconcileRowKey) => ({
   referenceType: k.referenceType,
   referenceId: num(k.referenceId),
   index: k.index,
+  ...(k.accountTransactionId ? { accountTransactionId: num(k.accountTransactionId) } : {}),
 });

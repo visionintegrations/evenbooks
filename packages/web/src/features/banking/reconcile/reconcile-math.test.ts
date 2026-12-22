@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ReconcileRow } from '@/data/banking/types';
-import { clearedTotals, isReconcilable, pickedAccountId, sideLabels } from './reconcile-math';
+import { checkedKeys, clearedTotals, isReconcilable, pickedAccountId, sideLabels } from './reconcile-math';
 
 const row = (key: string, payment: number, deposit: number) => ({ key, payment, deposit }) as ReconcileRow;
 const rows = [row('a', 5_000, 0), row('b', 0, 2_000), row('c', 900, 0)];
@@ -19,6 +19,21 @@ describe('clearedTotals', () => {
       depositsCount: 1,
       cleared: 13_000,
     });
+  });
+});
+
+describe('checkedKeys', () => {
+  it('names the ledger row, so one row of a voided pair can be ticked alone', () => {
+    const pair = ['1', '2'].map((id) => ({
+      ...row(`BankDeposit:7:1:${id}`, 0, 2_000),
+      referenceType: 'BankDeposit',
+      referenceId: '7',
+      index: 1,
+      accountTransactionId: id,
+    }));
+    expect(checkedKeys(pair, new Set(['BankDeposit:7:1:2']))).toEqual([
+      { referenceType: 'BankDeposit', referenceId: '7', index: 1, accountTransactionId: '2' },
+    ]);
   });
 });
 

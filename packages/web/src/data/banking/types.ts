@@ -202,6 +202,8 @@ export interface ReconcileRowKey {
   referenceType: string;
   referenceId: string;
   index: number;
+  /** The ledger row: a voided transaction and its reversal share the other three fields. */
+  accountTransactionId: string | null;
 }
 
 export interface ReconcileRow extends ReconcileRowKey {

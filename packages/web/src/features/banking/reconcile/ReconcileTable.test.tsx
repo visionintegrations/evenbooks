@@ -8,6 +8,7 @@ const row = (over: Partial<ReconcileRow>): ReconcileRow => ({
   referenceType: 'Bill',
   referenceId: '1',
   index: 0,
+  accountTransactionId: null,
   date: '2026-11-05',
   type: 'Payment',
   refNo: '10',

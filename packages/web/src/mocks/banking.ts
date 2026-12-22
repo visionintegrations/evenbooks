@@ -216,6 +216,7 @@ function registerRows(rec: MockRec): ReconcileRow[] {
         referenceType: 'BankFeed',
         referenceId: l.id,
         index: 0,
+        accountTransactionId: null,
         key,
         date: l.date,
         type: l.amount < 0 ? 'Expense' : 'Deposit',

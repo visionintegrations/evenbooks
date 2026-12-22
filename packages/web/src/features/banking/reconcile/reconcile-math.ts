@@ -74,7 +74,12 @@ export function clearedTotals(
 export function checkedKeys(rows: ReconcileRow[], checked: ReadonlySet<string>): ReconcileRowKey[] {
   return rows
     .filter((r) => checked.has(r.key))
-    .map(({ referenceType, referenceId, index }) => ({ referenceType, referenceId, index }));
+    .map(({ referenceType, referenceId, index, accountTransactionId }) => ({
+      referenceType,
+      referenceId,
+      index,
+      accountTransactionId,
+    }));
 }
 
 export type ReconcileTab = 'payments' | 'deposits' | 'all';
