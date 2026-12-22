@@ -9,6 +9,11 @@ import { BillLandedCost } from '../models/BillLandedCost';
 import { BaseLandedCostService } from '../BaseLandedCost.service';
 import { billLandedCostEvents } from '../BillLandedCosts.events';
 import { AllocateBillLandedCostDto } from '../dtos/AllocateBillLandedCost.dto';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { ILandedCostTransactionEntry } from '../types/BillLandedCosts.types';
+import { ERRORS } from '../utils';
 
 @Injectable()
 export class AllocateLandedCostService extends BaseLandedCostService {
@@ -23,6 +28,9 @@ export class AllocateLandedCostService extends BaseLandedCostService {
     protected readonly billLandedCostModel: TenantModelProxy<
       typeof BillLandedCost
     >,
+
+    @Inject(Account.name)
+    private readonly accountModel: TenantModelProxy<typeof Account>,
   ) {
     super();
   }
@@ -56,7 +64,7 @@ export class AllocateLandedCostService extends BaseLandedCostService {
     const bill = await this.billModel()
       .query()
       .findById(billId)
-      .withGraphFetched('entries')
+      .withGraphFetched('entries.item')
       .throwIfNotFound();
 
     // Retrieve landed cost transaction or throw not found service error.
@@ -72,6 +80,13 @@ export class AllocateLandedCostService extends BaseLandedCostService {
     );
     // Validates allocate cost items association with the purchase invoice entries.
     this.validateAllocateCostItems(bill.entries, allocateCostDTO.items);
+
+    // Validate the lines the cost moves from and to.
+    await this.validateLandedCostLines(
+      costTransactionEntry,
+      bill,
+      allocateCostDTO,
+    );
 
     // Validate the amount of cost with unallocated landed cost.
     this.validateLandedCostEntryAmount(
@@ -104,5 +119,57 @@ export class AllocateLandedCostService extends BaseLandedCostService {
 
       return billLandedCost;
     });
+  }
+
+  /**
+   * Evenbooks: a landed cost moves an expense into the cost of goods. It is
+   * credited to the source line's account and debited to the receiving lines, so
+   * the source must be a positive line on an expense account, and each receiving
+   * line a positive line of an inventory item or on an expense account. Loan,
+   * asset and tax lines cannot take part.
+   * @param {ILandedCostTransactionEntry} costEntry - Source line.
+   * @param {Bill} bill - Receiving bill, with its entries and their items.
+   * @param {AllocateBillLandedCostDto} allocateCostDTO
+   * @throws {ServiceError}
+   */
+  private async validateLandedCostLines(
+    costEntry: ILandedCostTransactionEntry,
+    bill: Bill,
+    allocateCostDTO: AllocateBillLandedCostDto,
+  ): Promise<void> {
+    const entriesById = new Map(bill.entries.map((entry) => [entry.id, entry]));
+    const costs = allocateCostDTO.items.filter((item) => item.cost !== 0);
+    const receivers = costs.map((item) => entriesById.get(item.entryId));
+
+    if (receivers.some((entry) => !entry)) {
+      throw new ServiceError(ERRORS.LANDED_COST_ITEMS_IDS_NOT_FOUND);
+    }
+    const accountIds = [
+      costEntry.costAccountId,
+      ...receivers
+        .filter((entry) => entry.item?.type !== 'inventory')
+        .map((entry) => entry.costAccountId),
+    ];
+    const accounts = await this.accountModel()
+      .query()
+      .whereIn('id', accountIds.filter(Boolean));
+    const expenseIds = new Set(
+      accounts
+        .filter((account) => account.isRootType(ACCOUNT_ROOT_TYPE.EXPENSE))
+        .map((account) => account.id),
+    );
+    const isValid =
+      costEntry.amount > 0 &&
+      costs.length > 0 &&
+      costs.every((item) => item.cost > 0) &&
+      receivers.every((entry) => entry.amount > 0) &&
+      accountIds.every((accountId) => expenseIds.has(accountId));
+
+    if (!isValid) {
+      throw new ServiceError(
+        ERRORS.LANDED_COST_LINE_INVALID,
+        'A landed cost needs positive amounts, an expense account on the cost line, and inventory items or expense accounts on the receiving lines.',
+      );
+    }
   }
 }

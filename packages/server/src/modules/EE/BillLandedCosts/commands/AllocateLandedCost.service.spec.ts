@@ -1,4 +1,5 @@
 import { AllocateLandedCostService } from './AllocateLandedCost.service';
+import { Account } from '@/modules/Accounts/models/Account.model';
 import { ERRORS } from '../utils';
 import { billLandedCostEvents } from '../BillLandedCosts.events';
 
@@ -10,6 +11,9 @@ describe('AllocateLandedCostService', () => {
   let insertGraph: jest.Mock;
   let service: AllocateLandedCostService;
 
+  let receiver: Record<string, any>;
+  let accountType: string;
+
   const billDTO = {
     transactionType: 'Bill',
     transactionId: 5,
@@ -20,6 +24,8 @@ describe('AllocateLandedCostService', () => {
   };
 
   beforeEach(() => {
+    receiver = { id: 1, itemId: 10, amount: 500, item: { type: 'inventory' } };
+    accountType = 'expense';
     insertGraph = jest.fn().mockResolvedValue({ id: 99 });
     uow = {
       withTransaction: jest.fn((callback) => callback({ id: 'trx' })),
@@ -31,7 +37,7 @@ describe('AllocateLandedCostService', () => {
           withGraphFetched: jest.fn(() => ({
             throwIfNotFound: jest
               .fn()
-              .mockResolvedValue({ id: 7, entries: [{ id: 1, itemId: 10 }] }),
+              .mockResolvedValue({ id: 7, entries: [receiver] }),
           })),
         })),
       })),
@@ -44,6 +50,18 @@ describe('AllocateLandedCostService', () => {
       eventPublisher as any,
       billModel as any,
       billLandedCostModel as any,
+      (() => ({
+        query: () => ({
+          whereIn: async (_column: string, ids: number[]) =>
+            ids.map((id) =>
+              Object.assign(new Account(), {
+                id,
+                accountType:
+                  id === 1019 ? accountType : 'other-current-liability',
+              }),
+            ),
+        }),
+      })) as any,
     );
   });
 
@@ -55,6 +73,7 @@ describe('AllocateLandedCostService', () => {
     } as any);
     jest.spyOn(service, 'getLandedCostEntry').mockResolvedValue({
       id: 9,
+      amount: 500,
       unallocatedCostAmount: 500,
       costAccountId: 1019,
     } as any);
@@ -90,6 +109,7 @@ describe('AllocateLandedCostService', () => {
       .mockResolvedValue({} as any);
     jest.spyOn(service, 'getLandedCostEntry').mockResolvedValue({
       id: 9,
+      amount: 500,
       unallocatedCostAmount: 50,
       costAccountId: 1019,
     } as any);
@@ -108,6 +128,7 @@ describe('AllocateLandedCostService', () => {
       .mockResolvedValue({} as any);
     jest.spyOn(service, 'getLandedCostEntry').mockResolvedValue({
       id: 9,
+      amount: 500,
       unallocatedCostAmount: 500,
       costAccountId: 1019,
     } as any);
@@ -120,5 +141,41 @@ describe('AllocateLandedCostService', () => {
     ).rejects.toMatchObject({
       errorType: ERRORS.LANDED_COST_ITEMS_IDS_NOT_FOUND,
     });
+  });
+
+  it.each([
+    ['a negative cost line', { amount: -500 }, {}, 'expense', 100],
+    ['a cost line on a loan account', {}, {}, 'other-current-liability', 100],
+    ['a cost line on an asset account', {}, {}, 'fixed-asset', 100],
+    ['a negative receiving line', {}, { amount: -500 }, 'expense', 100],
+    [
+      'a receiving line on a loan account',
+      {},
+      { item: null, costAccountId: 2000 },
+      'expense',
+      100,
+    ],
+    ['a negative allocated cost', {}, {}, 'expense', -100],
+  ])('refuses %s', async (_label, source, target, type, cost) => {
+    Object.assign(receiver, target);
+    accountType = type;
+    jest
+      .spyOn(service, 'getLandedCostOrThrowError')
+      .mockResolvedValue({} as any);
+    jest.spyOn(service, 'getLandedCostEntry').mockResolvedValue({
+      id: 9,
+      amount: 500,
+      unallocatedCostAmount: 500,
+      costAccountId: 1019,
+      ...source,
+    } as any);
+
+    await expect(
+      service.allocateLandedCost(
+        { ...billDTO, items: [{ entryId: 1, cost }] } as any,
+        7,
+      ),
+    ).rejects.toMatchObject({ errorType: ERRORS.LANDED_COST_LINE_INVALID });
+    expect(uow.withTransaction).not.toHaveBeenCalled();
   });
 });
