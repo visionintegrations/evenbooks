@@ -7,7 +7,14 @@ import { getSession } from '@/lib/auth/session';
  */
 
 export type MoneyAccountForm =
-  'expense' | 'check' | 'pay-bills' | 'credit-memo-refund' | 'vendor-credit-refund' | 'deposit-refund';
+  | 'expense'
+  | 'check'
+  | 'pay-bills'
+  | 'credit-memo-refund'
+  | 'vendor-credit-refund'
+  | 'deposit-refund'
+  | 'receive-payment'
+  | 'customer-deposit';
 
 interface Choice {
   id: string;
