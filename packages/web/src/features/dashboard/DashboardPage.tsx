@@ -38,9 +38,9 @@ type WidgetId = (typeof WIDGETS)[number]['id'];
 
 const SHORTCUTS = [
   { label: 'Create invoice', to: '/invoices/new', icon: FilePlus2 },
-  { label: 'Record expense', to: '/new/expense', icon: Receipt },
-  { label: 'Receive payment', to: '/new/receive-payment', icon: Wallet },
-  { label: 'Pay bills', to: '/new/pay-bills', icon: Send },
+  { label: 'Record expense', to: '/expenses/new', icon: Receipt },
+  { label: 'Receive payment', to: '/receive-payment', icon: Wallet },
+  { label: 'Pay bills', to: '/pay-bills', icon: Send },
   { label: 'Add bank deposit', to: '/bank-deposits/new', icon: Landmark },
 ];
 
@@ -176,7 +176,7 @@ export function DashboardPage() {
                       privacy={privacy}
                     />
                   ) : (
-                    <Empty text="No expenses this month." to="/new/expense" cta="Record an expense" />
+                    <Empty text="No expenses this month." to="/expenses/new" cta="Record an expense" />
                   )}
                 </Card>
               )}

@@ -60,6 +60,16 @@ export function customerMoneyBar(
   return bar;
 }
 
+/** Delivered, not fully paid. */
+export const isOpenInvoice = (i: InvoiceSummary): boolean => Boolean(i.delivered) && i.balance > 0;
+
+/** Credit not voided and not yet fully applied or refunded. */
+export const isOpenCredit = (m: CreditMemoSummary): boolean => !m.voided && m.remaining > 0;
+
+/** Open and due before `today`. */
+export const isOverdueInvoice = (i: InvoiceSummary, today: string): boolean =>
+  isOpenInvoice(i) && i.dueDate < today;
+
 /**
  * Customers with `overdueBalance` worked out from every invoice (all pages): the open balance of each delivered
  * invoice due before `today`, in the customer's own currency (an invoice is in its customer's currency). The
@@ -74,7 +84,7 @@ export function withOverdueFromInvoices(
   if (!invoices) return [...customers];
   const overdue = new Map<string, number>();
   for (const i of invoices) {
-    if (!i.delivered || i.balance <= 0 || i.dueDate >= today) continue;
+    if (!isOverdueInvoice(i, today)) continue;
     overdue.set(i.customerId, (overdue.get(i.customerId) ?? 0) + i.balance);
   }
   return customers.map((c) => ({ ...c, overdueBalance: overdue.get(c.id) ?? 0 }));

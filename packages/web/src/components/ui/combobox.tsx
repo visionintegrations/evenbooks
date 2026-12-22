@@ -14,6 +14,9 @@ export interface ComboOption {
  * Searchable dropdown with type-ahead and an optional "+ Add new" row (QBO pattern for customer,
  * product/service, account and vendor pickers). ARIA combobox with a listbox popup.
  */
+/** Most options drawn at once. */
+const MAX_VISIBLE = 100;
+
 export function Combobox({
   options,
   value,
@@ -59,13 +62,25 @@ export function Combobox({
       ? options.filter((o) => o.label.toLowerCase().includes(s) || o.sub?.toLowerCase().includes(s))
       : options;
   }, [options, text]);
-  const total = filtered.length + (onAddNew ? 1 : 0);
+  // Thousands of rows make opening and arrow keys slow, so only the first matches are drawn; typing finds the rest.
+  // When the list is cut, an exact name and then names starting with the text come first, so they are never cut off.
+  const visible = useMemo(() => {
+    if (filtered.length <= MAX_VISIBLE) return filtered;
+    const s = (text ?? '').trim().toLowerCase();
+    if (!s) return filtered.slice(0, MAX_VISIBLE);
+    const rank = (o: ComboOption) => {
+      const label = o.label.toLowerCase();
+      return label === s ? 0 : label.startsWith(s) ? 1 : 2;
+    };
+    return [...filtered].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_VISIBLE);
+  }, [filtered, text]);
+  const total = visible.length + (onAddNew ? 1 : 0);
 
   const commit = (index: number) => {
     if (onAddNew && index === 0) {
       onAddNew(text ?? '');
     } else {
-      const opt = filtered[index - (onAddNew ? 1 : 0)];
+      const opt = visible[index - (onAddNew ? 1 : 0)];
       if (opt) onChange(opt.value);
     }
     setText(null);
@@ -150,7 +165,7 @@ export function Combobox({
               <Plus className="size-4" /> Add new{text ? `: ${text}` : ''}
             </li>
           ) : null}
-          {filtered.map((o, i) => {
+          {visible.map((o, i) => {
             const idx = i + (onAddNew ? 1 : 0);
             return (
               <li
@@ -173,6 +188,11 @@ export function Combobox({
             );
           })}
           {filtered.length === 0 ? <li className="px-2 py-1.5 text-sm text-subtle">No matches</li> : null}
+          {filtered.length > visible.length ? (
+            <li role="presentation" className="px-2 py-1.5 text-xs text-subtle">
+              {(filtered.length - visible.length).toLocaleString('en-US')} more. Type to narrow the list.
+            </li>
+          ) : null}
         </ul>
       </PopoverContent>
     </Popover>

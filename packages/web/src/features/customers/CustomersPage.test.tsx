@@ -62,6 +62,20 @@ describe('<CustomersPage /> overdue figures', () => {
             body: { data: page === 1 ? current : page === 2 ? [overdue] : [], pagination: { total: 1001 } },
           };
         }
+        case '/api/credit-notes':
+          // One open credit and one fully used: only the open one is counted.
+          return {
+            body: {
+              credit_notes: [
+                { id: 1, credit_note_number: 'CN-1', customer_id: 1, total: 20, credits_remaining: 20 },
+                { id: 2, credit_note_number: 'CN-2', customer_id: 1, total: 30, credits_remaining: 0 },
+              ],
+              pagination: { total: 2 },
+            },
+          };
+        case '/api/ob/refund-receipts':
+        case '/api/voids':
+          return { body: { data: [] } };
         case '/api/payments-received':
           return { body: { data: [], pagination: { total: 0 } } };
         case '/api/organization/current':
@@ -76,6 +90,10 @@ describe('<CustomersPage /> overdue figures', () => {
     const bar = await screen.findByRole('group', { name: 'Money bar' }, WAIT);
     const overdueButton = await within(bar).findByRole('button', { name: /1 OVERDUE INVOICES/ }, WAIT);
     expect(overdueButton).toHaveTextContent('$345');
+    // 1,001 invoices and one open credit are counted, not the two customers they belong to.
+    expect(
+      await within(bar).findByRole('button', { name: /1002 OPEN INVOICES AND CREDITS/ }, WAIT),
+    ).toBeInTheDocument();
     // The full list is read once: page 2 only by the all-pages query.
     const page2 = calls.filter(
       (c) => c.path === '/api/sale-invoices' && new URLSearchParams(c.search).get('page') === '2',
