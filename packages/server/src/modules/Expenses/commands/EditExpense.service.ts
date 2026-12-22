@@ -67,7 +67,10 @@ export class EditExpense {
     await this.validator.validatePaymentAccountType(paymentAccount);
 
     // Validate expenses accounts type.
-    await this.validator.validateExpensesAccountsType(expenseAccounts);
+    await this.validator.validateExpensesAccountsType(
+      expenseAccounts,
+      paymentAccount.id,
+    );
     // Validate the given expense categories not equal zero.
     this.validator.validateCategoriesNotEqualZero(expenseDTO);
 

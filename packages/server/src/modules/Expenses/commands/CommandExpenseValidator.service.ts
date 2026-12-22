@@ -1,7 +1,7 @@
 import { sumBy, difference } from 'lodash';
 import { Knex } from 'knex';
 import { ERRORS, SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES } from '../constants';
-import { ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { Injectable } from '@nestjs/common';
 import { Expense } from '../models/Expense.model';
@@ -47,19 +47,26 @@ export class CommandExpenseValidator {
   }
 
   /**
-   * Validate expenses accounts type.
+   * Validate the accounts of the expense lines. A check or expense can also pay
+   * down a loan or payroll liability, buy an asset, etc. Receivable and payable
+   * accounts need a contact's document, and the paying account cannot pay itself.
    * @param {Account[]} expensesAccounts
+   * @param {number} paymentAccountId
    * @throws {ServiceError}
    */
-  public validateExpensesAccountsType = (expensesAccounts: Account[]) => {
-    const invalidExpenseAccounts: number[] = [];
-
-    expensesAccounts.forEach((expenseAccount) => {
-      if (!expenseAccount.isRootType(ACCOUNT_ROOT_TYPE.EXPENSE)) {
-        invalidExpenseAccounts.push(expenseAccount.id);
-      }
-    });
-    if (invalidExpenseAccounts.length > 0) {
+  public validateExpensesAccountsType = (
+    expensesAccounts: Account[],
+    paymentAccountId: number,
+  ) => {
+    const hasInvalidAccount = expensesAccounts.some(
+      (account) =>
+        account.id === paymentAccountId ||
+        account.isAccountType([
+          ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
+          ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
+        ]),
+    );
+    if (hasInvalidAccount) {
       throw new ServiceError(ERRORS.EXPENSES_ACCOUNT_HAS_INVALID_TYPE);
     }
   };

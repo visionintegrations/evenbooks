@@ -8,7 +8,7 @@ import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { entriesAmountDiff } from '@/utils/entries-amount-diff';
 import { ItemEntryDto } from '../TransactionItemEntry/dto/ItemEntry.dto';
 import { Account } from '../Accounts/models/Account.model';
-import { ACCOUNT_PARENT_TYPE, ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { ACCOUNT_TYPE } from '@/constants/accounts';
 import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
@@ -302,22 +302,19 @@ export class ItemsEntriesService {
           'The selected account was not found.',
         );
       }
+      // A line can also collect sales tax, buy an asset, repay a loan, etc. The
+      // receivable and payable accounts belong to the document's own total,
+      // and Opening Balance Equity is only for opening balances (handled above).
       if (
-        accountField === 'sellAccountId' &&
-        !account.isRootType(ACCOUNT_ROOT_TYPE.INCOME)
+        account.slug === 'opening-balance-equity' ||
+        account.isAccountType([
+          ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
+          ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
+        ])
       ) {
         throw new ServiceError(
           ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
-          'The sell account must be an income account.',
-        );
-      }
-      if (
-        accountField === 'costAccountId' &&
-        !account.isParentType(ACCOUNT_PARENT_TYPE.EXPENSE)
-      ) {
-        throw new ServiceError(
-          ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
-          'The cost account must be an expense account.',
+          'A line cannot use an accounts receivable, accounts payable or opening balance equity account.',
         );
       }
     });
