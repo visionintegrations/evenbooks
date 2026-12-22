@@ -21751,7 +21751,7 @@ export interface components {
             id: number;
         };
         BankReconciliationTransactionResponseDto: {
-            /** @description Stable transaction key */
+            /** @description Key of the ledger row, unique in the list */
             key: string;
             /** @description Account transaction id */
             accountTransactionId: number | null;
@@ -21845,6 +21845,11 @@ export interface components {
              * @example 1
              */
             index: number;
+            /**
+             * @description Ledger row id (`accountTransactionId` of the listed row). A voided document and its reversal have the same reference and line index; without the id the key means both.
+             * @example 5001
+             */
+            accountTransactionId?: number;
         };
         UpdateBankReconciliationDto: {
             /**

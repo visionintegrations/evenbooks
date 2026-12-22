@@ -31,4 +31,15 @@ export class BankReconciliationTransactionKeyDto {
   @ToNumber()
   @IsInt()
   index?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'Ledger row id (`accountTransactionId` of the listed row). A voided document and its reversal have the same reference and line index; without the id the key means both.',
+    example: 5001,
+    type: Number,
+  })
+  @IsOptional()
+  @ToNumber()
+  @IsInt()
+  accountTransactionId?: number;
 }

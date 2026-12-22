@@ -6,6 +6,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
+import { toTick } from '../reconciliationTicks';
 import { UpdateBankReconciliationDto } from '../dtos/UpdateBankReconciliation.dto';
 import { BankingReconciliationRepository } from '../queries/BankingReconciliationRepository';
 import { BankReconciliationBeginningBalanceService } from './BankReconciliationBeginningBalance.service';
@@ -74,11 +75,7 @@ export class UpdateBankReconciliationService {
 
       const draftTransactions =
         reconciliationDTO.transactions !== undefined
-          ? reconciliationDTO.transactions.map((transaction) => ({
-              referenceType: transaction.referenceType,
-              referenceId: transaction.referenceId,
-              index: Number(transaction.index ?? 0),
-            }))
+          ? reconciliationDTO.transactions.map(toTick)
           : (oldReconciliation.draftTransactions ?? []);
 
       const firstStartDate = await this.repository.getFirstStartDate(

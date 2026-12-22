@@ -1,5 +1,6 @@
 import { ERRORS } from '../constants';
 import { IBankReconciliationTransactionKey } from '../types/BankingReconciliation.types';
+import { resolveTicks } from '../reconciliationTicks';
 import { FinishBankReconciliationService } from './FinishBankReconciliation.service';
 
 const buildQuery = () => {
@@ -68,11 +69,20 @@ describe('FinishBankReconciliationService', () => {
       lockReconciliation: jest.fn().mockResolvedValue(undefined),
       getReconciliationOrThrow: jest.fn().mockResolvedValue(reconciliation),
       getFirstStartDate: jest.fn().mockResolvedValue('2026-11-01'),
-      getUnreconciledTransactions: jest.fn().mockResolvedValue({ rows }),
-      buildTransactionKey: jest.fn(
-        (referenceType, referenceId, index) =>
-          `${referenceType}:${referenceId}:${Number(index ?? 0)}`,
-      ),
+      getUnreconciledTransactions: jest.fn(async ({ selectedKeys }) => {
+        const resolved = resolveTicks(
+          rows.map((row) => ({ ...row, id: row.accountTransactionId })),
+          selectedKeys as IBankReconciliationTransactionKey[],
+        );
+        const ids = resolved.flatMap((r) => r.ids);
+        return {
+          rows: rows.map((row) => ({
+            ...row,
+            isChecked: ids.includes(row.accountTransactionId),
+          })),
+          missingKeys: resolved.filter((r) => !r.ids.length).map((r) => r.tick),
+        };
+      }),
     };
 
     const service = new FinishBankReconciliationService(
@@ -157,6 +167,21 @@ describe('FinishBankReconciliationService', () => {
     ).rejects.toMatchObject({
       errorType: ERRORS.BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO,
       payload: { difference: 40, clearedBalance: 80, endingBalance: 120 },
+    });
+    expect(query.insertGraph).not.toHaveBeenCalled();
+  });
+
+  it('refuses a selection that matches no open row', async () => {
+    const { service, query } = setup();
+    const gone = { ...deposit, referenceId: 99, accountTransactionId: 1099 };
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120,
+        transactions: [deposit, gone],
+      }),
+    ).rejects.toMatchObject({
+      errorType: ERRORS.BANK_RECONCILIATION_TRANSACTIONS_CHANGED,
+      payload: { missingKeys: [gone] },
     });
     expect(query.insertGraph).not.toHaveBeenCalled();
   });

@@ -23,17 +23,15 @@ import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.mo
 import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
 import { ObCreditCardCredit } from '@/modules/ob/CreditCardCredits/models/ObCreditCardCredit.model';
 import { CREDIT_CARD_CREDIT_REFERENCE } from '@/modules/ob/CreditCardCredits/CreditCardCredits.utils';
+import {
+  tickedRowIds,
+  toTick,
+} from '@/modules/BankingReconciliation/reconciliationTicks';
 import { fromMilli, toMilli } from './money';
 import { ReconcileAdjustmentDto } from './dtos/BankFeed.dto';
 
 const ymd = (d: any) =>
   d instanceof Date ? moment(d).format('YYYY-MM-DD') : String(d).slice(0, 10);
-
-const keyOf = (t: {
-  referenceType: string;
-  referenceId: number;
-  index?: number | null;
-}) => `${t.referenceType}:${t.referenceId}:${Number(t.index ?? 0)}`;
 
 /** Ledger rows the reconcile screen reads (the engine excludes cash-basis-only rows). */
 const generalBasis = (q: any) =>
@@ -182,14 +180,6 @@ export class ReconcileExtrasService {
         );
         created.push(posting);
       }
-      const draft = [...(rec.draftTransactions || [])];
-      for (const p of created) {
-        draft.push({
-          referenceType: BANK_FEED_POSTING_REFERENCE,
-          referenceId: p.id,
-          index: 1,
-        });
-      }
       // The new ticks move the stored cleared balance and difference, by the same rule as undo.
       const ticked = created.length
         ? await generalBasis(
@@ -204,6 +194,19 @@ export class ReconcileExtrasService {
               .where('index', 1),
           )
         : [];
+      const draft = [
+        ...(rec.draftTransactions || []),
+        ...created.map((p) =>
+          toTick({
+            referenceType: BANK_FEED_POSTING_REFERENCE,
+            referenceId: p.id,
+            index: 1,
+            accountTransactionId: ticked.find(
+              (r: AccountTransaction) => Number(r.referenceId) === Number(p.id),
+            )?.id,
+          }),
+        ),
+      ];
       const delta = ticked.reduce(
         (a: number, r: AccountTransaction) =>
           a + movementMilli(bank.accountType, r),
@@ -246,46 +249,31 @@ export class ReconcileExtrasService {
     const accountType = rec.account.accountType;
     const movement = (r: AccountTransaction) => movementMilli(accountType, r);
 
-    // Cleared = the links of a finished reconciliation, or the draft ticks of one in progress.
-    let clearedKeys: Set<string>;
-    if (rec.status === BankReconciliationStatus.Reconciled) {
-      const links = await this.linkModel()
-        .query()
-        .where('reconciliationId', rec.id);
-      clearedKeys = new Set(
-        links.map((l) =>
-          keyOf({
-            referenceType: l.referenceType,
-            referenceId: l.referenceId,
-            index: l.transactionIndex,
-          }),
-        ),
-      );
-    } else {
-      clearedKeys = new Set(
-        (rec.draftTransactions || []).map((k: any) => keyOf(k)),
-      );
-    }
-    const allLinks = await this.linkModel()
-      .query()
-      .where('accountId', rec.accountId)
-      .whereNot('reconciliationId', rec.id);
-    const reconciledElsewhere = new Set(
-      allLinks.map((l) =>
-        keyOf({
-          referenceType: l.referenceType,
-          referenceId: l.referenceId,
-          index: l.transactionIndex,
-        }),
-      ),
-    );
-
     const rows = await this.ledgerModel()
       .query()
       .where('accountId', rec.accountId)
       .modify(generalBasis)
       .orderBy('date')
       .orderBy('id');
+    const linkedRowIds = (links: BankReconciliationTransaction[]) =>
+      new Set(links.map((l) => Number(l.accountTransactionId)));
+    const reconciledElsewhere = linkedRowIds(
+      await this.linkModel()
+        .query()
+        .where('accountId', rec.accountId)
+        .whereNot('reconciliationId', rec.id),
+    );
+    // Cleared = the links of a finished reconciliation, or the draft ticks of one in progress.
+    const clearedIds =
+      rec.status === BankReconciliationStatus.Reconciled
+        ? linkedRowIds(
+            await this.linkModel().query().where('reconciliationId', rec.id),
+          )
+        : tickedRowIds(rows, rec.draftTransactions || []);
+    const isElsewhere = (r: { id: number }) =>
+      reconciledElsewhere.has(Number(r.id));
+    const isCleared = (r: { id: number }) =>
+      clearedIds.has(Number(r.id)) && !isElsewhere(r);
     const view = (r: AccountTransaction) => ({
       date: ymd(r.date),
       referenceType: r.referenceType,
@@ -310,19 +298,19 @@ export class ReconcileExtrasService {
       .orderBy('startDate', 'asc')
       .first();
     const firstStart = ymd(first?.startDate ?? rec.startDate);
-    const cleared = rows.filter((r) => clearedKeys.has(keyOf(r as any)));
+    const cleared = rows.filter(isCleared);
     // Voided documents (original + same-date reversal, net zero) are not uncleared items, unless a
     // row of theirs is cleared or reconciled (then both stay so the totals tie out).
     const hidden = hiddenVoidedRefs(
       rows as any[],
       await this.voidedRefs(rows),
-      (r) => clearedKeys.has(keyOf(r)) || reconciledElsewhere.has(keyOf(r)),
+      (r) => isCleared(r) || isElsewhere(r),
     );
     const open = rows.filter(
       (r) =>
         ymd(r.date) >= firstStart &&
-        !clearedKeys.has(keyOf(r as any)) &&
-        !reconciledElsewhere.has(keyOf(r as any)) &&
+        !isCleared(r) &&
+        !isElsewhere(r) &&
         !hidden.has(refOf(r as any)),
     );
     const sum = (list: AccountTransaction[]) =>

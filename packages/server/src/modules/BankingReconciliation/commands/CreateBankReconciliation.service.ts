@@ -12,6 +12,7 @@ import { CreateBankReconciliationDto } from '../dtos/CreateBankReconciliation.dt
 import { BankReconciliationStatus } from '../types/BankingReconciliation.types';
 import { events } from '@/common/events/events';
 import { reconciliationMovement } from '../reconciliationSign';
+import { toTick } from '../reconciliationTicks';
 
 @Injectable()
 export class CreateBankReconciliationService {
@@ -65,11 +66,7 @@ export class CreateBankReconciliationService {
       });
 
       const defaultCheckedRows = rows.filter((row) => row.isBankFeed);
-      const draftTransactions = defaultCheckedRows.map((row) => ({
-        referenceType: row.referenceType,
-        referenceId: row.referenceId,
-        index: row.index,
-      }));
+      const draftTransactions = defaultCheckedRows.map(toTick);
 
       const clearedBalance =
         beginningBalance +

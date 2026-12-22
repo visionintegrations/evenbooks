@@ -19,6 +19,7 @@ import {
 } from '../types/BankingReconciliation.types';
 import { events } from '@/common/events/events';
 import { reconciliationMovement } from '../reconciliationSign';
+import { toTick } from '../reconciliationTicks';
 
 /**
  * Detects MySQL/MariaDB duplicate-key errors.
@@ -120,11 +121,7 @@ export class FinishBankReconciliationService {
 
     const selectedKeys =
       dto.transactions !== undefined
-        ? dto.transactions.map(({ referenceType, referenceId, index }) => ({
-            referenceType,
-            referenceId,
-            index: Number(index ?? 0),
-          }))
+        ? dto.transactions.map(toTick)
         : (reconciliation.draftTransactions ?? []);
 
     return {
@@ -154,42 +151,14 @@ export class FinishBankReconciliationService {
       accountId,
       startDate,
     );
-    const { rows } = await this.repository.getUnreconciledTransactions({
-      accountId,
-      startDate,
-      endDate,
-      firstStartDate,
-      selectedKeys,
-    });
-    return this.resolveSelectedRows(rows, selectedKeys);
-  }
-
-  /**
-   * Matches selection keys to ledger entries and returns one row per account
-   * transaction ID. Throws with all keys that fail to resolve.
-   */
-  private resolveSelectedRows(
-    rows: IBankReconciliationTransactionRow[],
-    selectedKeys: IBankReconciliationTransactionKey[],
-  ) {
-    const rowsByKey = new Map(rows.map((row) => [row.key, row]));
-    const rowsById = new Map<number, IBankReconciliationTransactionRow>();
-    const missingKeys: IBankReconciliationTransactionKey[] = [];
-
-    for (const key of selectedKeys) {
-      const rowKey = this.repository.buildTransactionKey(
-        key.referenceType,
-        key.referenceId,
-        key.index,
-      );
-      const row = rowsByKey.get(rowKey);
-      if (row?.accountTransactionId == null) {
-        missingKeys.push(key);
-      } else {
-        rowsById.set(row.accountTransactionId, row);
-      }
-    }
-
+    const { rows, missingKeys } =
+      await this.repository.getUnreconciledTransactions({
+        accountId,
+        startDate,
+        endDate,
+        firstStartDate,
+        selectedKeys,
+      });
     if (missingKeys.length > 0) {
       throw new ServiceError(
         ERRORS.BANK_RECONCILIATION_TRANSACTIONS_CHANGED,
@@ -197,7 +166,7 @@ export class FinishBankReconciliationService {
         { missingKeys },
       );
     }
-    return Array.from(rowsById.values());
+    return rows.filter((row) => row.isChecked);
   }
 
   /**

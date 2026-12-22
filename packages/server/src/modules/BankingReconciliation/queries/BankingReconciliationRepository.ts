@@ -24,12 +24,14 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { getReconciliationSupport } from '../getReconciliationSupport';
 import { reconciliationMovement } from '../reconciliationSign';
+import { ledgerRowKeyOf, resolveTicks } from '../reconciliationTicks';
 import { ERRORS } from '../constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
   BankReconciliationStatus,
   IBankReconciliationTransactionKey,
   IBankReconciliationTransactionRow,
+  IBankReconciliationTransactionsResult,
 } from '../types/BankingReconciliation.types';
 import { isEmpty } from 'lodash';
 
@@ -275,36 +277,40 @@ export class BankingReconciliationRepository {
   };
 
   /**
-   * Retrieves the reconciliation keys that have already been completed.
+   * Retrieves the ids of the ledger rows held by finished reconciliations.
    */
-  public getCompletedTransactionKeys = async (
+  private getCompletedTransactionIds = async (
     accountId: number,
     trx?: Knex.Transaction,
-  ): Promise<Set<string>> => {
+  ): Promise<Set<number>> => {
     const rows = await this.reconciliationTransactionModel()
       .query(trx)
       .where('accountId', accountId)
-      .select('referenceType', 'referenceId', 'transactionIndex');
+      .select('accountTransactionId');
 
-    return new Set(
-      rows.map((row) =>
-        this.buildTransactionKey(
-          row.referenceType,
-          row.referenceId,
-          row.transactionIndex,
-        ),
-      ),
-    );
+    return new Set(rows.map((row) => Number(row.accountTransactionId)));
   };
 
   /**
-   * Builds a stable key for a ledger line.
+   * Matches the selected keys to the account's ledger rows, listed or not.
    */
-  public buildTransactionKey = (
-    referenceType: string,
-    referenceId: number,
-    index?: number | null,
-  ): string => `${referenceType}:${referenceId}:${Number(index ?? 0)}`;
+  private resolveSelectedKeys = async (
+    accountId: number,
+    selectedKeys: IBankReconciliationTransactionKey[],
+  ) => {
+    if (!selectedKeys.length) return [];
+
+    const ledgerRows = await this.accountTransactionModel()
+      .query()
+      .where('accountId', accountId)
+      .whereIn(
+        ['referenceType', 'referenceId'],
+        selectedKeys.map((key) => [key.referenceType, key.referenceId]) as any,
+      )
+      .where(isCashBasis);
+
+    return resolveTicks(ledgerRows, selectedKeys);
+  };
 
   /**
    * Transforms a raw account transaction to a reconciliation row.
@@ -314,19 +320,14 @@ export class BankingReconciliationRepository {
     status: IBankReconciliationTransactionRow['status'],
     isBankFeed: boolean,
     uncategorizedTransactionIds: number[],
-    selectedKeys: Set<string>,
+    selectedIds: Set<number>,
     startDate: Date | string,
     payeeByRef: Map<string, string | null> = new Map(),
   ): IBankReconciliationTransactionRow => {
     const index = Number(transaction.index ?? 0);
-    const key = this.buildTransactionKey(
-      transaction.referenceType,
-      transaction.referenceId,
-      index,
-    );
 
     return {
-      key,
+      key: ledgerRowKeyOf(transaction),
       accountTransactionId: transaction.id,
       referenceType: transaction.referenceType,
       referenceId: transaction.referenceId,
@@ -349,7 +350,7 @@ export class BankingReconciliationRepository {
       isPreviousOutstanding:
         moment(transaction.date).format(DATE_FORMAT) <
         moment(startDate).format(DATE_FORMAT),
-      isChecked: selectedKeys.has(key),
+      isChecked: selectedIds.has(Number(transaction.id)),
       isReconciled: false,
       uncategorizedTransactionIds,
     };
@@ -518,7 +519,7 @@ export class BankingReconciliationRepository {
     endDate: Date | string;
     firstStartDate?: Date | string;
     selectedKeys?: IBankReconciliationTransactionKey[];
-  }): Promise<{ rows: IBankReconciliationTransactionRow[] }> => {
+  }): Promise<IBankReconciliationTransactionsResult> => {
     const {
       accountId,
       startDate,
@@ -528,13 +529,8 @@ export class BankingReconciliationRepository {
     } = params;
 
     const lowerBound = firstStartDate ?? startDate;
-    const selectedKeysSet = new Set(
-      selectedKeys.map((key) =>
-        this.buildTransactionKey(key.referenceType, key.referenceId, key.index),
-      ),
-    );
 
-    const [transactions, completedKeys] = await Promise.all([
+    const [transactions, completedIds, resolvedKeys] = await Promise.all([
       this.accountTransactionModel()
         .query()
         .where('accountId', accountId)
@@ -545,19 +541,18 @@ export class BankingReconciliationRepository {
           { column: 'date', order: 'asc' },
           { column: 'id', order: 'asc' },
         ]),
-      this.getCompletedTransactionKeys(accountId),
+      this.getCompletedTransactionIds(accountId),
+      this.resolveSelectedKeys(accountId, selectedKeys),
     ]);
 
     const filteredTransactions = transactions.filter(
-      (transaction) =>
-        !completedKeys.has(
-          this.buildTransactionKey(
-            transaction.referenceType,
-            transaction.referenceId,
-            transaction.index,
-          ),
-        ),
+      (transaction) => !completedIds.has(Number(transaction.id)),
     );
+    const listedIds = new Set(filteredTransactions.map((t) => Number(t.id)));
+    const selectedIds = new Set(resolvedKeys.flatMap(({ ids }) => ids));
+    const missingKeys = resolvedKeys
+      .filter(({ ids }) => !ids.some((id) => listedIds.has(id)))
+      .map(({ tick }) => tick);
 
     const bankFeedMaps = await this.getBankFeedMaps(filteredTransactions);
     const payeeByRef = await this.getPayeeMap(filteredTransactions);
@@ -585,13 +580,13 @@ export class BankingReconciliationRepository {
         status,
         isBankFeed,
         Array.from(new Set(uncategorizedTransactionIds)),
-        selectedKeysSet,
+        selectedIds,
         startDate,
         payeeByRef,
       );
     });
 
-    return { rows };
+    return { rows, missingKeys };
   };
 
   /**
@@ -609,7 +604,7 @@ export class BankingReconciliationRepository {
 
     const bankFeedMaps = await this.getBankFeedMaps(transactions);
     const payeeByRef = await this.getPayeeMap(transactions);
-    const noSelectedKeys = new Set<string>();
+    const noSelectedIds = new Set<number>();
 
     const rows = links
       .map((link) => {
@@ -638,7 +633,7 @@ export class BankingReconciliationRepository {
           status,
           categorized.length > 0 || matched.length > 0,
           Array.from(new Set(uncategorizedTransactionIds)),
-          noSelectedKeys,
+          noSelectedIds,
           reconciliation.startDate,
           payeeByRef,
         );
@@ -654,7 +649,11 @@ export class BankingReconciliationRepository {
     return rows.sort((a, b) => {
       const dateDifference =
         moment(a.date).valueOf() - moment(b.date).valueOf();
-      return dateDifference !== 0 ? dateDifference : a.index - b.index;
+      if (dateDifference !== 0) return dateDifference;
+      return (
+        a.index - b.index ||
+        Number(a.accountTransactionId) - Number(b.accountTransactionId)
+      );
     });
   };
 

@@ -8,6 +8,7 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
+import { toTick } from '../reconciliationTicks';
 import { UndoBankReconciliationDto } from '../dtos/UndoBankReconciliation.dto';
 import { BankingReconciliationRepository } from '../queries/BankingReconciliationRepository';
 import { BankReconciliationStatus } from '../types/BankingReconciliation.types';
@@ -91,11 +92,13 @@ export class UndoBankReconciliationService {
           });
       }
       const transactionKeys = (reconciliation.transactions ?? []).map(
-        (transaction) => ({
-          referenceType: transaction.referenceType,
-          referenceId: transaction.referenceId,
-          index: transaction.transactionIndex,
-        }),
+        (transaction) =>
+          toTick({
+            referenceType: transaction.referenceType,
+            referenceId: transaction.referenceId,
+            index: transaction.transactionIndex,
+            accountTransactionId: transaction.accountTransactionId,
+          }),
       );
 
       await this.reconciliationTransactionModel()

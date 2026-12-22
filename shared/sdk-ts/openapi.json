@@ -64907,7 +64907,7 @@
         "properties": {
           "key": {
             "type": "string",
-            "description": "Stable transaction key"
+            "description": "Key of the ledger row, unique in the list"
           },
           "accountTransactionId": {
             "type": "number",
@@ -65159,6 +65159,11 @@
             "description": "Ledger line index within the reference",
             "example": 1,
             "default": 0
+          },
+          "accountTransactionId": {
+            "type": "number",
+            "description": "Ledger row id (`accountTransactionId` of the listed row). A voided document and its reversal have the same reference and line index; without the id the key means both.",
+            "example": 5001
           }
         },
         "required": [

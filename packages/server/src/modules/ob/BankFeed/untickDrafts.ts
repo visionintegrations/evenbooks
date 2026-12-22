@@ -2,6 +2,7 @@ import { Knex } from 'knex';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
 import { BankReconciliationStatus } from '@/modules/BankingReconciliation/types/BankingReconciliation.types';
+import { tickedRowIds } from '@/modules/BankingReconciliation/reconciliationTicks';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import {
   draftTotalsAfter,
@@ -41,17 +42,18 @@ export async function untickDocumentFromDrafts(
       referenceId,
     );
     if (!removed.length) continue;
-    const removedIndexes = new Set(removed.map((k) => Number(k.index ?? 0)));
-    const rows = await models
+    const ledgerRows = await models
       .ledgerModel()
       .query(trx)
       .where('accountId', rec.accountId)
       .where('referenceType', referenceType)
       .where('referenceId', referenceId);
-    const delta = rows
+    const rows = ledgerRows
       .filter((r) => Number(r.accountId) === Number(rec.accountId))
-      .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
-      .filter((r: any) => r.basis !== 'cash')
+      .filter((r: any) => r.basis !== 'cash');
+    const removedIds = tickedRowIds(rows, removed);
+    const delta = rows
+      .filter((r) => removedIds.has(Number(r.id)))
       .reduce((a, r) => a + movementMilli(rec.account.accountType, r), 0);
     await models
       .reconciliationModel()
