@@ -181,10 +181,14 @@ export class BillPaymentCashGL {
     const billExchangeRate = defaultTo(bill.exchangeRate, 1);
 
     return billEntries
-      .filter((item) => item.taxAmount > 0)
+      .filter((item) => item.taxAmount)
       .map((item, index) => ({
         ...this.cashEntriesCommonEntry,
-        debit: item.taxAmount * billExchangeRate * ratio,
+        // A negative line reverses its tax: posted to the opposite side.
+        debit:
+          item.taxAmount > 0 ? item.taxAmount * billExchangeRate * ratio : 0,
+        credit:
+          item.taxAmount < 0 ? -item.taxAmount * billExchangeRate * ratio : 0,
         accountId: this.taxPayableAccountId,
         index: billEntries.length + index + 2,
         accountNormal: AccountNormal.CREDIT,

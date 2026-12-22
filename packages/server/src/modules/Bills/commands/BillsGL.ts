@@ -161,10 +161,13 @@ export class BillGL {
    */
   private getBillTaxEntry(entry: ItemEntry, index: number): ILedgerEntry {
     const commonJournalMeta = this.billCommonEntry;
+    const taxLocal = entry.taxAmount * (this.bill.exchangeRate || 1);
 
     return {
       ...commonJournalMeta,
-      debit: entry.taxAmount * (this.bill.exchangeRate || 1),
+      // A negative line reverses its tax: posted to the opposite side.
+      debit: taxLocal > 0 ? taxLocal : 0,
+      credit: taxLocal < 0 ? -taxLocal : 0,
       index,
       indexGroup: 30,
       accountId: this.taxPayableAccountId,
@@ -181,7 +184,7 @@ export class BillGL {
    */
   private getBillTaxEntries = (): ILedgerEntry[] => {
     return this.bill.entries
-      .filter((entry) => entry.taxAmount > 0)
+      .filter((entry) => entry.taxAmount)
       .map((entry, index) => this.getBillTaxEntry(entry, index));
   };
 

@@ -188,10 +188,18 @@ export class PaymentReceivedCashGL {
     const invoiceEntries = invoice.entries || [];
 
     return invoiceEntries
-      .filter((item) => item.taxAmount > 0)
+      .filter((item) => item.taxAmount)
       .map((item, index) => ({
         ...this.cashEntriesCommonEntry,
-        credit: item.taxAmount * invoice.exchangeRate * ratio,
+        // A negative line reverses its tax: posted to the opposite side.
+        credit:
+          item.taxAmount > 0
+            ? item.taxAmount * invoice.exchangeRate * ratio
+            : 0,
+        debit:
+          item.taxAmount < 0
+            ? -item.taxAmount * invoice.exchangeRate * ratio
+            : 0,
         accountId: this.taxPayableAccountId,
         index: invoiceEntries.length + index + 2,
         accountNormal: AccountNormal.CREDIT,

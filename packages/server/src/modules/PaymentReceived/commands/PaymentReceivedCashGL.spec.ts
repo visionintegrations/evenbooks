@@ -242,4 +242,24 @@ describe('PaymentReceivedCashGL', () => {
     expect(totalDebit).toBeCloseTo(totalCredit, 2);
     expect(findEntry(entries, 100).debit).toBe(825);
   });
+
+  it('debits the tax of a negative line, in proportion to the payment', () => {
+    const invoice = buildInvoice([
+      buildItemEntry({ totalExcludingTax: 1000, taxAmount: 100 }),
+      buildItemEntry({ totalExcludingTax: -200, taxAmount: -20 }),
+      buildItemEntry({ totalExcludingTax: 50, taxAmount: 0 }),
+    ]);
+    const payment = buildPayment();
+    payment.entries = [buildPaymentEntry(invoice, 465)] as any;
+    const entries = buildGL(payment).GLEntries();
+    const taxes = entries.filter((entry) => entry.accountId === 200);
+
+    expect(taxes.map(({ debit, credit }) => [debit, credit])).toEqual([
+      [0, 50],
+      [10, 0],
+    ]);
+    const total = (side: 'debit' | 'credit') =>
+      entries.reduce((sum, entry) => sum + entry[side], 0);
+    expect(total('debit')).toBeCloseTo(total('credit'), 2);
+  });
 });

@@ -162,4 +162,31 @@ describe('BillPaymentCashGL', () => {
 
     expect(entries).toHaveLength(0);
   });
+
+  it('credits the tax of a negative line, in proportion to the payment', () => {
+    const line = (totalExcludingTax: number, taxAmount: number) => ({
+      totalExcludingTax,
+      taxAmount,
+      costAccountId: 200,
+    });
+    const billPayment = buildBillPayment({
+      entries: [
+        {
+          paymentAmount: 465,
+          bill: buildBill({
+            totalLocal: 930,
+            entries: [line(1000, 100), line(-200, -20), line(50, 0)],
+          }),
+        },
+      ],
+    });
+    const entries = buildLedger(billPayment).getEntries();
+    const taxes = entries.filter((entry) => entry.accountId === 1);
+
+    expect(taxes.map(({ debit, credit }) => [debit, credit])).toEqual([
+      [50, 0],
+      [0, 10],
+    ]);
+    expect(sumBy(entries, 'debit')).toBeCloseTo(sumBy(entries, 'credit'), 2);
+  });
 });
