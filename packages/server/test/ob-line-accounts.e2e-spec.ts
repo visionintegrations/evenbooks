@@ -326,6 +326,21 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
       expect(errorTypes(edited)).toContain('BILL_TOTAL_NEGATIVE');
     });
 
+    it('refuses an invoice below zero on create', async () => {
+      const refused = await postInvoice([
+        [INCOME, 100],
+        [INCOME, -100.01],
+      ]).expect(400);
+      expect(errorTypes(refused)).toContain(
+        'INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT',
+      );
+
+      await postInvoice([
+        [INCOME, 100],
+        [INCOME, -100],
+      ]).expect(201);
+    });
+
     it('refuses a negative line on a stock item', async () => {
       const item = await post('/items', {
         name: faker.string.uuid(),

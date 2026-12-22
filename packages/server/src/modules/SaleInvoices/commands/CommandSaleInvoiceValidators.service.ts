@@ -60,6 +60,27 @@ export class CommandSaleInvoiceValidators {
   }
 
   /**
+   * Evenbooks: negative lines, a discount or an adjustment must not take a new
+   * invoice's total below zero; money owed to the customer is a credit note.
+   * @param {Partial<SaleInvoice>} invoice - Invoice attributes, as built from the DTO.
+   */
+  public validateInvoiceTotalNotNegative(invoice: Partial<SaleInvoice>) {
+    const { total } = Object.assign(new SaleInvoice(), {
+      balance: invoice.balance,
+      isInclusiveTax: invoice.isInclusiveTax,
+      taxAmountWithheld: invoice.taxAmountWithheld,
+      discount: invoice.discount ?? 0,
+      discountType: invoice.discountType,
+      adjustment: invoice.adjustment,
+    });
+
+    // Compared in whole cents, so float noise around zero is not refused.
+    if (Math.round(total * 100) < 0) {
+      throw new ServiceError(ERRORS.INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT);
+    }
+  }
+
+  /**
    * Validate the invoice number require.
    * @param {ISaleInvoice} saleInvoiceObj
    */

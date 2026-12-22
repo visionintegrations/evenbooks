@@ -102,6 +102,9 @@ export class CreateSaleInvoice {
       saleInvoiceDTO,
       trx,
     );
+    // Evenbooks: validate the invoice total is not below zero.
+    this.validators.validateInvoiceTotalNotNegative(saleInvoiceObj);
+
     // Validate sale invoice number uniquiness.
     if (saleInvoiceObj.invoiceNo) {
       await this.validators.validateInvoiceNumberUnique(
