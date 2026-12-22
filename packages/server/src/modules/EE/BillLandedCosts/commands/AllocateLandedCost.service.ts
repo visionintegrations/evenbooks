@@ -14,6 +14,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { ACCOUNT_ROOT_TYPE, ACCOUNT_TYPE } from '@/constants/accounts';
 import { ILandedCostTransactionEntry } from '../types/BillLandedCosts.types';
 import { ERRORS } from '../utils';
+import { LandedCostSourceStock } from '@/modules/ob/LandedCosts/LandedCostSourceStock.service';
 
 @Injectable()
 export class AllocateLandedCostService extends BaseLandedCostService {
@@ -31,6 +32,7 @@ export class AllocateLandedCostService extends BaseLandedCostService {
 
     @Inject(Account.name)
     private readonly accountModel: TenantModelProxy<typeof Account>,
+    private readonly sourceStock: LandedCostSourceStock,
   ) {
     super();
   }
@@ -103,6 +105,11 @@ export class AllocateLandedCostService extends BaseLandedCostService {
     // Saves landed cost transactions with associated tranasctions under
     // unit-of-work eniverment.
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      const sourceItemId = costTransactionEntry.inventoryItemId;
+
+      if (sourceItemId) {
+        await this.sourceStock.lockItem(sourceItemId, trx);
+      }
       // Save the bill landed cost model.
       const billLandedCost = await this.billLandedCostModel()
         .query(trx)
@@ -116,6 +123,11 @@ export class AllocateLandedCostService extends BaseLandedCostService {
         costTransactionEntry,
         trx,
       } as IAllocatedLandedCostCreatedPayload);
+
+      // Evenbooks: the stock left of the source item must carry the amount.
+      if (sourceItemId) {
+        await this.sourceStock.validate(sourceItemId, billLandedCost.id, trx);
+      }
 
       return billLandedCost;
     });
