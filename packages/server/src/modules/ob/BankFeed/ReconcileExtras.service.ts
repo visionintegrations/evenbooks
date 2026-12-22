@@ -12,7 +12,12 @@ import { BankFeedError, bankFeedError } from './BankFeed.errors';
 import { BankFeedCommonService } from './BankFeedCommon.service';
 import { BankFeedPostingService } from './BankFeedPosting.service';
 import { BANK_FEED_POSTING_REFERENCE } from './posting.utils';
-import { draftTotalsAfter, hiddenVoidedRefs, refOf } from './reconcile.utils';
+import {
+  draftTotalsAfter,
+  hiddenVoidedRefs,
+  movementMilli,
+  refOf,
+} from './reconcile.utils';
 import { ObBankFeedPosting } from './models/ObBankFeedPosting.model';
 import { ObBankDeposit } from '@/modules/ob/BankDeposits/models/ObBankDeposit.model';
 import { BANK_DEPOSIT_REFERENCE } from '@/modules/ob/BankDeposits/BankDeposits.utils';
@@ -105,7 +110,8 @@ export class ReconcileExtrasService {
   }
 
   /**
-   * Service charge: Dr expense / Cr bank. Interest earned: Dr bank / Cr income. Both dated within the
+   * Service charge: Dr expense / Cr account. Interest earned: Dr account / Cr income. The account is a
+   * bank account or a credit card (a charge then adds to the amount owed). Both dated within the
    * statement period and ticked as cleared in the in-progress reconciliation.
    */
   public addAdjustments(reconciliationId: number, dto: ReconcileAdjustmentDto) {
@@ -200,7 +206,7 @@ export class ReconcileExtrasService {
         : [];
       const delta = ticked.reduce(
         (a: number, r: AccountTransaction) =>
-          a + toMilli(r.debit) - toMilli(r.credit),
+          a + movementMilli(bank.accountType, r),
         0,
       );
       await this.reconciliationModel()
@@ -225,6 +231,9 @@ export class ReconcileExtrasService {
   /**
    * Reconciliation report (QuickBooks layout): summary, cleared payments and deposits, uncleared
    * items as of the statement date and after it. Amounts in base currency.
+   * Balances and signed amounts follow the statement. `paymentsCleared` are the credit lines (payments of a
+   * bank account, charges of a card) and `depositsCleared` the debit lines (deposits, or payments and
+   * credits of a card); both totals are positive.
    */
   public async report(reconciliationId: number) {
     const rec = await this.reconciliationModel()
@@ -234,6 +243,8 @@ export class ReconcileExtrasService {
     if (!rec)
       throw bankFeedError(BankFeedError.BANK_FEED_RECONCILIATION_NOT_FOUND);
     const endDate = ymd(rec.endDate);
+    const accountType = rec.account.accountType;
+    const movement = (r: AccountTransaction) => movementMilli(accountType, r);
 
     // Cleared = the links of a finished reconciliation, or the draft ticks of one in progress.
     let clearedKeys: Set<string>;
@@ -289,7 +300,7 @@ export class ReconcileExtrasService {
       ),
       referenceNo: r.referenceNumber ?? r.transactionNumber ?? null,
       note: r.note ?? null,
-      amount: fromMilli(toMilli(r.debit) - toMilli(r.credit)),
+      amount: fromMilli(movement(r)),
     });
     // Rows before the account's first reconciliation are its opening balance, not uncleared items.
     const first = await this.reconciliationModel()
@@ -315,7 +326,7 @@ export class ReconcileExtrasService {
         !hidden.has(refOf(r as any)),
     );
     const sum = (list: AccountTransaction[]) =>
-      list.reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
+      list.reduce((a, r) => a + movement(r), 0);
     const payments = cleared.filter(
       (r) => toMilli(r.credit) > toMilli(r.debit),
     );
@@ -331,7 +342,8 @@ export class ReconcileExtrasService {
       reconciliation: {
         id: rec.id,
         accountId: rec.accountId,
-        accountName: (rec as any).account?.name ?? null,
+        accountName: rec.account.name ?? null,
+        accountType,
         status: rec.status,
         startDate: ymd(rec.startDate),
         endDate,
@@ -341,11 +353,11 @@ export class ReconcileExtrasService {
         beginningBalance: fromMilli(beginning),
         paymentsCleared: {
           count: payments.length,
-          total: fromMilli(-sum(payments)),
+          total: fromMilli(Math.abs(sum(payments))),
         },
         depositsCleared: {
           count: deposits.length,
-          total: fromMilli(sum(deposits)),
+          total: fromMilli(Math.abs(sum(deposits))),
         },
         clearedBalance: fromMilli(clearedBalance),
         statementEndingBalance:

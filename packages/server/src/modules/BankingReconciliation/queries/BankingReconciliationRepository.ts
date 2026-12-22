@@ -23,6 +23,7 @@ import { BankReconciliationTransaction } from '../models/BankReconciliationTrans
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { getReconciliationSupport } from '../getReconciliationSupport';
+import { reconciliationMovement } from '../reconciliationSign';
 import { ERRORS } from '../constants';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import {
@@ -218,12 +219,14 @@ export class BankingReconciliationRepository {
   };
 
   /**
-   * Retrieves the account balance before the given date.
+   * Retrieves the account balance before the given date, as its statement shows
+   * it: money held on a bank account, the amount owed on a credit card.
    */
   public getLedgerBalanceBefore = async (
     accountId: number,
     date: Date | string,
   ): Promise<number> => {
+    const account = await this.getAccount(accountId);
     const result = await this.accountTransactionModel()
       .query()
       .where('accountId', accountId)
@@ -233,7 +236,10 @@ export class BankingReconciliationRepository {
       .sum('credit as credit')
       .first();
 
-    return Number(result?.debit ?? 0) - Number(result?.credit ?? 0);
+    return reconciliationMovement(account.accountType, {
+      debit: result?.debit,
+      credit: result?.credit,
+    });
   };
 
   /**

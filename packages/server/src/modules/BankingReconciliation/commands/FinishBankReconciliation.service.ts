@@ -24,6 +24,7 @@ import { events } from '@/common/events/events';
  */
 const isDuplicateEntryError = (error: any): boolean =>
   error?.code === 'ER_DUP_ENTRY' || error?.errno === 1062;
+import { reconciliationMovement } from '../reconciliationSign';
 
 @Injectable()
 export class FinishBankReconciliationService {
@@ -66,6 +67,7 @@ export class FinishBankReconciliationService {
         trx,
       );
       const balances = this.calculateValidatedBalances(
+        reconciliation.account.accountType,
         reconciliation.beginningBalance,
         endingBalance,
         selectedRows,
@@ -197,16 +199,17 @@ export class FinishBankReconciliationService {
   }
 
   /**
-   * Adds the selected entries’ net debits to the beginning balance and rejects
+   * Adds the selected entries’ net movement to the beginning balance and rejects
    * a difference from the statement ending balance that exceeds the tolerance.
    */
   private calculateValidatedBalances(
+    accountType: string,
     beginningBalance: number,
     endingBalance: number,
     rows: IBankReconciliationTransactionRow[],
   ) {
     const netMovement = rows.reduce(
-      (total, row) => total + ((row.debit ?? 0) - (row.credit ?? 0)),
+      (total, row) => total + reconciliationMovement(accountType, row),
       0,
     );
     const clearedBalance = Number(beginningBalance) + netMovement;

@@ -11,6 +11,7 @@ import { BankingReconciliationRepository } from '../queries/BankingReconciliatio
 import { BankReconciliationBeginningBalanceService } from './BankReconciliationBeginningBalance.service';
 import { BankReconciliationValidator } from './BankReconciliationValidator.service';
 import { events } from '@/common/events/events';
+import { reconciliationMovement } from '../reconciliationSign';
 
 @Injectable()
 export class UpdateBankReconciliationService {
@@ -95,7 +96,15 @@ export class UpdateBankReconciliationService {
         beginningBalance +
         rows
           .filter((row) => row.isChecked)
-          .reduce((total, row) => total + (row.debit - row.credit), 0);
+          .reduce(
+            (total, row) =>
+              total +
+              reconciliationMovement(
+                oldReconciliation.account.accountType,
+                row,
+              ),
+            0,
+          );
 
       const endingBalance =
         reconciliationDTO.endingBalance ?? oldReconciliation.endingBalance;

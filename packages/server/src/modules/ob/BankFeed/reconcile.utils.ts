@@ -1,5 +1,6 @@
 /** Evenbooks C1 reconcile helpers (pure, unit-tested). */
 
+import { reconciliationMovement } from '@/modules/BankingReconciliation/reconciliationSign';
 import { fromMilli, toMilli } from './money';
 
 export interface RefRow {
@@ -37,6 +38,16 @@ export function hiddenVoidedRefs<T extends RefRow>(
   for (const ref of kept) hidden.delete(ref);
   return hidden;
 }
+
+/** What a ledger line adds to its account's statement balance, in thousandths. */
+export const movementMilli = (
+  accountType: string,
+  row: { debit?: number | null; credit?: number | null },
+): number =>
+  reconciliationMovement(accountType, {
+    debit: toMilli(row.debit),
+    credit: toMilli(row.credit),
+  });
 
 /** Splits a reconcile draft into the ticks to keep and the ticks of the given document. */
 export function untickReference<T extends DraftKey>(

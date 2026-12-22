@@ -28,7 +28,7 @@ describe('CashflowAccountTransformer', () => {
     ['bank', 'USD', true],
     ['bank', 'EUR', false],
     ['cash', 'USD', false],
-    ['credit-card', 'USD', false],
+    ['credit-card', 'USD', true],
   ] as const)(
     'returns reconciliation support for %s in %s',
     (accountType, currencyCode, supported) => {

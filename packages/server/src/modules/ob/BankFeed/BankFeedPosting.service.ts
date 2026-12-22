@@ -18,6 +18,7 @@ import { UnmatchMatchedBankTransaction } from '@/modules/BankingMatching/command
 import { MatchBankTransactions } from '@/modules/BankingMatching/commands/MatchTransactions';
 import { MatchTransactionEntryDto } from '@/modules/BankingMatching/dtos/MatchBankTransaction.dto';
 import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
+import { movementMilli } from './reconcile.utils';
 import { BankReconciliationStatus } from '@/modules/BankingReconciliation/types/BankingReconciliation.types';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { events } from '@/common/events/events';
@@ -416,7 +417,8 @@ export class BankFeedPostingService {
       .query(trx)
       .whereIn('accountId', accountIds)
       .where('status', BankReconciliationStatus.InProgress)
-      .forUpdate();
+      .forUpdate()
+      .withGraphFetched('account');
     for (const rec of drafts) {
       const { kept, removed } = untickReference(
         rec.draftTransactions,
@@ -433,7 +435,7 @@ export class BankFeedPostingService {
       const delta = rows
         .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
         .filter((r: any) => r.basis !== 'cash')
-        .reduce((a, r) => a + toMilli(r.debit) - toMilli(r.credit), 0);
+        .reduce((a, r) => a + movementMilli(rec.account.accountType, r), 0);
       await this.reconciliationModel()
         .query(trx)
         .findById(rec.id)

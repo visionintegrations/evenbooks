@@ -16,6 +16,7 @@ const buildQuery = () => {
 describe('FinishBankReconciliationService', () => {
   const setup = (
     draftTransactions: IBankReconciliationTransactionKey[] | null = null,
+    accountType = 'bank',
   ) => {
     const trx = {} as any;
     const query = buildQuery();
@@ -29,6 +30,7 @@ describe('FinishBankReconciliationService', () => {
     const reconciliation = {
       id: 1,
       accountId: 5,
+      account: { accountType },
       startDate: '2026-11-01',
       endDate: '2026-11-30',
       beginningBalance: 100,
@@ -131,6 +133,32 @@ describe('FinishBankReconciliationService', () => {
     referenceId: 11,
     index: 0,
   };
+
+  it('decreases the amount owed on a card by payments and credits', async () => {
+    const { service, query } = setup(null, 'credit-card');
+    await service.finishBankReconciliation(1, {
+      endingBalance: 80,
+      transactions: [deposit],
+    });
+    expect(query.patchAndFetchById).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ clearedBalance: 80, difference: 0 }),
+    );
+  });
+
+  it('refuses to finish a card with the bank sign', async () => {
+    const { service, query } = setup(null, 'credit-card');
+    await expect(
+      service.finishBankReconciliation(1, {
+        endingBalance: 120,
+        transactions: [deposit],
+      }),
+    ).rejects.toMatchObject({
+      errorType: ERRORS.BANK_RECONCILIATION_DIFFERENCE_NOT_ZERO,
+      payload: { difference: 40, clearedBalance: 80, endingBalance: 120 },
+    });
+    expect(query.insertGraph).not.toHaveBeenCalled();
+  });
 
   it.each(['request', 'draft'])(
     'checks the balance with a repeated %s selection counted once',

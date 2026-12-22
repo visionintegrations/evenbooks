@@ -72,6 +72,7 @@ export interface IBankReconciliationTransactionsResult {
 export interface IBankReconciliationMeta {
   accountId: number;
   accountName: string;
+  accountType: string;
   currencyCode: string;
   accountAmount: number;
   bankBalance: number | null;
