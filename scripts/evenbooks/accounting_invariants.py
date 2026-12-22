@@ -2473,34 +2473,42 @@ def c1u2_checks():
     call("PUT", "/settings", {"options": [{"group": "features", "key": "landed_cost", "value": 1}]}, auth)
     try:
         inv_acct = acct("Inventory Asset")
-        it = call("POST", "/items", {"name": f"C1U2 Crate {tag}", "type": "inventory", "sellable": True,
-                                     "purchasable": True, "sellPrice": 90, "costPrice": 50,
-                                     "sellAccountId": acct("Sales of Product Income"),
-                                     "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth)
-        it_id = a4_get(it, "id")
 
+        def stock_item(name):
+            return a4_get(call("POST", "/items", {
+                "name": f"{name} {tag}", "type": "inventory", "sellable": True, "purchasable": True, "sellPrice": 90,
+                "costPrice": 50, "sellAccountId": acct("Sales of Product Income"),
+                "costAccountId": acct("Cost of Goods Sold"), "inventoryAccountId": inv_acct}, auth), "id")
+
+        it_id, src_item = stock_item("C1U2 Crate"), stock_item("C1U2 Source")
+
+        # A bill line with a landed cost is always a stock item, so its value moves to the target item.
         def bill(no, day, landed=False):
             r = call("POST", "/bills", {"vendorId": vend_id, "billDate": day, "dueDate": day, "billNumber": no,
                                         "exchangeRate": 1, "open": True,
-                                        "entries": [{"index": 1, "itemId": it_id, "rate": 50, "quantity": 2,
+                                        "entries": [{"index": 1, "rate": 50, "quantity": 2,
+                                                     "itemId": src_item if landed else it_id,
                                                      **({"landedCost": True} if landed else {})}]}, auth)
             b_id = a4_get(r, "id")
             return b_id, a4_get(call("GET", f"/bills/{b_id}", auth=auth), "entries")[0]["id"]
 
-        def allocate(target, source, cost):
+        def allocate(target, source, cost, kind="Bill"):
             r = call("POST", f"/landed-cost/bills/{target[0]}/allocate", {
-                "transactionId": source[0], "transactionType": "Bill", "transactionEntryId": source[1],
+                "transactionId": source[0], "transactionType": kind, "transactionEntryId": source[1],
                 "allocationMethod": "value", "description": "C1u-2 freight",
                 "items": [{"entryId": target[1], "cost": cost}]}, auth)
             return a4_get(r, "id")
 
         src = bill(f"C1U2-SRC-{tag}", d, landed=True)
         tgt = bill(f"C1U2-TGT-{tag}", d)
-        val0 = a1_wait(lambda: c1u2_valuation(it_id), 200)
+        val0 = a1_wait(lambda: c1u2_valuation(it_id), 100)
+        from0 = a1_wait(lambda: c1u2_valuation(src_item), 100)
         inv0 = a5_balance(inv_acct)
         lc_id = allocate(tgt, src, 20)
         lc_before = c1u_legs("LandedCost", lc_id)
         val1 = a1_wait(lambda: c1u2_valuation(it_id), val0 + 20)
+        from1 = a1_wait(lambda: c1u2_valuation(src_item), from0 - 20)
+        inv1 = a5_balance(inv_acct)
         call("DELETE", f"/landed-cost/{lc_id}", None, auth)
         lc_after = c1u_legs("LandedCost", lc_id)
         tb = c1_tb()
@@ -2509,10 +2517,29 @@ def c1u2_checks():
               len(lc_before) == 2 and len(lc_after) == 4 and c1u_kept(lc_before, lc_after)
               and c1u_nets_zero(lc_after) and near(tb[0], tb[1]), f"before={lc_before} after={lc_after} tb={tb}")
         val2 = a1_wait(lambda: c1u2_valuation(it_id), val0)
+        from2 = a1_wait(lambda: c1u2_valuation(src_item), from0)
         check("C1u-2 landed-cost removal returns the inventory account, item valuation and source allocation",
-              near(a5_balance(inv_acct), inv0) and near(val1, val0 + 20) and near(val2, val0)
+              near(val0, 100) and near(from0, 100) and near(val1, val0 + 20) and near(from1, from0 - 20)
+              and near(val2, val0) and near(from2, from0) and near(inv1, inv0) and near(a5_balance(inv_acct), inv0)
               and near(float(a4_get(src_bill, "allocated_cost_amount") or 0), 0),
-              f"inv={a5_balance(inv_acct)} inv0={inv0} val0={val0} val1={val1} val2={val2}")
+              f"inv={inv0}/{inv1}/{a5_balance(inv_acct)} target={val0}/{val1}/{val2} source={from0}/{from1}/{from2}")
+
+        # A cost from an expense adds to the inventory account and the item's valuation.
+        exp = call("POST", "/expenses", {"paymentAccountId": bank["id"], "paymentDate": d, "exchangeRate": 1,
+                                         "publish": True, "referenceNo": f"C1U2-EXP-{tag}",
+                                         "categories": [{"index": 1, "expenseAccountId": acct("Cost of Goods Sold"),
+                                                         "amount": 20, "landedCost": True}]}, auth)
+        exp_id = a4_get(exp, "id")
+        exp_line = a4_get(call("GET", f"/expenses/{exp_id}", auth=auth), "categories")[0]["id"]
+        lc3 = allocate(tgt, (exp_id, exp_line), 20, kind="Expense")
+        val1 = a1_wait(lambda: c1u2_valuation(it_id), val0 + 20)
+        inv1 = a5_balance(inv_acct)
+        call("DELETE", f"/landed-cost/{lc3}", None, auth)
+        val2 = a1_wait(lambda: c1u2_valuation(it_id), val0)
+        check("C1u-2 landed cost from an expense adds to the inventory account and its removal takes it back",
+              near(val1, val0 + 20) and near(inv1, inv0 + 20) and near(val2, val0)
+              and near(a5_balance(inv_acct), inv0),
+              f"inv={inv0}/{inv1}/{a5_balance(inv_acct)} target={val0}/{val1}/{val2}")
 
         # Closed period: the removal now checks the closing date on the target bill's date.
         old = (datetime.date.fromisoformat(d) - datetime.timedelta(days=40)).isoformat()
