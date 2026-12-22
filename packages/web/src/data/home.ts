@@ -83,11 +83,14 @@ const centsOf = (v: unknown): Cents => {
 
 const labelOf = (r: ReportRow) => String(r.cells.c0 ?? '').trim();
 
-/** The money cells of a row, in column order (the engine row, else its "Total ..." child). */
+/**
+ * The money cells of a row with everything under it, in column order: its "Total ..." child, else the row
+ * itself. A parent account's own row holds only what was posted to the parent.
+ */
 function moneyCells(row: ReportRow, keys: string[]): Cents[] {
   const total = row.children?.find((c) => c.kind === 'total');
   const empty = (r: ReportRow) => keys.every((k) => r.cells[k] === null || r.cells[k] === '');
-  const src = empty(row) && total && !empty(total) ? total : row;
+  const src = total && !empty(total) ? total : row;
   return keys.map((k) => centsOf(src.cells[k]));
 }
 
