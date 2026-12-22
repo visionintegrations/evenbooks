@@ -654,6 +654,39 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
         body.id,
       );
     });
+
+    it('splits a vendor credit over several bills', async () => {
+      const first = await postBill([[EXPENSE, 100]]).expect(201);
+      const second = await postBill([[EXPENSE, 80]]).expect(201);
+      const credit = await post('/vendor-credits', {
+        vendorId,
+        vendorCreditDate: '2023-03-02',
+        vendorCreditNumber: faker.string.uuid(),
+        exchangeRate: 1,
+        open: true,
+        entries: [{ ...(await creditLine()), quantity: 3 }],
+        branchId: 1,
+        warehouseId: 1,
+      }).expect(201);
+      const apply = (...parts: [billId: number, amount: number][]) =>
+        post(`/vendor-credits/${credit.body.id}/apply-to-bills`, {
+          entries: parts.map(([billId, amount]) => ({ billId, amount })),
+        });
+
+      const over = await apply(
+        [first.body.id, 60],
+        [second.body.id, 80],
+        [first.body.id, 40.01],
+      ).expect(400);
+      expect(errorTypes(over)).toContain('BILLS_HAS_NO_REMAINING_AMOUNT');
+
+      const exact = await apply([first.body.id, 100], [second.body.id, 80]);
+      expect([exact.status < 300, errorTypes(exact)]).toEqual([true, []]);
+      for (const bill of [first, second]) {
+        const { due_amount } = await load('/bills', bill.body.id);
+        expect(Number(due_amount)).toBe(0);
+      }
+    });
   });
 
   describe('Reports of a part-paid invoice', () => {

@@ -53,7 +53,7 @@ const checks: Record<string, (amount: number) => Promise<unknown>> = {
         none,
         none,
       ) as any
-    ).validateBillsRemainingAmount([document], amount),
+    ).validateBillsRemainingAmount([document], [{ billId: 1, amount }]),
   'credit left on a credit note': async (amount) =>
     make(CommandCreditNoteDTOTransform).validateCreditRemainingAmount(
       document,
