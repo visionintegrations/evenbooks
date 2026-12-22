@@ -30,6 +30,12 @@ describe('CommandExpenseValidator.validateExpensesAccountsType', () => {
     },
   );
 
+  it('refuses a line on Opening Balance Equity', () => {
+    const equity = account(2, 'equity');
+    equity.slug = 'opening-balance-equity';
+    expect(() => validator.validateExpensesAccountsType([equity], 1)).toThrow();
+  });
+
   it('refuses a line on the paying account itself', () => {
     expect(() =>
       validator.validateExpensesAccountsType([account(1, 'bank')], 1),

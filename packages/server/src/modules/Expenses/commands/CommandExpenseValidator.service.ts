@@ -61,6 +61,7 @@ export class CommandExpenseValidator {
     const hasInvalidAccount = expensesAccounts.some(
       (account) =>
         account.id === paymentAccountId ||
+        account.slug === 'opening-balance-equity' ||
         account.isAccountType([
           ACCOUNT_TYPE.ACCOUNTS_RECEIVABLE,
           ACCOUNT_TYPE.ACCOUNTS_PAYABLE,
