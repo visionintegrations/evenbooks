@@ -373,6 +373,7 @@ export const engineBanking: BankingSource = {
     });
     const m = res.meta ?? {};
     const meta: ReconcileMeta = {
+      accountType: m.accountType ?? 'bank',
       beginningBalance: toCents(m.beginningBalance),
       suggestedStartDate: m.suggestedStartDate,
       suggestedEndDate: m.suggestedEndDate,
@@ -401,6 +402,7 @@ export const engineBanking: BankingSource = {
     return {
       summary: mapRecSummary(res.reconciliation),
       accountName: res.meta?.accountName ?? '',
+      accountType: res.meta?.accountType ?? 'bank',
       canUndo: Boolean(res.meta?.canUndo),
       isLatest: Boolean(res.meta?.isLatest),
       rows: (res.transactions ?? []).map((t: any) => ({
@@ -458,15 +460,20 @@ export const engineBanking: BankingSource = {
     const res = await request<any>('GET', '/api/ob/reconciliations/{id}/report', { path: { id: recId } });
     const s = res.summary ?? {};
     const d = res.details ?? {};
+    const accountType = res.reconciliation?.accountType ?? 'bank';
+    const card = accountType === 'credit-card';
+    const paid = countTotal(s.paymentsCleared);
+    const received = countTotal(s.depositsCleared);
     return {
       accountName: res.reconciliation?.accountName ?? '',
+      accountType,
       startDate: res.reconciliation?.startDate,
       endDate: res.reconciliation?.endDate,
       status: res.reconciliation?.status,
       beginningBalance: toCents(s.beginningBalance),
-      // The engine reports the payments total as a positive amount; QuickBooks shows it as money out.
-      paymentsCleared: negateTotal(countTotal(s.paymentsCleared)),
-      depositsCleared: countTotal(s.depositsCleared),
+      // The engine reports both totals as positive amounts; the side that lowers the balance shows negative.
+      paymentsCleared: card ? paid : negateTotal(paid),
+      depositsCleared: card ? negateTotal(received) : received,
       clearedBalance: toCents(s.clearedBalance),
       statementEndingBalance: centsOrNull(s.statementEndingBalance),
       difference: centsOrNull(s.difference),

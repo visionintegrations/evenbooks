@@ -1,9 +1,42 @@
 /**
  * Reconcile screen arithmetic (spec 5.3), all integer cents:
- * cleared balance = beginning + cleared deposits − cleared payments; difference = statement ending − cleared.
+ * bank: cleared balance = beginning + cleared deposits − cleared payments (money held);
+ * credit card: cleared balance = beginning + cleared charges − cleared payments and credits (amount owed).
+ * difference = statement ending − cleared. `payment` is the credit side of a row, `deposit` the debit side.
  */
 import type { ReconcileRow, ReconcileRowKey } from '@/data/banking/types';
 import type { Cents } from '@/lib/money';
+
+export const isCard = (accountType: string) => accountType === 'credit-card';
+
+/** Cash accounts have no statement, so they are never offered for reconciliation. */
+export const isReconcilable = (a: { accountType: string }) =>
+  a.accountType === 'bank' || isCard(a.accountType);
+
+/** The picked account while it is on offer (a link may name a cash account), otherwise the first one. */
+export const pickedAccountId = (accounts: { id: string }[] | undefined, picked: string): string =>
+  (accounts ? (accounts.find((a) => a.id === picked) ?? accounts[0])?.id : picked) ?? '';
+
+/** Names of the credit side (`payments`) and the debit side (`deposits`) of the account's rows. */
+export function sideLabels(accountType: string) {
+  return isCard(accountType)
+    ? {
+        payments: 'Charges',
+        deposits: 'Payments and credits',
+        paymentColumn: 'Charges',
+        depositColumn: 'Payments and credits',
+        paymentsCleared: 'Charges cleared',
+        depositsCleared: 'Payments and credits cleared',
+      }
+    : {
+        payments: 'Payments',
+        deposits: 'Deposits',
+        paymentColumn: 'Payment',
+        depositColumn: 'Deposit',
+        paymentsCleared: 'Withdrawals cleared',
+        depositsCleared: 'Deposits cleared',
+      };
+}
 
 export interface ClearedTotals {
   paymentsCount: number;
@@ -17,6 +50,7 @@ export function clearedTotals(
   rows: ReconcileRow[],
   checked: ReadonlySet<string>,
   beginning: Cents,
+  accountType: string,
 ): ClearedTotals {
   let payments = 0;
   let deposits = 0;
@@ -33,7 +67,8 @@ export function clearedTotals(
       depositsCount += 1;
     }
   }
-  return { payments, deposits, paymentsCount, depositsCount, cleared: beginning + deposits - payments };
+  const net = isCard(accountType) ? payments - deposits : deposits - payments;
+  return { payments, deposits, paymentsCount, depositsCount, cleared: beginning + net };
 }
 
 export function checkedKeys(rows: ReconcileRow[], checked: ReadonlySet<string>): ReconcileRowKey[] {

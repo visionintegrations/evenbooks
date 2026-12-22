@@ -16,7 +16,14 @@ import { FormTitleBar } from '@/features/expenses/purchase-form';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
-import { checkedKeys, clearedTotals, rowsForTab, type ReconcileTab } from './reconcile-math';
+import {
+  checkedKeys,
+  clearedTotals,
+  isCard,
+  rowsForTab,
+  sideLabels,
+  type ReconcileTab,
+} from './reconcile-math';
 import { ReconcileTable } from './ReconcileTable';
 
 export function ReconcileScreen() {
@@ -58,10 +65,11 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
 
   const ending = parseMoney(endingText);
   const totals = useMemo(
-    () => clearedTotals(detail.rows, checked, summary.beginningBalance),
-    [detail.rows, checked, summary.beginningBalance],
+    () => clearedTotals(detail.rows, checked, summary.beginningBalance, detail.accountType),
+    [detail.rows, checked, summary.beginningBalance, detail.accountType],
   );
   const difference = ending === null ? null : ending - totals.cleared;
+  const labels = sideLabels(detail.accountType);
   const visible = rowsForTab(detail.rows, tab);
 
   const close = () => void navigate({ to: '/reconcile', search: { accountId: summary.accountId } });
@@ -115,6 +123,7 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
           <p className="text-sm text-muted">
             Statement ending date{' '}
             <span className="num font-medium text-fg">{formatDate(summary.endDate)}</span>
+            {isCard(detail.accountType) ? ' · Balances are the amount you owe' : null}
           </p>
 
           <section
@@ -160,8 +169,8 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
               </p>
               <p className="num text-xs text-muted">
                 {formatMoney(summary.beginningBalance, { symbol: true })} beginning · {totals.paymentsCount}{' '}
-                payments {formatMoney(totals.payments)} · {totals.depositsCount} deposits{' '}
-                {formatMoney(totals.deposits)}
+                {labels.payments.toLowerCase()} {formatMoney(totals.payments)} · {totals.depositsCount}{' '}
+                {labels.deposits.toLowerCase()} {formatMoney(totals.deposits)}
               </p>
             </div>
             <span className="pb-1 text-xl text-muted" aria-hidden>
@@ -180,13 +189,19 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as ReconcileTab)} className="mt-5">
             <TabsList aria-label="Show">
-              <TabsTrigger value="payments">Payments</TabsTrigger>
-              <TabsTrigger value="deposits">Deposits</TabsTrigger>
+              <TabsTrigger value="payments">{labels.payments}</TabsTrigger>
+              <TabsTrigger value="deposits">{labels.deposits}</TabsTrigger>
               <TabsTrigger value="all">All</TabsTrigger>
             </TabsList>
           </Tabs>
           <div className="mt-3">
-            <ReconcileTable rows={visible} checked={checked} onToggle={toggle} onToggleAll={toggleAll} />
+            <ReconcileTable
+              accountType={detail.accountType}
+              rows={visible}
+              checked={checked}
+              onToggle={toggle}
+              onToggleAll={toggleAll}
+            />
           </div>
           <div className="mt-3">
             <FormAlert>{serverError}</FormAlert>

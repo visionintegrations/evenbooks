@@ -63,6 +63,30 @@ describe('Reconcile', () => {
     expect(summary).toHaveTextContent('$39,761.00');
   });
 
+  it('reconciles a card by the amount owed', async () => {
+    const user = userEvent.setup();
+    renderAt('/reconcile?accountId=cc1', pages);
+    await user.type(await screen.findByLabelText('Interest or fees charged'), '25.00');
+    expect(screen.getByText('Enter the amount you owe as a positive number.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Interest earned')).not.toBeInTheDocument();
+    const account = screen.getByLabelText<HTMLSelectElement>('Interest or fees charged account');
+    await waitFor(() => expect(account.options.length).toBeGreaterThan(1));
+    await user.selectOptions(account, account.options[1]!);
+    await user.type(screen.getByLabelText('Ending balance'), '25.00');
+    await user.click(screen.getByRole('button', { name: 'Begin reconciliation' }));
+
+    await screen.findByRole('table', { name: 'Transactions to reconcile' });
+    expect(screen.getByRole('tab', { name: 'Charges' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Payments and credits' })).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(screen.getByTestId('cleared-balance')).toHaveTextContent('$25.00');
+    expect(screen.getByTestId('difference')).toHaveTextContent('$0.00');
+    await user.click(screen.getByRole('button', { name: 'Finish now' }));
+    const summary = await screen.findByRole('region', { name: 'Summary' });
+    expect(summary).toHaveTextContent('Charges cleared (1)$25.00');
+    expect(summary).toHaveTextContent('Payments and credits cleared (0)');
+  });
+
   it('select all clears every row and the summary follows', async () => {
     const user = userEvent.setup();
     renderAt('/reconcile?accountId=ba1', pages);

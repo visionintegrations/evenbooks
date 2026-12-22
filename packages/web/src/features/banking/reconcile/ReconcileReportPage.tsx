@@ -10,6 +10,7 @@ import type { ReconcileReport } from '@/data/banking/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, type Cents } from '@/lib/money';
+import { sideLabels } from './reconcile-math';
 
 type DetailKey = keyof ReconcileReport['details'];
 
@@ -20,6 +21,7 @@ export function ReconcileReportPage() {
   const sample = useIsSampleData();
   const report = useQuery(bq.report(id));
   const r = report.data;
+  const labels = sideLabels(r?.accountType ?? 'bank');
 
   return (
     <div className="mx-auto max-w-[960px] px-6 py-5">
@@ -58,11 +60,11 @@ export function ReconcileReportPage() {
             <dl className="divide-y divide-border text-sm">
               <Line label="Statement beginning balance" value={money(r.beginningBalance)} />
               <Line
-                label={`Withdrawals cleared (${r.paymentsCleared.count})`}
+                label={`${labels.paymentsCleared} (${r.paymentsCleared.count})`}
                 value={money(r.paymentsCleared.total)}
               />
               <Line
-                label={`Deposits cleared (${r.depositsCleared.count})`}
+                label={`${labels.depositsCleared} (${r.depositsCleared.count})`}
                 value={money(r.depositsCleared.total)}
               />
               <Line label="Statement ending balance" value={money(r.statementEndingBalance)} strong />
@@ -86,8 +88,8 @@ export function ReconcileReportPage() {
 
           <section aria-label="Details" className="mt-8 space-y-6">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Details</h2>
-            <DetailList title="Withdrawals cleared" k="paymentsCleared" r={r} />
-            <DetailList title="Deposits cleared" k="depositsCleared" r={r} />
+            <DetailList title={labels.paymentsCleared} k="paymentsCleared" r={r} />
+            <DetailList title={labels.depositsCleared} k="depositsCleared" r={r} />
             <DetailList
               title={`Uncleared transactions as of ${formatDate(r.endDate)}`}
               k="unclearedAsOf"
