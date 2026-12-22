@@ -402,7 +402,6 @@ describe('P4c sales forms wire shape', () => {
     stubEngine((req) => {
       const p = path(req);
       const total = (n: number) => ({ body: { data: [], pagination: { total: n } } });
-      if (p === '/api/customers') return total(3);
       if (p === '/api/sale-invoices') return total(4);
       if (p === '/api/payments-received') return total(5);
       if (p === '/api/sale-receipts') return total(1200);
@@ -410,7 +409,6 @@ describe('P4c sales forms wire shape', () => {
       return undefined;
     });
     expect(await listTotals()).toEqual({
-      customers: 6,
       invoices: 4,
       payments: 5,
       salesReceipts: 1200,

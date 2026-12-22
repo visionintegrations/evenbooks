@@ -34,3 +34,19 @@ export async function allPages<T>(
   }
   return { rows, complete: false };
 }
+
+/**
+ * Every customer or vendor. Sorted by name: the engine's default (creation time) is one value for a whole
+ * import, so rows could repeat or go missing between pages.
+ */
+export async function allContacts<T>(
+  path: '/api/customers' | '/api/vendors',
+  inactive = false,
+): Promise<T[]> {
+  const { rows } = await allPages<T>(path, {
+    column_sort_by: 'display_name',
+    sort_order: 'asc',
+    ...(inactive ? { inactive_mode: true } : {}),
+  });
+  return rows;
+}

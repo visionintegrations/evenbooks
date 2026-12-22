@@ -151,7 +151,6 @@ export const mockSource: DataSource = {
   listTotals: () =>
     // Sample receipts and credit memos never reach LIST_LIMIT.
     latency({
-      customers: customers.length,
       invoices: invoices.length,
       payments: payments.length,
       salesReceipts: 0,
