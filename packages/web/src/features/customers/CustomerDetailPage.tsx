@@ -31,6 +31,7 @@ import { sq } from '@/data/sales-docs-queries';
 import { sfq } from '@/data/sales-forms-queries';
 import {
   creditMemoRow,
+  paymentBalance,
   refundReceiptRow,
   salesReceiptRow,
   type TxnRow as SalesTxnRow,
@@ -299,8 +300,7 @@ function TransactionList({
           type: 'Payment' as const,
           no: p.paymentNo,
           amount: -p.amount,
-          balance: 0,
-          status: { label: 'Closed', tone: 'neutral' as const },
+          ...paymentBalance(p),
           to: { kind: 'payment' as const, id: p.id },
           paymentId: p.id,
           ...(p.exchangeRate ? { rate: p.exchangeRate } : {}),

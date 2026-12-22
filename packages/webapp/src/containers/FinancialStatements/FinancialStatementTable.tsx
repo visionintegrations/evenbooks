@@ -1,5 +1,7 @@
+import clsx from 'classnames';
 import { useMemo } from 'react';
 import styled from 'styled-components';
+import { ownAmountRowClassName, withCollapsedTotals } from './parentRows';
 import { getReportCellTestId, getReportRowTestId } from './reportTestIds';
 import type { DataTableProps } from '@/components/Datatable/types';
 import type { ComponentProps } from 'react';
@@ -23,6 +25,8 @@ interface FinancialStatementTableProps
   rows?: StatementRow[];
   /** Maximum depth of rows expanded on load. */
   initialExpansionDepth?: number;
+  /** Parent account rows carry their own amount, so it shows when expanded. */
+  parentsShowOwnAmount?: boolean;
   headerLoading?: boolean;
   sorting?: Pick<
     DataTableProps,
@@ -38,6 +42,7 @@ export function FinancialStatementTable({
   columns,
   rows = EMPTY_ROWS,
   initialExpansionDepth = 3,
+  parentsShowOwnAmount = false,
   headerLoading,
   sorting,
   ...sheetProps
@@ -47,13 +52,23 @@ export function FinancialStatementTable({
     [rows, initialExpansionDepth],
   );
 
+  const statementColumns = useMemo(
+    () => withCollapsedTotals(columns as any[]),
+    [columns],
+  );
+  const rowClassNames = (row: { original: any }) =>
+    clsx(
+      tableRowTypesToClassnames(row),
+      parentsShowOwnAmount && ownAmountRowClassName(row.original),
+    );
+
   return (
     <FinancialSheet {...sheetProps}>
       <StatementDataTable
         {...sorting}
-        columns={columns}
+        columns={statementColumns}
         data={rows}
-        rowClassNames={tableRowTypesToClassnames}
+        rowClassNames={rowClassNames}
         rowTestId={getReportRowTestId(reportId)}
         cellTestId={getReportCellTestId(reportId)}
         noInitialFetch={true}
@@ -88,7 +103,7 @@ const StatementDataTable = styled(ReportDataTable)`
       color: var(--color-table-text-color);
     }
 
-    &.is-expanded .td:not(:first-child) .cell-inner {
+    &.is-expanded:not(.row--own-amount) .td:not(:first-child) .cell-inner {
       visibility: hidden;
     }
 

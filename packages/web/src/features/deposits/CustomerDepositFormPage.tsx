@@ -11,6 +11,7 @@ import { useToast } from '@/components/ui/toast';
 import { DEPOSIT_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { defaultMoneyAccount, rememberAccount } from '@/lib/default-account';
 import { errorMessage } from '@/lib/api/errors';
 import { applyDateKey, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
@@ -50,9 +51,10 @@ export function CustomerDepositFormPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Deposit to defaults to Undeposited Funds (listed first), as on Receive payment.
+  // Deposit to: the one last used here, else Undeposited Funds (listed first), as on Receive payment.
   useEffect(() => {
-    if (!depositAccountId && depositAccounts.data?.length) setDepositAccountId(depositAccounts.data[0]!.id);
+    if (!depositAccountId && depositAccounts.data?.length)
+      setDepositAccountId(defaultMoneyAccount(depositAccounts.data, 'customer-deposit'));
   }, [depositAccounts.data, depositAccountId]);
   useEffect(() => {
     if (liabilityAccountId === null && settings.data)
@@ -94,6 +96,7 @@ export function CustomerDepositFormPage() {
         paymentMethod,
         memo: memo.trim(),
       });
+      rememberAccount('customer-deposit', depositAccountId);
       await Promise.all(DEPOSIT_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       toast(
         `Deposit of ${formatMoney(d.amount, { symbol: true })} from ${d.customerName || 'the customer'} saved.${sample ? ' Sample data: nothing was sent to the server.' : ''}`,

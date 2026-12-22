@@ -216,6 +216,48 @@ describe('accountDrillFor', () => {
 });
 
 describe('mapDimensionReport', () => {
+  const account = (id: number, name: string, depth: number, events: number, total: number) => ({
+    id,
+    name,
+    nodeType: 'ACCOUNT',
+    depth,
+    values: { option5: events, total },
+  });
+  const columns = [
+    { key: 'option_5', label: 'Events', optionId: 5 },
+    { key: 'total', label: 'Total' },
+  ];
+
+  it("shows a parent account's own amount on its row and the rolled-up sum on its Total row", () => {
+    const t = mapDimensionReport({
+      title: 'P&L by Class',
+      categoryId: 2,
+      columns,
+      rows: [
+        account(1, 'Sales', 0, 0.3, 150),
+        account(2, 'Online', 1, 0.1, 50),
+        account(3, 'Web', 2, 0.1, 20),
+        account(4, 'Retail', 1, 0.2, 40),
+      ],
+    });
+    const [sales] = t.rows;
+    const [online] = sales?.children ?? [];
+    expect(sales?.cells).toEqual({ name: 'Sales', option5: 0, total: 60 });
+    expect(sales?.drill?.total?.accountIds).toEqual(['1']);
+    expect(online?.cells).toEqual({ name: 'Online', option5: 0, total: 30 });
+    expect(sales?.children?.at(-1)?.cells).toEqual({ name: 'Total Sales', option5: 0.3, total: 150 });
+  });
+
+  it('leaves the parent row blank when nothing is posted to the parent itself', () => {
+    const t = mapDimensionReport({
+      title: 'P&L by Class',
+      categoryId: 2,
+      columns,
+      rows: [account(1, 'Sales', 0, 0.3, 0.3), account(2, 'A', 1, 0.1, 0.1), account(3, 'B', 1, 0.2, 0.2)],
+    });
+    expect(t.rows[0]?.cells).toEqual({ name: 'Sales' });
+  });
+
   it('nests flat rows by depth, adds section totals and drills option and Not specified columns', () => {
     const t = mapDimensionReport({
       title: 'Profit and Loss by Class',

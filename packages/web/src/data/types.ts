@@ -261,6 +261,8 @@ export interface PaymentSummary extends DocFxFields {
   customerId: string;
   paymentDate: string;
   amount: Cents;
+  /** Received but not applied to an invoice (nor refunded): the customer's credit. */
+  unapplied?: Cents;
 }
 
 export interface Capabilities {

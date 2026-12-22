@@ -70,7 +70,10 @@ export const ProfitLossSheetFilter = <T extends GConstructor<FinancialSheet>>(
     ): boolean => {
       return ifElse(
         this.isNodeType(ProfitLossNodeType.ACCOUNT),
-        this.isAccountNodeHasTransactions,
+        // A comparison column may have an amount when the report period has none.
+        (account: IProfitLossSheetNode) =>
+          this.isAccountNodeHasTransactions(account) ||
+          this.isNodeNoneZero(account),
         constant(true),
       )(node);
     };

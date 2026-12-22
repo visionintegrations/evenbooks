@@ -71,6 +71,38 @@ describe('parsePnl', () => {
     expect(f.net).toEqual([-2000]);
   });
 
+  it('counts a parent account with its sub-accounts in the expense breakdown', () => {
+    const total = (id: string, name: string, v: string) => ({
+      id,
+      kind: 'total' as const,
+      cells: { c0: name, c1: v },
+    });
+    const f = parsePnl(
+      table([
+        row(
+          'EXPENSES',
+          'Expenses',
+          ['$700.00'],
+          [
+            row(
+              '5',
+              'Utilities',
+              ['$100.00'],
+              [row('6', 'Power', ['$500.00']), total('t5', 'Total Utilities', '$600.00')],
+            ),
+            row('7', 'Rent', ['$100.00']),
+            total('t', 'Total Expenses', '$700.00'),
+          ],
+        ),
+      ]),
+    );
+    expect(f.expenseLines).toEqual([
+      { name: 'Utilities', amount: 60000 },
+      { name: 'Rent', amount: 10000 },
+    ]);
+    expect(f.expenseLines.reduce((sum, l) => sum + l.amount, 0)).toBe(f.expenses[0]);
+  });
+
   it('keeps one value per month column and drops the Total column', () => {
     const f = parsePnl(
       table(
