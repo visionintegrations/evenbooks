@@ -48,16 +48,18 @@ const account = async (name: string, accountType: string) => {
   return Number(body(res).id);
 };
 
+const expenseBody = (cardId: number, amount: number, date = today) => ({
+  exchangeRate: 1,
+  paymentAccountId: cardId,
+  payeeId: vendorId,
+  referenceNo: `CR-${uniq()}`.slice(0, 30),
+  publish: true,
+  paymentDate: date,
+  categories: [{ index: 1, expenseAccountId: expenseId, amount }],
+});
+
 const charge = async (cardId: number, amount: number, date = today) => {
-  const res = await api().post('/expenses', {
-    exchangeRate: 1,
-    paymentAccountId: cardId,
-    payeeId: vendorId,
-    referenceNo: `CR-${uniq()}`.slice(0, 30),
-    publish: true,
-    paymentDate: date,
-    categories: [{ index: 1, expenseAccountId: expenseId, amount }],
-  });
+  const res = await api().post('/expenses', expenseBody(cardId, amount, date));
   expect(res.status).toBe(201);
   return Number(body(res).id);
 };
@@ -302,6 +304,29 @@ describe('Reconcile a credit card (e2e)', () => {
     const after = await detail(id);
     expect(after.checked).toEqual([]);
     expect(after.cleared).toBe(0);
+    await expectBooksBalance();
+  });
+
+  it('keeps the tick of a document that is edited, though its ledger rows are new', async () => {
+    const cardId = await account('Edited Tick', 'credit-card');
+    const expense = await charge(cardId, 100);
+    const id = await start(cardId, 120);
+    const [before] = (await detail(id)).rows;
+    await tick(id, [before.tick]);
+
+    const edited = await api().put(
+      `/expenses/${expense}`,
+      expenseBody(cardId, 120),
+    );
+    expect(OK).toContain(edited.status);
+    const after = await detail(id);
+    expect(after.rows).toHaveLength(1);
+    expect(after.rows[0].tick.accountTransactionId).not.toBe(
+      before.tick.accountTransactionId,
+    );
+    expect(after.rows[0].checked).toBe(true);
+    expect(OK).toContain((await finish(id)).status);
+    expect((await detail(id)).cleared).toBe(12000);
     await expectBooksBalance();
   });
 
