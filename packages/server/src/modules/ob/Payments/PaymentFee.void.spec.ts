@@ -32,6 +32,7 @@ const fakeTrx = (rows: Record<string, any[]>): any => {
         filters.push((r) => vs.includes(r[col]));
         return b;
       },
+      forUpdate: () => b,
       first: async () =>
         (rows[table] || []).find((r) => filters.every((f) => f(r))),
     };
@@ -81,7 +82,10 @@ const build = (opts: {
       opts.lockError ? Promise.reject(opts.lockError) : Promise.resolve(),
     ),
   };
-  const links = { untick: jest.fn(() => Promise.resolve()) };
+  const links = {
+    lockDrafts: jest.fn(() => Promise.resolve()),
+    untick: jest.fn(() => Promise.resolve()),
+  };
   const glQuery = chain(stored);
   const trx = fakeTrx(opts.rows ?? {});
   const s = new PaymentFeeService(
@@ -162,6 +166,19 @@ describe('PaymentFeeService.voidFee (M7e guards)', () => {
       httpStatus: HttpStatus.CONFLICT,
     });
     expect(ledger.commit).not.toHaveBeenCalled();
+  });
+
+  it('locks the reconciliations in progress before the ledger rows', async () => {
+    const { s, links, glQuery } = build({});
+    await s.voidFee(5);
+    expect(links.lockDrafts).toHaveBeenCalledWith(
+      ['ObPaymentFee'],
+      5,
+      expect.anything(),
+    );
+    expect(links.lockDrafts.mock.invocationCallOrder[0]).toBeLessThan(
+      glQuery.forUpdate.mock.invocationCallOrder[0],
+    );
   });
 
   it('removes the ticks of the fee from a reconciliation in progress before reversing', async () => {

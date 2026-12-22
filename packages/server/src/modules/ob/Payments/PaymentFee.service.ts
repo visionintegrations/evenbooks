@@ -269,6 +269,12 @@ export class PaymentFeeService {
           HttpStatus.CONFLICT,
         );
       }
+      // Before the ledger rows: the order a finish locks them in.
+      await this.reconciliationLinks.lockDrafts(
+        [PAYMENT_FEE_REFERENCE],
+        id,
+        trx,
+      );
       const stored = await this.transactionModel()
         .query(trx)
         .where({ referenceType: PAYMENT_FEE_REFERENCE, referenceId: id })

@@ -167,7 +167,8 @@ export class VoidDocumentService {
         descriptor.lockGroup,
       );
 
-      // Ledger rows of the document, locked.
+      // Reconciliations in progress, then the ledger rows: the order a finish locks them in.
+      await this.reconciliationLinks.lockDrafts(descriptor.glTypes, id, trx);
       const glRows = await this.accountTransactionModel()
         .query(trx)
         .whereIn('referenceType', descriptor.glTypes)

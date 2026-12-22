@@ -31,6 +31,7 @@ export async function untickDocumentFromDrafts(
     .query(trx)
     .whereIn('accountId', accountIds)
     .where('status', BankReconciliationStatus.InProgress)
+    .orderBy('id')
     .forUpdate()
     .withGraphFetched('account');
   for (const rec of drafts) {

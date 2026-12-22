@@ -37,6 +37,8 @@ export class UndoBankReconciliationService {
     undoDTO: UndoBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a cascade changes the later ones too.
+      await this.repository.lockAccountReconciliations(reconciliationId, trx);
       const reconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,

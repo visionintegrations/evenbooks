@@ -17,6 +17,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { isBalanced, ledgerTotalsMilli } from './VoidLedger';
 import { buildOpenRowsReversal } from './LedgerReversal';
 import { assertLedgerRowsUnlocked, LedgerGuardCodes } from './ledgerGuards';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 export const LEDGER_REVERSAL_GUARD_CODES: LedgerGuardCodes = {
   matched: {
@@ -52,6 +53,7 @@ export class LedgerReversalService {
     private readonly ledgerStorage: LedgerStorageService,
     private readonly lockingGuard: TransactionsLockingGuard,
     private readonly cls: ClsService,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   public async reverseOpenRows(
@@ -60,6 +62,11 @@ export class LedgerReversalService {
     trx: Knex.Transaction,
     options: ReverseOpenRowsOptions = {},
   ): Promise<ReverseOpenRowsResult> {
+    await this.reconciliationLinks.lockDrafts(
+      [referenceType],
+      referenceId,
+      trx,
+    );
     const glRows = await this.accountTransactionModel()
       .query(trx)
       .where('referenceType', referenceType)

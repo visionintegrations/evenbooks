@@ -83,7 +83,7 @@ function setup(
 ) {
   const trx: any = (table: string) => {
     const q: any = {};
-    for (const m of ['where', 'whereIn']) q[m] = () => q;
+    for (const m of ['where', 'whereIn', 'forUpdate']) q[m] = () => q;
     q.first = async () =>
       table === 'matchedBankTransactions' ? matched : undefined;
     return q;

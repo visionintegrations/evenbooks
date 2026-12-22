@@ -36,6 +36,8 @@ export class UpdateBankReconciliationService {
     reconciliationDTO: UpdateBankReconciliationDto,
   ): Promise<BankReconciliation> {
     return this.uow.withTransaction(async (trx: Knex.Transaction) => {
+      // Before any read: a void of a ticked document changes the same draft.
+      await this.repository.lockReconciliation(reconciliationId, trx);
       const oldReconciliation = await this.repository.getReconciliationOrThrow(
         reconciliationId,
         trx,

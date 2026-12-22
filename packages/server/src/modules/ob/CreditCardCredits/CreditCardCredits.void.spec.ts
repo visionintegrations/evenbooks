@@ -69,27 +69,53 @@ function setup(
   storedRows: any[],
   credit: any = CREDIT,
   reconciled: any = null,
-  drafts: any[] = [],
+  matched: any = undefined,
 ) {
-  const draftPatches: any[] = [];
+  const calls: any[] = [];
+  const trx: any = (table: string) => {
+    const q: any = {};
+    for (const m of ['where', 'whereIn', 'forUpdate']) q[m] = () => q;
+    q.first = async () =>
+      table === 'matchedBankTransactions' ? matched : undefined;
+    return q;
+  };
+  const ledgerQuery = () => {
+    const q = query(storedRows, []);
+    q.forUpdate = () => {
+      calls.push('lock ledger');
+      return q;
+    };
+    return q;
+  };
   const committed: any[] = [];
   const creditPatches: any[] = [];
   const svc = new CreditCardCreditsService(
-    { withTransaction: (fn: any) => fn({}) } as any,
+    { withTransaction: (fn: any) => fn(trx) } as any,
     { get: () => 2 } as any,
     {} as any,
-    { commit: async (ledger: any) => committed.push(ledger) } as any,
+    {
+      commit: async (ledger: any) => {
+        calls.push('commit');
+        committed.push(ledger);
+      },
+    } as any,
     { transactionsLockingGuard: async () => undefined } as any,
     (() => ({ query: () => query(credit, creditPatches) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
-    (() => ({ query: () => query(storedRows, []) })) as any,
-    (() => ({ query: () => query(reconciled, []) })) as any,
-    (() => ({ query: () => query(drafts, draftPatches) })) as any,
+    (() => ({ query: ledgerQuery })) as any,
+    {
+      findReconciliationId: async () => {
+        calls.push('lock drafts');
+        return reconciled;
+      },
+      untick: async (types: string[], id: number, rows: any[]) =>
+        calls.push(['untick', types, id, rows.length]),
+    } as any,
   );
-  const voidIt = () => (svc as any).voidInTransaction(9, 'test', {});
-  return { voidIt, committed, creditPatches, draftPatches };
+  const voidIt = () => (svc as any).voidInTransaction(9, 'test', trx);
+  return { voidIt, calls, committed, creditPatches };
 }
 
 const errOf = async (p: Promise<unknown>) => {
@@ -138,7 +164,7 @@ describe('M8 P2 card credit void', () => {
   });
 
   it('refuses while the credit belongs to a finished reconciliation', async () => {
-    const t = setup(STORED, CREDIT, { reconciliationId: 7 });
+    const t = setup(STORED, CREDIT, 7);
     await expect(t.voidIt()).rejects.toMatchObject({
       errorType: 'CARD_CREDIT_RECONCILED',
       payload: { reconciliationId: 7 },
@@ -147,28 +173,24 @@ describe('M8 P2 card credit void', () => {
     expect(t.creditPatches).toHaveLength(0);
   });
 
-  it('removes its tick from a reconciliation in progress', async () => {
-    const other = { referenceType: 'Expense', referenceId: 3, index: 1 };
-    const t = setup(STORED, CREDIT, null, [
-      {
-        id: 5,
-        accountId: 30,
-        account: { accountType: 'credit-card' },
-        clearedBalance: 20,
-        endingBalance: 100,
-        difference: 80,
-        draftTransactions: [
-          other,
-          { referenceType: 'CreditCardCredit', referenceId: 9, index: 1 },
-        ],
-      },
-    ]);
+  it('refuses while the credit is matched to a bank transaction', async () => {
+    const t = setup(STORED, CREDIT, null, { id: 1 });
+    expect(await errOf(t.voidIt())).toBe(
+      CreditCardCreditError.CARD_CREDIT_MATCHED,
+    );
+    expect(t.committed).toHaveLength(0);
+    expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('locks reconciliations, then the ledger, and removes its ticks before reversing', async () => {
+    const t = setup(STORED);
     await t.voidIt();
-    // The credit had lowered the amount owed by 80.
-    expect(t.draftPatches).toEqual([
-      { draftTransactions: [other], clearedBalance: 100, difference: 0 },
+    expect(t.calls).toEqual([
+      'lock drafts',
+      'lock ledger',
+      ['untick', ['CreditCardCredit'], 9, 3],
+      'commit',
     ]);
-    expect(t.committed).toHaveLength(1);
   });
 
   it('refuses a second void', async () => {

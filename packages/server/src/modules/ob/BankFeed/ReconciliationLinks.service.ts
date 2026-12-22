@@ -29,29 +29,40 @@ export class ReconciliationLinksService {
   ) {}
 
   /**
-   * The finished reconciliation that holds the document, or null. The reconciliations in progress
-   * on its accounts are locked first, as finishing one does, so none can finish between this check
-   * and the reversal. Call it before the ledger rows are locked.
+   * Locks the reconciliations in progress on the accounts of a document, as finishing one does, so
+   * none can finish before the reversal is posted. Call it before the ledger rows are locked:
+   * finishing locks in that order, and the reverse order can deadlock.
+   */
+  public async lockDrafts(
+    referenceTypes: string[],
+    referenceId: number,
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    const rows = await this.ledgerModel()
+      .query(trx)
+      .select('accountId')
+      .whereIn('referenceType', referenceTypes)
+      .where('referenceId', referenceId);
+    const accountIds = [...new Set(rows.map((r) => Number(r.accountId)))];
+    if (!accountIds.length) return;
+    await this.reconciliationModel()
+      .query(trx)
+      .whereIn('accountId', accountIds)
+      .where('status', BankReconciliationStatus.InProgress)
+      .orderBy('id')
+      .forUpdate();
+  }
+
+  /**
+   * The finished reconciliation that holds the document, or null. Locks the reconciliations in
+   * progress first (`lockDrafts`), so call it before the ledger rows are locked.
    */
   public async findReconciliationId(
     referenceType: string,
     referenceId: number,
     trx: Knex.Transaction,
   ): Promise<number | null> {
-    const rows = await this.ledgerModel()
-      .query(trx)
-      .select('accountId')
-      .where('referenceType', referenceType)
-      .where('referenceId', referenceId);
-    const accountIds = [...new Set(rows.map((r) => Number(r.accountId)))];
-    if (accountIds.length) {
-      await this.reconciliationModel()
-        .query(trx)
-        .whereIn('accountId', accountIds)
-        .where('status', BankReconciliationStatus.InProgress)
-        .orderBy('id')
-        .forUpdate();
-    }
+    await this.lockDrafts([referenceType], referenceId, trx);
     const row = await this.reconciledModel()
       .query(trx)
       .where('referenceType', referenceType)

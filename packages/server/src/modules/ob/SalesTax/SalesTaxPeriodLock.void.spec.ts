@@ -49,9 +49,10 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
       },
     };
     const glQuery: any = {};
-    for (const m of ['query', 'whereIn', 'where', 'forUpdate']) {
+    for (const m of ['query', 'whereIn', 'where']) {
       glQuery[m] = () => glQuery;
     }
+    glQuery.forUpdate = jest.fn(() => glQuery);
     glQuery.withGraphFetched = async () => [];
     const lock: any = {
       invoicePostedHits: jest.fn(async () => [
@@ -71,6 +72,7 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
     emitter.on(OB_DOCUMENT_VOIDED_EVENT, (p) => sub.onDocumentVoided(p));
     const commit = jest.fn(async () => undefined);
     const untick = jest.fn(async () => undefined);
+    const lockDrafts = jest.fn(async () => undefined);
     const service = new VoidDocumentService(
       uow as any,
       (() => trx) as any,
@@ -81,9 +83,9 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
       { record: jest.fn(async () => undefined) } as any,
       { get: () => 1 } as any,
       emitter,
-      { untick } as any,
+      { untick, lockDrafts } as any,
     );
-    return { commit, untick, service, tx, lock, trx };
+    return { commit, untick, lockDrafts, glQuery, service, tx, lock, trx };
   };
 
   it('rejects with SALES_TAX_PERIOD_FILED and rolls the void transaction back', async () => {
@@ -104,6 +106,15 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
       7,
       expect.any(Array),
       trx,
+    );
+  });
+
+  it('locks the reconciliations in progress before the ledger rows', async () => {
+    const { service, lockDrafts, glQuery, trx } = setup(false);
+    await service.voidDocument(descriptor, 7, null);
+    expect(lockDrafts).toHaveBeenCalledWith(descriptor.glTypes, 7, trx);
+    expect(lockDrafts.mock.invocationCallOrder[0]).toBeLessThan(
+      glQuery.forUpdate.mock.invocationCallOrder[0],
     );
   });
 

@@ -149,6 +149,25 @@ export class BankingReconciliationRepository {
   };
 
   /**
+   * Locks every reconciliation of the same account, in id order, until the
+   * transaction ends.
+   */
+  public lockAccountReconciliations = async (
+    reconciliationId: number,
+    trx: Knex.Transaction,
+  ): Promise<void> => {
+    const reconciliation = await this.reconciliationModel()
+      .query(trx)
+      .findById(reconciliationId);
+    if (!reconciliation) return;
+    await this.reconciliationModel()
+      .query(trx)
+      .where('accountId', reconciliation.accountId)
+      .orderBy('id')
+      .forUpdate();
+  };
+
+  /**
    * Retrieves the reconciliation or throws.
    */
   public getReconciliationOrThrow = async (

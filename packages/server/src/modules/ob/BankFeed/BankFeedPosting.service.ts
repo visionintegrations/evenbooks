@@ -366,10 +366,13 @@ export class BankFeedPostingService {
     if (!posting)
       throw bankFeedError(BankFeedError.BANK_FEED_POSTING_NOT_FOUND);
     if (posting.voidedAt) return posting;
+    // First, as it locks the reconciliations in progress: none can finish after the check below.
+    await this.untickFromDrafts(posting, trx);
     const reconciled = await this.reconciledModel()
       .query(trx)
       .where('referenceType', BANK_FEED_POSTING_REFERENCE)
       .where('referenceId', postingId)
+      .forUpdate()
       .first();
     if (reconciled) {
       throw bankFeedError(BankFeedError.BANK_FEED_POSTING_RECONCILED, {
@@ -380,7 +383,6 @@ export class BankFeedPostingService {
       ymd(posting.date),
       TransactionsLockingGroup.Financial,
     );
-    await this.untickFromDrafts(posting, trx);
     const entries = await this.withBranch(
       await this.entriesFor(posting, trx, false),
       trx,
