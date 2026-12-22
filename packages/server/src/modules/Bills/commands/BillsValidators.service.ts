@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
+import { defaultTo } from 'lodash';
 import { ERRORS } from '../Bills.constants';
 import { Bill } from '../models/Bill';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -46,6 +47,30 @@ export class BillsValidators {
   ) {
     if (billAmount < paidAmount) {
       throw new ServiceError(ERRORS.BILL_AMOUNT_SMALLER_THAN_PAID_AMOUNT);
+    }
+  }
+
+  /**
+   * Evenbooks: negative lines, a discount or an adjustment must not take the
+   * bill total below zero; money owed back by the vendor is a vendor credit.
+   * @param {Partial<Bill>} bill - Bill attributes, as built from the DTO.
+   */
+  public validateBillTotalNotNegative(bill: Partial<Bill>) {
+    const { total } = Object.assign(new Bill(), {
+      amount: bill.amount,
+      isInclusiveTax: bill.isInclusiveTax,
+      taxAmountWithheld: bill.taxAmountWithheld,
+      discount: defaultTo(bill.discount, 0),
+      discountType: bill.discountType,
+      adjustment: bill.adjustment,
+    });
+
+    // Compared in whole cents, so float noise around zero is not refused.
+    if (Math.round(total * 100) < 0) {
+      throw new ServiceError(
+        ERRORS.BILL_TOTAL_NEGATIVE,
+        'The bill total cannot be below zero. Use a vendor credit instead.',
+      );
     }
   }
 

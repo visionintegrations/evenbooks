@@ -13,6 +13,7 @@ import {
   ACCOUNT_ROOT_TYPE,
   ACCOUNT_TYPE,
 } from '@/constants/accounts';
+import { billEntryCostMilli } from '@/modules/ob/Billables/Billables.utils';
 import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
@@ -24,6 +25,7 @@ const ERRORS = {
   ENTRIES_ACCOUNT_REQUIRED: 'ENTRIES_ACCOUNT_REQUIRED',
   ENTRIES_ACCOUNT_NOT_FOUND: 'ENTRIES_ACCOUNT_NOT_FOUND',
   ENTRIES_ACCOUNT_TYPE_INVALID: 'ENTRIES_ACCOUNT_TYPE_INVALID',
+  ENTRIES_INVENTORY_ITEM_NEGATIVE: 'ENTRIES_INVENTORY_ITEM_NEGATIVE',
 };
 
 export type ItemEntryAccountField = 'sellAccountId' | 'costAccountId';
@@ -274,6 +276,29 @@ export class ItemsEntriesService {
       }
     });
 
+    const itemsIds = uniq(entries.map((e) => e.itemId).filter(Boolean));
+    const inventoryItems = itemsIds.length
+      ? await this.itemModel()
+          .query()
+          .whereIn('id', itemsIds)
+          .where('type', 'inventory')
+      : [];
+    const inventoryItemsIds = new Set(inventoryItems.map((item) => item.id));
+
+    // Evenbooks: a negative line is a discount or a deduction. On a stock item it
+    // would move the quantity or the stock value the wrong way.
+    const negativeStockEntry = entries.find(
+      (entry) =>
+        inventoryItemsIds.has(entry.itemId) &&
+        (entry.quantity < 0 || entry.rate < 0 || billEntryCostMilli(entry) < 0),
+    );
+    if (negativeStockEntry) {
+      throw new ServiceError(
+        ERRORS.ENTRIES_INVENTORY_ITEM_NEGATIVE,
+        'An inventory item line cannot be negative.',
+      );
+    }
+
     const accountIds = uniq(
       entries.map((entry) => entry[accountField]).filter(Boolean),
     );
@@ -284,15 +309,6 @@ export class ItemsEntriesService {
       .query()
       .whereIn('id', accountIds);
     const accountsById = keyBy(accounts, 'id');
-
-    const itemsIds = uniq(entries.map((e) => e.itemId).filter(Boolean));
-    const inventoryItems = itemsIds.length
-      ? await this.itemModel()
-          .query()
-          .whereIn('id', itemsIds)
-          .where('type', 'inventory')
-      : [];
-    const inventoryItemsIds = new Set(inventoryItems.map((item) => item.id));
 
     entries.forEach((entry) => {
       const accountId = entry[accountField];

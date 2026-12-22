@@ -40,3 +40,36 @@ describe('ItemsEntriesService line accounts', () => {
     });
   });
 });
+
+describe('ItemsEntriesService negative stock lines', () => {
+  const validateLine = (line: object, inventory = true) => {
+    const items = { where: async () => (inventory ? [{ id: 3 }] : []) };
+    const service = new ItemsEntriesService(
+      (() => ({ query: () => ({ whereIn: () => items }) })) as any,
+      (() => ({})) as any,
+      (() => ({ query: () => ({ whereIn: async () => [] }) })) as any,
+    );
+    // No account on the line: the item's own account is used later.
+    return service.validateEntriesItemOrAccount(
+      [{ index: 1, itemId: 3, quantity: 1, rate: 10, ...line }] as any,
+      'costAccountId',
+    );
+  };
+
+  it.each([
+    ['rate', { rate: -10 }],
+    ['quantity', { quantity: -1 }],
+    ['quantity and rate', { quantity: -1, rate: -10 }],
+    ['discounted amount', { discount: 11, discountType: 'amount' }],
+  ])('refuses an inventory item with a negative %s', async (_label, line) => {
+    await expect(validateLine(line)).rejects.toMatchObject({
+      errorType: 'ENTRIES_INVENTORY_ITEM_NEGATIVE',
+    });
+  });
+
+  it('accepts other negative lines and positive or zero stock lines', async () => {
+    await expect(validateLine({ rate: -10 }, false)).resolves.toBeUndefined();
+    await expect(validateLine({})).resolves.toBeUndefined();
+    await expect(validateLine({ rate: 0 })).resolves.toBeUndefined();
+  });
+});
