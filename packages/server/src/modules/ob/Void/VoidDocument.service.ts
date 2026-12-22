@@ -31,6 +31,7 @@ import {
   ObDocumentVoidedPayload,
   VoidCause,
 } from './Void.events';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 export const VOIDS_TABLE = 'obDocumentVoids';
 
@@ -110,6 +111,7 @@ export class VoidDocumentService {
     private readonly auditLog: AuditLogService,
     private readonly cls: ClsService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   public async voidDocument(
@@ -209,6 +211,13 @@ export class VoidDocumentService {
         ledger: glRows.map(({ account: _account, ...row }: any) => row),
       };
 
+      // A reconciliation in progress drops the document, so its totals stay right.
+      await this.reconciliationLinks.untick(
+        descriptor.glTypes,
+        id,
+        glRows,
+        trx,
+      );
       // 1. Reverse the ledger (adjusts account and contact balances).
       if (reversal.length) {
         await this.ledgerStorage.commit(new Ledger(reversal), trx);

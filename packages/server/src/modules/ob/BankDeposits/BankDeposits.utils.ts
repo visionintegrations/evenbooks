@@ -17,6 +17,7 @@ export const VOID_NOTE = 'Voided';
 export enum BankDepositError {
   BANK_DEPOSIT_NOT_FOUND = 'BANK_DEPOSIT_NOT_FOUND',
   BANK_DEPOSIT_ALREADY_VOIDED = 'BANK_DEPOSIT_ALREADY_VOIDED',
+  BANK_DEPOSIT_RECONCILED = 'BANK_DEPOSIT_RECONCILED',
   DEPOSIT_EMPTY = 'DEPOSIT_EMPTY',
   DEPOSIT_TOTAL_NOT_POSITIVE = 'DEPOSIT_TOTAL_NOT_POSITIVE',
   DEPOSIT_ACCOUNT_INVALID = 'DEPOSIT_ACCOUNT_INVALID',
@@ -44,6 +45,8 @@ export enum BankDepositError {
 const MESSAGES: Record<BankDepositError, string> = {
   BANK_DEPOSIT_NOT_FOUND: 'The bank deposit was not found.',
   BANK_DEPOSIT_ALREADY_VOIDED: 'The bank deposit is already voided.',
+  BANK_DEPOSIT_RECONCILED:
+    'The bank deposit belongs to a completed reconciliation. Undo the reconciliation first.',
   DEPOSIT_EMPTY: 'Select at least one payment or add a line to the deposit.',
   DEPOSIT_TOTAL_NOT_POSITIVE: 'The deposit total must be more than zero.',
   DEPOSIT_ACCOUNT_INVALID:

@@ -81,6 +81,7 @@ const build = (opts: {
       opts.lockError ? Promise.reject(opts.lockError) : Promise.resolve(),
     ),
   };
+  const links = { untick: jest.fn(() => Promise.resolve()) };
   const glQuery = chain(stored);
   const trx = fakeTrx(opts.rows ?? {});
   const s = new PaymentFeeService(
@@ -95,8 +96,9 @@ const build = (opts: {
     (() => ({ query: () => chain({ ...fee, ...(opts.theFee ?? {}) }) })) as any,
     (() => ({ query: () => chain(null) })) as any,
     (() => ({ query: () => glQuery })) as any,
+    links as any,
   );
-  return { s, ledger, lockingGuard, glQuery };
+  return { s, links, ledger, lockingGuard, glQuery };
 };
 
 describe('PaymentFeeService.voidFee (M7e guards)', () => {
@@ -160,6 +162,20 @@ describe('PaymentFeeService.voidFee (M7e guards)', () => {
       httpStatus: HttpStatus.CONFLICT,
     });
     expect(ledger.commit).not.toHaveBeenCalled();
+  });
+
+  it('removes the ticks of the fee from a reconciliation in progress before reversing', async () => {
+    const { s, links, ledger } = build({});
+    await s.voidFee(5);
+    expect(links.untick).toHaveBeenCalledWith(
+      ['ObPaymentFee'],
+      5,
+      stored,
+      expect.anything(),
+    );
+    expect(links.untick.mock.invocationCallOrder[0]).toBeLessThan(
+      ledger.commit.mock.invocationCallOrder[0],
+    );
   });
 
   it('still refuses an already voided fee first', async () => {

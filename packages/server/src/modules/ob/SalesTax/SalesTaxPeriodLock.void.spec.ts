@@ -69,18 +69,21 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
     const sub = new SalesTaxPeriodLockSubscriber(lock);
     const emitter = new EventEmitter2();
     emitter.on(OB_DOCUMENT_VOIDED_EVENT, (p) => sub.onDocumentVoided(p));
+    const commit = jest.fn(async () => undefined);
+    const untick = jest.fn(async () => undefined);
     const service = new VoidDocumentService(
       uow as any,
       (() => trx) as any,
       (() => glQuery) as any,
-      { commit: jest.fn(async () => undefined) } as any,
+      { commit } as any,
       { deleteInventoryTransactions: jest.fn() } as any,
       { transactionsLockingGuard: jest.fn(async () => undefined) } as any,
       { record: jest.fn(async () => undefined) } as any,
       { get: () => 1 } as any,
       emitter,
+      { untick } as any,
     );
-    return { service, tx, lock, trx };
+    return { commit, untick, service, tx, lock, trx };
   };
 
   it('rejects with SALES_TAX_PERIOD_FILED and rolls the void transaction back', async () => {
@@ -91,6 +94,17 @@ describe('C2 tax return lock: void rolls back in a filed period', () => {
     expect(lock.invoicePostedHits).toHaveBeenCalledWith(7, trx);
     expect(tx.rolledBack).toBe(true);
     expect(tx.committed).toBe(false);
+  });
+
+  it('removes the ticks of the document before the ledger is reversed', async () => {
+    const { service, untick, trx } = setup(false);
+    await service.voidDocument(descriptor, 7, null);
+    expect(untick).toHaveBeenCalledWith(
+      descriptor.glTypes,
+      7,
+      expect.any(Array),
+      trx,
+    );
   });
 
   it('commits the void when the period is open', async () => {

@@ -53,6 +53,7 @@ import {
   itemHomeMilli,
   postedAccountHome,
 } from './BankDeposits.fx';
+import { ReconciliationLinksService } from '@/modules/ob/BankFeed/ReconciliationLinks.service';
 
 const isDuplicateKey = (e: any) =>
   (e?.nativeError?.code || e?.code) === 'ER_DUP_ENTRY';
@@ -91,6 +92,7 @@ export class BankDepositsService {
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
     >,
+    private readonly reconciliationLinks: ReconciliationLinksService,
   ) {}
 
   public async getDeposits(query: GetBankDepositsQueryDto = {}) {
@@ -532,7 +534,8 @@ export class BankDepositsService {
 
   /**
    * Void: reversing GL rows on the deposit date (originals kept), payments released back
-   * to Undeposited Funds, document kept with status `voided`.
+   * to Undeposited Funds, document kept with status `voided`. Refused while reconciled; ticks
+   * in a reconciliation in progress are removed.
    */
   private async voidInTransaction(
     id: number,
@@ -569,6 +572,23 @@ export class BankDepositsService {
     if (!isBalanced(reversal)) {
       throw depositError(BankDepositError.DEPOSIT_LEDGER_UNBALANCED);
     }
+    const reconciliationId =
+      await this.reconciliationLinks.findReconciliationId(
+        BANK_DEPOSIT_REFERENCE,
+        id,
+        trx,
+      );
+    if (reconciliationId) {
+      throw depositError(BankDepositError.BANK_DEPOSIT_RECONCILED, {
+        reconciliationId,
+      });
+    }
+    await this.reconciliationLinks.untick(
+      [BANK_DEPOSIT_REFERENCE],
+      id,
+      stored,
+      trx,
+    );
     await this.ledgerStorage.commit(new Ledger(reversal), trx);
 
     await this.lineModel()

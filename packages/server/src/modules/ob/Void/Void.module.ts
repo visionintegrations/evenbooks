@@ -19,6 +19,7 @@ import { PostedDocumentGuardInterceptor } from './PostedDocumentGuard.intercepto
 import { VoidedDocumentEditGuardSubscriber } from './VoidedDocumentEditGuard.subscriber';
 import { LedgerReversalService } from './LedgerReversal.service';
 import { UndoActionReversalSubscriber } from './UndoActionReversal.subscriber';
+import { ReconciliationLinksModule } from '@/modules/ob/BankFeed/ReconciliationLinks.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { UndoActionReversalSubscriber } from './UndoActionReversal.subscriber';
     InventoryCostModule,
     SettingsModule,
     AuditLogsModule,
+    ReconciliationLinksModule,
   ],
   controllers: [VoidController, ...DOCUMENT_VOID_CONTROLLERS],
   providers: [
