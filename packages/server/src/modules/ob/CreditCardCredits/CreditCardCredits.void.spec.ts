@@ -17,6 +17,7 @@ const query = (result: any, patches: any[]) => {
     'where',
     'whereIn',
     'select',
+    'first',
   ]) {
     q[m] = () => q;
   }
@@ -64,7 +65,13 @@ const STORED = [
 
 const CREDIT = { id: 9, creditDate: '2026-12-10', voidedAt: null };
 
-function setup(storedRows: any[], credit: any = CREDIT) {
+function setup(
+  storedRows: any[],
+  credit: any = CREDIT,
+  reconciled: any = null,
+  drafts: any[] = [],
+) {
+  const draftPatches: any[] = [];
   const committed: any[] = [];
   const creditPatches: any[] = [];
   const svc = new CreditCardCreditsService(
@@ -78,9 +85,11 @@ function setup(storedRows: any[], credit: any = CREDIT) {
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query([], []) })) as any,
     (() => ({ query: () => query(storedRows, []) })) as any,
+    (() => ({ query: () => query(reconciled, []) })) as any,
+    (() => ({ query: () => query(drafts, draftPatches) })) as any,
   );
   const voidIt = () => (svc as any).voidInTransaction(9, 'test', {});
-  return { voidIt, committed, creditPatches };
+  return { voidIt, committed, creditPatches, draftPatches };
 }
 
 const errOf = async (p: Promise<unknown>) => {
@@ -126,6 +135,40 @@ describe('M8 P2 card credit void', () => {
     );
     expect(t.committed).toHaveLength(0);
     expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('refuses while the credit belongs to a finished reconciliation', async () => {
+    const t = setup(STORED, CREDIT, { reconciliationId: 7 });
+    await expect(t.voidIt()).rejects.toMatchObject({
+      errorType: 'CARD_CREDIT_RECONCILED',
+      payload: { reconciliationId: 7 },
+    });
+    expect(t.committed).toHaveLength(0);
+    expect(t.creditPatches).toHaveLength(0);
+  });
+
+  it('removes its tick from a reconciliation in progress', async () => {
+    const other = { referenceType: 'Expense', referenceId: 3, index: 1 };
+    const t = setup(STORED, CREDIT, null, [
+      {
+        id: 5,
+        accountId: 30,
+        account: { accountType: 'credit-card' },
+        clearedBalance: 20,
+        endingBalance: 100,
+        difference: 80,
+        draftTransactions: [
+          other,
+          { referenceType: 'CreditCardCredit', referenceId: 9, index: 1 },
+        ],
+      },
+    ]);
+    await t.voidIt();
+    // The credit had lowered the amount owed by 80.
+    expect(t.draftPatches).toEqual([
+      { draftTransactions: [other], clearedBalance: 100, difference: 0 },
+    ]);
+    expect(t.committed).toHaveLength(1);
   });
 
   it('refuses a second void', async () => {

@@ -19,6 +19,9 @@ import {
   reverseStoredRows,
   toMilli,
 } from '@/modules/ob/BankDeposits/BankDeposits.utils';
+import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
+import { BankReconciliationTransaction } from '@/modules/BankingReconciliation/models/BankReconciliationTransaction';
+import { untickDocumentFromDrafts } from '@/modules/ob/BankFeed/untickDrafts';
 import { ObCreditCardCredit } from './models/ObCreditCardCredit.model';
 import { ObCreditCardCreditLine } from './models/ObCreditCardCreditLine.model';
 import {
@@ -59,6 +62,16 @@ export class CreditCardCreditsService {
     @Inject(AccountTransaction.name)
     private readonly transactionModel: TenantModelProxy<
       typeof AccountTransaction
+    >,
+
+    @Inject(BankReconciliationTransaction.name)
+    private readonly reconciledModel: TenantModelProxy<
+      typeof BankReconciliationTransaction
+    >,
+
+    @Inject(BankReconciliation.name)
+    private readonly reconciliationModel: TenantModelProxy<
+      typeof BankReconciliation
     >,
   ) {}
 
@@ -231,7 +244,10 @@ export class CreditCardCreditsService {
     });
   }
 
-  /** Void: reversing GL rows built from the STORED rows (originals kept); document kept as voided. */
+  /**
+   * Void: reversing GL rows built from the STORED rows (originals kept); document kept as voided.
+   * Refused while reconciled; ticks in a reconciliation in progress are removed.
+   */
   private async voidInTransaction(
     id: number,
     reason: string | undefined,
@@ -247,6 +263,16 @@ export class CreditCardCreditsService {
     }
     if (credit.voidedAt) {
       throw cardCreditError(CreditCardCreditError.CARD_CREDIT_ALREADY_VOIDED);
+    }
+    const reconciled = await this.reconciledModel()
+      .query(trx)
+      .where('referenceType', CREDIT_CARD_CREDIT_REFERENCE)
+      .where('referenceId', id)
+      .first();
+    if (reconciled) {
+      throw cardCreditError(CreditCardCreditError.CARD_CREDIT_RECONCILED, {
+        reconciliationId: reconciled.reconciliationId,
+      });
     }
     await this.lockingGuard.transactionsLockingGuard(
       credit.creditDate as any,
@@ -268,6 +294,18 @@ export class CreditCardCreditsService {
         CreditCardCreditError.CARD_CREDIT_LEDGER_UNBALANCED,
       );
     }
+    await untickDocumentFromDrafts(
+      {
+        reconciliationModel: this.reconciliationModel,
+        ledgerModel: this.transactionModel,
+      },
+      {
+        accountIds: [...new Set(stored.map((r) => r.accountId))],
+        referenceType: CREDIT_CARD_CREDIT_REFERENCE,
+        referenceId: id,
+      },
+      trx,
+    );
     await this.ledgerStorage.commit(new Ledger(reversal), trx);
     await this.creditModel()
       .query(trx)

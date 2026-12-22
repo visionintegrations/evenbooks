@@ -6,6 +6,8 @@ import { TransactionsLockingGuard } from '@/modules/TransactionsLocking/guards/T
 import { TransactionsLockingRepository } from '@/modules/TransactionsLocking/TransactionsLockingRepository';
 import { Contact } from '@/modules/Contacts/models/Contact';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
+import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
+import { BankReconciliationTransaction } from '@/modules/BankingReconciliation/models/BankReconciliationTransaction';
 import { ObCreditCardCredit } from './models/ObCreditCardCredit.model';
 import { ObCreditCardCreditLine } from './models/ObCreditCardCreditLine.model';
 import { CreditCardCreditsService } from './CreditCardCredits.service';
@@ -16,6 +18,8 @@ const models = [
   RegisterTenancyModel(ObCreditCardCreditLine),
   RegisterTenancyModel(Contact),
   RegisterTenancyModel(AccountTransaction),
+  RegisterTenancyModel(BankReconciliation),
+  RegisterTenancyModel(BankReconciliationTransaction),
 ];
 
 /**

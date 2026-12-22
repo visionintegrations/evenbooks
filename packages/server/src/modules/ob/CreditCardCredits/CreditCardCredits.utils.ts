@@ -26,6 +26,7 @@ export enum CreditCardCreditError {
   CARD_CREDIT_PAYEE_INVALID = 'CARD_CREDIT_PAYEE_INVALID',
   CARD_CREDIT_LEDGER_UNBALANCED = 'CARD_CREDIT_LEDGER_UNBALANCED',
   CARD_CREDIT_LEDGER_ROWS_MISSING = 'CARD_CREDIT_LEDGER_ROWS_MISSING',
+  CARD_CREDIT_RECONCILED = 'CARD_CREDIT_RECONCILED',
 }
 
 const MESSAGES: Record<CreditCardCreditError, string> = {
@@ -45,6 +46,8 @@ const MESSAGES: Record<CreditCardCreditError, string> = {
     'The credit card credit journal does not balance.',
   CARD_CREDIT_LEDGER_ROWS_MISSING:
     'The ledger entries of this credit were not found, so it cannot be voided.',
+  CARD_CREDIT_RECONCILED:
+    'The credit card credit belongs to a completed reconciliation. Undo the reconciliation first.',
 };
 
 export const cardCreditError = (code: CreditCardCreditError, payload?: any) =>

@@ -18,8 +18,7 @@ import { UnmatchMatchedBankTransaction } from '@/modules/BankingMatching/command
 import { MatchBankTransactions } from '@/modules/BankingMatching/commands/MatchTransactions';
 import { MatchTransactionEntryDto } from '@/modules/BankingMatching/dtos/MatchBankTransaction.dto';
 import { BankReconciliation } from '@/modules/BankingReconciliation/models/BankReconciliation';
-import { movementMilli } from './reconcile.utils';
-import { BankReconciliationStatus } from '@/modules/BankingReconciliation/types/BankingReconciliation.types';
+import { untickDocumentFromDrafts } from './untickDrafts';
 import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { events } from '@/common/events/events';
 import { BankFeedError, bankFeedError } from './BankFeed.errors';
@@ -36,7 +35,6 @@ import {
   reversePostingEntries,
 } from './posting.utils';
 import { fromMilli, toMilli } from './money';
-import { draftTotalsAfter, untickReference } from './reconcile.utils';
 import { AddBankLineDto, TransferBankLineDto } from './dtos/BankFeed.dto';
 import { PrimaryDimensionsService } from '../PrimaryDimensions/PrimaryDimensions.service';
 
@@ -413,37 +411,18 @@ export class BankFeedPostingService {
         ...(posting.lines || []).map((l) => l.accountId),
       ]),
     ];
-    const drafts = await this.reconciliationModel()
-      .query(trx)
-      .whereIn('accountId', accountIds)
-      .where('status', BankReconciliationStatus.InProgress)
-      .forUpdate()
-      .withGraphFetched('account');
-    for (const rec of drafts) {
-      const { kept, removed } = untickReference(
-        rec.draftTransactions,
-        BANK_FEED_POSTING_REFERENCE,
-        posting.id,
-      );
-      if (!removed.length) continue;
-      const removedIndexes = new Set(removed.map((k) => Number(k.index ?? 0)));
-      const rows = await this.ledgerModel()
-        .query(trx)
-        .where('accountId', rec.accountId)
-        .where('referenceType', BANK_FEED_POSTING_REFERENCE)
-        .where('referenceId', posting.id);
-      const delta = rows
-        .filter((r) => removedIndexes.has(Number(r.index ?? 0)))
-        .filter((r: any) => r.basis !== 'cash')
-        .reduce((a, r) => a + movementMilli(rec.account.accountType, r), 0);
-      await this.reconciliationModel()
-        .query(trx)
-        .findById(rec.id)
-        .patch({
-          draftTransactions: kept,
-          ...draftTotalsAfter(rec, -delta),
-        } as any);
-    }
+    await untickDocumentFromDrafts(
+      {
+        reconciliationModel: this.reconciliationModel,
+        ledgerModel: this.ledgerModel,
+      },
+      {
+        accountIds,
+        referenceType: BANK_FEED_POSTING_REFERENCE,
+        referenceId: posting.id,
+      },
+      trx,
+    );
   }
 
   /**
