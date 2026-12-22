@@ -70,6 +70,9 @@ export class CreateExpense {
       paymentAccount.id,
     );
 
+    // Validate the landed cost lines.
+    this.validator.validateLandedCostCategories(expenseDTO, expenseAccounts);
+
     // Validate the given expense categories not equal zero.
     this.validator.validateCategoriesNotEqualZero(expenseDTO);
   };

@@ -8,7 +8,11 @@ import { TenantModelProxy } from '../System/models/TenantBaseModel';
 import { entriesAmountDiff } from '@/utils/entries-amount-diff';
 import { ItemEntryDto } from '../TransactionItemEntry/dto/ItemEntry.dto';
 import { Account } from '../Accounts/models/Account.model';
-import { ACCOUNT_TYPE } from '@/constants/accounts';
+import {
+  ACCOUNT_PARENT_TYPE,
+  ACCOUNT_ROOT_TYPE,
+  ACCOUNT_TYPE,
+} from '@/constants/accounts';
 import { allowsOpeningBalanceEquityLines } from '@/modules/ob/Migration/OpeningBalanceLines.context';
 
 const ERRORS = {
@@ -281,6 +285,15 @@ export class ItemsEntriesService {
       .whereIn('id', accountIds);
     const accountsById = keyBy(accounts, 'id');
 
+    const itemsIds = uniq(entries.map((e) => e.itemId).filter(Boolean));
+    const inventoryItems = itemsIds.length
+      ? await this.itemModel()
+          .query()
+          .whereIn('id', itemsIds)
+          .where('type', 'inventory')
+      : [];
+    const inventoryItemsIds = new Set(inventoryItems.map((item) => item.id));
+
     entries.forEach((entry) => {
       const accountId = entry[accountField];
       if (!accountId) {
@@ -315,6 +328,18 @@ export class ItemsEntriesService {
         throw new ServiceError(
           ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
           'A line cannot use an accounts receivable, accounts payable or opening balance equity account.',
+        );
+      }
+      // Stock sales and cost of goods sold must stay on income and expense.
+      if (
+        inventoryItemsIds.has(entry.itemId) &&
+        !(accountField === 'sellAccountId'
+          ? account.isRootType(ACCOUNT_ROOT_TYPE.INCOME)
+          : account.isParentType(ACCOUNT_PARENT_TYPE.EXPENSE))
+      ) {
+        throw new ServiceError(
+          ERRORS.ENTRIES_ACCOUNT_TYPE_INVALID,
+          'An inventory item line needs an income account when sold and an expense account when purchased.',
         );
       }
     });

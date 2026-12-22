@@ -1,7 +1,7 @@
-import { sumBy, difference } from 'lodash';
+import { sumBy, difference, keyBy, round } from 'lodash';
 import { Knex } from 'knex';
 import { ERRORS, SUPPORTED_EXPENSE_PAYMENT_ACCOUNT_TYPES } from '../constants';
-import { ACCOUNT_TYPE } from '@/constants/accounts';
+import { ACCOUNT_ROOT_TYPE, ACCOUNT_TYPE } from '@/constants/accounts';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { Injectable } from '@nestjs/common';
 import { Expense } from '../models/Expense.model';
@@ -18,7 +18,9 @@ export class CommandExpenseValidator {
   public validateCategoriesNotEqualZero = (
     expenseDTO: CreateExpenseDto | EditExpenseDto,
   ) => {
-    const totalAmount = sumBy(expenseDTO.categories, 'amount') || 0;
+    // Rounded to the stored precision: with negative lines, float noise could
+    // otherwise pass a zero total (0.1 + 0.2 - 0.3 > 0).
+    const totalAmount = round(sumBy(expenseDTO.categories, 'amount') || 0, 3);
 
     if (totalAmount <= 0) {
       throw new ServiceError(ERRORS.TOTAL_AMOUNT_EQUALS_ZERO);
@@ -69,6 +71,34 @@ export class CommandExpenseValidator {
     );
     if (hasInvalidAccount) {
       throw new ServiceError(ERRORS.EXPENSES_ACCOUNT_HAS_INVALID_TYPE);
+    }
+  };
+
+  /**
+   * Validates the landed cost lines. Allocating a landed cost credits the
+   * line's account, so only a positive line on an expense account can carry it.
+   * @param {CreateExpenseDto | EditExpenseDto} expenseDTO
+   * @param {Account[]} expensesAccounts
+   * @throws {ServiceError}
+   */
+  public validateLandedCostCategories = (
+    expenseDTO: CreateExpenseDto | EditExpenseDto,
+    expensesAccounts: Account[],
+  ) => {
+    const accountsById = keyBy(expensesAccounts, 'id');
+    const hasInvalidLine = expenseDTO.categories.some(
+      (category) =>
+        category.landedCost &&
+        (category.amount < 0 ||
+          !accountsById[category.expenseAccountId]?.isRootType(
+            ACCOUNT_ROOT_TYPE.EXPENSE,
+          )),
+    );
+    if (hasInvalidLine) {
+      throw new ServiceError(
+        ERRORS.EXPENSE_LANDED_COST_LINE_INVALID,
+        'A landed cost line needs an expense account and a positive amount.',
+      );
     }
   };
 

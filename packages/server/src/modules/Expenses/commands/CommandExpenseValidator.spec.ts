@@ -43,6 +43,44 @@ describe('CommandExpenseValidator.validateExpensesAccountsType', () => {
   });
 });
 
+describe('CommandExpenseValidator with negative lines', () => {
+  const validator = new CommandExpenseValidator();
+  const dto = (...categories: object[]) => ({ categories }) as any;
+
+  it.each([[[100, -100]], [[50, -80]], [[0.1, 0.2, -0.3]]])(
+    'refuses a total that is not above zero: %j',
+    (amounts) => {
+      expect(() =>
+        validator.validateCategoriesNotEqualZero(
+          dto(...amounts.map((amount) => ({ amount }))),
+        ),
+      ).toThrow();
+    },
+  );
+
+  it('accepts withholding lines while the total stays above zero', () => {
+    expect(() =>
+      validator.validateCategoriesNotEqualZero(
+        dto({ amount: 100 }, { amount: -20 }),
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['expense', 10, false],
+    ['expense', -10, true],
+    ['long-term-liability', 10, true],
+  ])('landed cost on a %s line of %d: refused %s', (type, amount, refused) => {
+    const run = () =>
+      validator.validateLandedCostCategories(
+        dto({ expenseAccountId: 2, amount, landedCost: true }),
+        [account(2, type)],
+      );
+    if (refused) expect(run).toThrow();
+    else expect(run).not.toThrow();
+  });
+});
+
 describe('ExpenseGL with a negative line', () => {
   it('credits the withholding account and stays balanced', () => {
     const entries = new ExpenseGL({

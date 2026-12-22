@@ -71,6 +71,9 @@ export class EditExpense {
       expenseAccounts,
       paymentAccount.id,
     );
+    // Validate the landed cost lines.
+    this.validator.validateLandedCostCategories(expenseDTO, expenseAccounts);
+
     // Validate the given expense categories not equal zero.
     this.validator.validateCategoriesNotEqualZero(expenseDTO);
 
