@@ -122,8 +122,8 @@ as a debit to that account.
   after a deposit, after void.
 - The deposit's GL nets to zero (debits = credits) and the bank account moves by the deposit total.
 - After void, UF and the bank are back to their pre-deposit balances; trial balance still balances.
-- Customer credit: unapplied amount listed; applying it cuts the invoice's due amount (and A/R aging, which reads
-  open invoices) by the amount, while the A/R ledger balance is unchanged (it already netted the credit).
+- Customer credit: unapplied amount listed; applying it cuts the invoice's due amount by the amount, while
+  the A/R ledger balance and the A/R aging total are unchanged (they already netted the credit).
 - A payment in a live deposit can't be deleted or have its amount changed.
 
 ## Edge cases

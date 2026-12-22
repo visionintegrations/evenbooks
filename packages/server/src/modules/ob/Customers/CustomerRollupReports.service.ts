@@ -8,6 +8,10 @@ import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { ARAgingSummaryRepository } from '@/modules/FinancialStatements/modules/ARAgingSummary/ARAgingSummaryRepository';
 import { ARAgingSummarySheet } from '@/modules/FinancialStatements/modules/ARAgingSummary/ARAgingSummarySheet';
 import { getARAgingSummaryDefaultQuery } from '@/modules/FinancialStatements/modules/ARAgingSummary/utils';
+import {
+  UNASSIGNED_CONTACT_ID,
+  UNASSIGNED_CONTACT_NAME,
+} from '@/modules/ob/Aging/agingLedgerItems';
 import { CustomerProfilesService } from './CustomerProfiles.service';
 import { RollupNode, buildRollupTree } from './ObCustomers.utils';
 import { RollupReportQueryDto } from './dtos/ObCustomers.dto';
@@ -109,12 +113,21 @@ export class CustomerRollupReportsService {
     } as any);
 
     const customers = await this.rollupCustomers();
+    if (this.agingRepository.ledgerItemsByContactId[UNASSIGNED_CONTACT_ID]) {
+      customers.push({
+        id: UNASSIGNED_CONTACT_ID,
+        displayName: UNASSIGNED_CONTACT_NAME,
+        parentId: null,
+      });
+    }
     const amounts = new Map(
       customers.map((c) => [c.id, sheet.amountsFor(c.id)]),
     );
     const sum = (xs: number[]) => round(xs.reduce((s, x) => s + x, 0));
     const tree = buildRollupTree(customers, (id) => sum(amounts.get(id)), {
       noneZero: query.noneZero,
+      // An open invoice and a credit that cancel out are both still open.
+      keep: (id) => amounts.get(id).some((amount) => round(amount) !== 0),
     });
 
     const width = 1 + sheet.agingPeriods.length;

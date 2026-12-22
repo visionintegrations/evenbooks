@@ -1,6 +1,4 @@
 import { sum, isEmpty } from 'lodash';
-import { flow } from 'fp-ts/function';
-import { when } from '@/common/fp';
 import {
   IAPAgingSummaryData,
   IAPAgingSummaryVendor,
@@ -49,6 +47,8 @@ export class APAgingSummarySheet extends AgingSummaryReport {
     this.overdueInvoicesByContactId = this.repository.overdueBillsByVendorId;
     this.currentInvoicesByContactId = this.repository.dueBillsByVendorId;
 
+    this.ledgerItemsByContactId = this.repository.ledgerItemsByContactId ?? {};
+
     // Initializes the aging periods.
     this.agingPeriods = this.agingRangePeriods(
       this.query.asDate,
@@ -86,7 +86,7 @@ export class APAgingSummarySheet extends AgingSummaryReport {
     const currentTotal = this.getContactCurrentTotal(vendor.id);
     const agingPeriodsTotal = this.getAgingPeriodsTotal(agingPeriods);
 
-    const amount = sum([agingPeriodsTotal, currentTotal]);
+    const amount = this.roundAmount(sum([agingPeriodsTotal, currentTotal]));
 
     return {
       vendorName: vendor.displayName,
@@ -115,7 +115,7 @@ export class APAgingSummarySheet extends AgingSummaryReport {
   private filterNoneZeroVendorNode = (
     vendorNode: IAPAgingSummaryVendor,
   ): boolean => {
-    return vendorNode.total.amount !== 0;
+    return this.isNoneZeroContact(vendorNode);
   };
 
   /**
@@ -154,12 +154,9 @@ export class APAgingSummarySheet extends AgingSummaryReport {
    * @return {IAPAgingSummaryVendor[]}
    */
   private vendorsSection = (
-    vendors: ModelObject<Vendor>[],
+    vendors: IAPAgingSummaryVendor[],
   ): IAPAgingSummaryVendor[] => {
-    return flow(
-      this.vendorsMapper,
-      when(this.isVendorNodesFilter, this.vendorsFilter),
-    )(vendors);
+    return this.isVendorNodesFilter() ? this.vendorsFilter(vendors) : vendors;
   };
 
   /**
@@ -167,8 +164,10 @@ export class APAgingSummarySheet extends AgingSummaryReport {
    * @return {IAPAgingSummaryData}
    */
   public reportData = (): IAPAgingSummaryData => {
-    const vendorsAgingPeriods = this.vendorsSection(this.repository.vendors);
-    const vendorsTotal = this.getVendorsTotal(vendorsAgingPeriods);
+    const allVendors = this.vendorsMapper(this.repository.vendors);
+    // The total counts the rows the filter hides, so it stays equal to the ledger.
+    const vendorsTotal = this.getVendorsTotal(allVendors);
+    const vendorsAgingPeriods = this.vendorsSection(allVendors);
 
     return {
       vendors: vendorsAgingPeriods,

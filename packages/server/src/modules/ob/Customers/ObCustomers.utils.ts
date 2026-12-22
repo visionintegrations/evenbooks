@@ -292,7 +292,8 @@ const round = (n: number) => Math.round(n * 1000) / 1000;
 export function buildRollupTree(
   customers: RollupCustomer[],
   ownAmount: (id: number) => number,
-  options: { noneZero?: boolean } = {},
+  /** `keep`: customers shown with a zero balance too, even with `noneZero`. */
+  options: { noneZero?: boolean; keep?: (id: number) => boolean } = {},
 ): { nodes: RollupNode[]; total: number } {
   const ids = new Set(customers.map((c) => c.id));
   const byParent = new Map<number | null, RollupCustomer[]>();
@@ -322,7 +323,8 @@ export function buildRollupTree(
           !options.noneZero ||
           n.total !== 0 ||
           n.own !== 0 ||
-          n.children.length > 0,
+          n.children.length > 0 ||
+          !!options.keep?.(n.id),
       );
   const nodes = build(null, 0);
   const total = round(nodes.reduce((s, n) => s + n.total, 0));

@@ -535,7 +535,8 @@ def a5_checks():
                                                                       "amount": 200}]}, auth))
     check("A5 applying credit leaves the A/R ledger unchanged", near(a5_balance(ar_acct), ar_ledger_before),
           f"before={ar_ledger_before} after={a5_balance(ar_acct)}")
-    check("A5 applying credit cuts open invoices (aging) by the amount", near(aging_before - aging(), 200.0))
+    check("A5 applying credit leaves the A/R aging total unchanged (it counts open credits)", near(aging(), aging_before),
+          f"before={aging_before} after={aging()}")
     inv_c2 = call("GET", f"/sale-invoices/{a4_get(inv_c, 'id')}", auth=auth)
     check("A5 applied credit reduces invoice due", near(float(a4_get(inv_c2, "due_amount") or 0), 300.0),
           str(a4_get(inv_c2, "due_amount")))
@@ -678,10 +679,10 @@ def a2_checks():
     check("A2 general ledger filtered by class returns rows", "data" in gl and len(gl["data"]) > 0)
     ar_n = call("GET", f"/reports/receivable-aging-summary?asDate={d}&location_ids[]={north['id']}",
                 auth=auth)["data"]["total"]["total"]["amount"]
-    check("A2 A/R aging filtered by location = tagged invoice", near(ar_n, 500), f"got {ar_n}")
+    check("A2 A/R aging filtered by location = tagged invoice 500 - tagged credit note 20", near(ar_n, 480), f"got {ar_n}")
     ap_s = call("GET", f"/reports/payable-aging-summary?asDate={d}&location_ids[]={south['id']}",
                 auth=auth)["data"]["total"]["total"]["amount"]
-    check("A2 A/P aging filtered by location = tagged bill", near(ap_s, 100), f"got {ap_s}")
+    check("A2 A/P aging filtered by location = tagged bill 100 - tagged vendor credit 10", near(ap_s, 90), f"got {ap_s}")
 
     call("PUT", "/ob/dimensions/settings", {"trackClasses": False}, auth)
     a4_expect_error("A2 class tracking off: new class tags rejected", "INACTIVE_TRACKING_CATEGORY", "POST",
@@ -1251,7 +1252,8 @@ def b3_checks():
               near(float(st["reconciliation"]["difference"]), 0), str(st["reconciliation"]))
         ag = st["aging"]
         buckets = sum(float(ag[k]) for k in ("current", "days1_to30", "days31_to60", "days61_to90", "days91_plus"))
-        check(f"B3 {stype} statement aging buckets == A/R aging summary", near(buckets, aging), f"{buckets} vs {aging}")
+        check(f"B3 {stype} statement aging buckets + credits == A/R aging summary",
+              near(buckets + float(ag["unapplied_credits"]), aging), f"{buckets} + {ag['unapplied_credits']} vs {aging}")
         check(f"B3 {stype} statement aging buckets + credits == ending balance",
               near(buckets + float(ag["unapplied_credits"]), float(st["ending_balance"])))
         if stype == "balance_forward":
@@ -3872,16 +3874,16 @@ def c3_checks():
     events = next((o for o in opts("/ob/classes") if o.get("name") == "Events"), None)
     south = next((o for o in opts("/ob/locations") if o.get("name") == "South"), None)
 
-    # A/R: open invoices == aging summary; customer balance summary == A/R ledger == Balance Detail.
+    # A/R: aging summary == customer balance summary == A/R ledger == open invoices less open credits.
     aging_ar = call("GET", f"/reports/receivable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
     oi = c3_ob("open-documents", f"type=invoice&asDate={d}")
     oi_total = c3_g(oi.get("totals"), "open_balance")
-    check("C3 Open Invoices total == A/R aging summary total", near(oi_total, aging_ar),
-          f"open={oi_total} aging={aging_ar}")
     oi_aging = c3_ob("open-documents", f"type=invoice&asDate={d}&groupBy=aging")
-    check("C3 A/R aging detail total == A/R aging summary total",
-          near(c3_g(oi_aging.get("totals"), "open_balance"), aging_ar))
+    check("C3 A/R aging detail total == Open Invoices total",
+          near(c3_g(oi_aging.get("totals"), "open_balance"), oi_total))
     ar_ledger = c3_ar_ap_ledger("accounts-receivable", d)
+    check("C3 A/R aging summary total == A/R account balance", near(aging_ar, ar_ledger),
+          f"aging={aging_ar} ledger={ar_ledger}")
     cbs = call("GET", f"/reports/customer-balance-summary?asDate={d}", auth=auth)["data"]["total"]
     cbs_total = cbs.get("total", cbs).get("amount") if isinstance(cbs.get("total", cbs), dict) else None
     check("C3 customer balance summary total == A/R account balance", near(cbs_total, ar_ledger),
@@ -3896,36 +3898,37 @@ def c3_checks():
         except RuntimeError:
             pass
     check("C3 A/R account balance == open invoices - open credit memos - unapplied payments",
-          near(ar_ledger, aging_ar - cn_open - unapplied),
-          f"ledger={ar_ledger} open={aging_ar} credit memos={cn_open} unapplied={unapplied}")
+          near(ar_ledger, float(oi_total or 0) - cn_open - unapplied),
+          f"ledger={ar_ledger} open={oi_total} credit memos={cn_open} unapplied={unapplied}")
     if events:
         ag_ev = call("GET", f"/reports/receivable-aging-summary?asDate={d}&classIds={events['id']}",
                      auth=auth)["data"]["total"]["total"]["amount"]
         oi_ev = c3_g(c3_ob("open-documents", f"type=invoice&asDate={d}&classIds={events['id']}").get("totals"),
                      "open_balance")
-        check("C3 A/R aging summary by class == Open Invoices by class (and below the unfiltered total)",
-              near(ag_ev, oi_ev) and float(ag_ev or 0) <= float(aging_ar or 0) + 0.005,
-              f"aging={ag_ev} open={oi_ev} all={aging_ar}")
+        check("C3 Open Invoices by class is below the unfiltered total; the aging summary by class takes credits off it",
+              float(ag_ev or 0) <= float(oi_ev or 0) + 0.005 and float(oi_ev or 0) <= float(oi_total or 0) + 0.005,
+              f"aging={ag_ev} open={oi_ev} all={oi_total}")
     coll = c3_ob("open-documents", f"type=invoice&asDate={d}&overdueOnly=true")
     overdue = sum(float(c3_cell(r, "open_balance") or 0) for r in c3_walk(coll["rows"])
                   if c3_g(r, "row_type") == "data")
     check("C3 Collections report total == sum of overdue open invoices",
           near(c3_g(coll.get("totals"), "open_balance"), overdue))
 
-    # A/P: unpaid bills == aging; vendor balance summary == A/P ledger == Balance Detail.
+    # A/P: aging summary == vendor balance summary == A/P ledger == unpaid bills less open vendor credits.
     aging_ap = call("GET", f"/reports/payable-aging-summary?asDate={d}", auth=auth)["data"]["total"]["total"]["amount"]
     ub = c3_ob("open-documents", f"type=bill&asDate={d}")
-    check("C3 Unpaid Bills total == A/P aging summary total", near(c3_g(ub.get("totals"), "open_balance"), aging_ap),
-          f"unpaid={c3_g(ub.get('totals'), 'open_balance')} aging={aging_ap}")
+    ub_total = float(c3_g(ub.get("totals"), "open_balance") or 0)
     ap_ledger = -c3_ar_ap_ledger("accounts-payable", d)
+    check("C3 A/P aging summary total == A/P account balance", near(aging_ap, ap_ledger),
+          f"aging={aging_ap} ledger={ap_ledger}")
     vbs = call("GET", f"/reports/vendor-balance-summary?asDate={d}", auth=auth)["data"]["total"]
     vbs_total = vbs.get("total", vbs).get("amount") if isinstance(vbs.get("total", vbs), dict) else None
     check("C3 vendor balance summary total == A/P account balance", near(vbs_total, ap_ledger),
           f"summary={vbs_total} ledger={ap_ledger}")
     vc_open = sum(float(c3_g(x, "credits_remaining") or 0)
                   for x in a6_list(call("GET", "/vendor-credits?page_size=1000", auth=auth), "data", "vendor_credits"))
-    check("C3 A/P account balance == unpaid bills - open vendor credits", near(ap_ledger, aging_ap - vc_open),
-          f"ledger={ap_ledger} unpaid={aging_ap} vendor credits={vc_open}")
+    check("C3 A/P account balance == unpaid bills - open vendor credits", near(ap_ledger, ub_total - vc_open),
+          f"ledger={ap_ledger} unpaid={ub_total} vendor credits={vc_open}")
     # Customer / Vendor Balance Detail reconcile to the Summary (as in QBO), not just to the open documents.
     c3_balance_detail_vs_summary("books as built")
 
@@ -7137,8 +7140,8 @@ def p4_checks():
     stmt = b3_statement(cust, "open_item")
     check("p4_statement_aging_taxed_credit: remaining 24 after applying 30",
           near(p4_num(cmv, "credits_remaining"), 24), str(cmv)[:160])
-    check("p4_statement_aging_taxed_credit: customer A/R 146 = aging 170 - remaining credit 24 = statement",
-          near(ledger_bal, 146) and near(aging - 24, ledger_bal) and near(float(stmt["ending_balance"]), ledger_bal)
+    check("p4_statement_aging_taxed_credit: customer A/R 146 = aging (invoice 170 - remaining credit 24) = statement",
+          near(ledger_bal, 146) and near(aging, ledger_bal) and near(float(stmt["ending_balance"]), ledger_bal)
           and near(float(stmt["reconciliation"]["difference"]), 0),
           f"ledger={ledger_bal} aging={aging} statement={stmt.get('ending_balance')}")
     credit_rows = [x for x in stmt.get("open_items", []) if float(x["open_balance"]) < 0]
@@ -9667,9 +9670,9 @@ def aging_asof_followup_checks(fc):
           all(near(after[as_of][k], unsettled[as_of][k]) for k in unsettled[as_of]),
           f"{unsettled[as_of]} -> {after[as_of]}"[:400])
     x = delta[as_of]
-    # Documents: 200. The ledger also holds the open 40 credit memo (the 30 one does not exist yet).
-    check("aging as of (credits, refund, void): A/R aging == open invoices == 200; balance sheet A/R is 200 less the "
-          "open 40 credit", all(near(x[k], 200) for k in ("ar", "open_ar")) and near(x["bs_ar"], 160), f"{x}")
+    # Invoices: 200. The ledger and the aging also hold the open 40 credit memo (the 30 one does not exist yet).
+    check("aging as of (credits, refund, void): open invoices == 200; A/R aging == balance sheet A/R == 200 less the "
+          "open 40 credit", near(x["open_ar"], 200) and all(near(x[k], 160) for k in ("ar", "bs_ar")), f"{x}")
     x = delta[d]
     check("aging as of (credits, refund, void): today A/R aging == open invoices == statement == balance sheet "
           "A/R == 170 (200 less the 30 credit; the refunded credit and the voided invoice are gone)",

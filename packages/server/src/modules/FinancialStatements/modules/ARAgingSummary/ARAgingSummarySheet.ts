@@ -1,6 +1,4 @@
-import { flow } from 'fp-ts/function';
 import { isEmpty, sum } from 'lodash';
-import { when } from '@/common/fp';
 import { IAgingPeriod } from '../AgingSummary/AgingSummary.types';
 import {
   IARAgingSummaryCustomer,
@@ -57,6 +55,8 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
     this.currentInvoicesByContactId =
       this.repository.currentInvoicesByContactId;
 
+    this.ledgerItemsByContactId = this.repository.ledgerItemsByContactId ?? {};
+
     // Initializes the aging periods.
     this.agingPeriods = this.agingRangePeriods(
       this.query.asDate,
@@ -76,7 +76,7 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
     const agingPeriods = this.getContactAgingPeriods(customer.id);
     const currentTotal = this.getContactCurrentTotal(customer.id);
     const agingPeriodsTotal = this.getAgingPeriodsTotal(agingPeriods);
-    const amount = sum([agingPeriodsTotal, currentTotal]);
+    const amount = this.roundAmount(sum([agingPeriodsTotal, currentTotal]));
 
     return {
       customerName: customer.displayName,
@@ -105,7 +105,7 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
   private filterNoneZeroAccountNode = (
     node: IARAgingSummaryCustomer,
   ): boolean => {
-    return node.total.amount !== 0;
+    return this.isNoneZeroContact(node);
   };
 
   /**
@@ -148,12 +148,11 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
    * @return {IARAgingSummaryCustomer[]}
    */
   private customersWalker = (
-    customers: ModelObject<Customer>[],
+    customers: IARAgingSummaryCustomer[],
   ): IARAgingSummaryCustomer[] => {
-    return flow(
-      this.customersMapper,
-      when(this.isCustomersFilterEnabled, this.customersFilter),
-    )(customers);
+    return this.isCustomersFilterEnabled()
+      ? this.customersFilter(customers)
+      : customers;
   };
 
   /**
@@ -181,10 +180,10 @@ export class ARAgingSummarySheet extends AgingSummaryReport {
    * @return {IARAgingSummaryData}
    */
   public reportData = (): IARAgingSummaryData => {
-    const customersAgingPeriods = this.customersWalker(
-      this.repository.customers,
-    );
-    const customersTotal = this.getCustomersTotal(customersAgingPeriods);
+    const allCustomers = this.customersMapper(this.repository.customers);
+    // The total counts the rows the filter hides, so it stays equal to the ledger.
+    const customersTotal = this.getCustomersTotal(allCustomers);
+    const customersAgingPeriods = this.customersWalker(allCustomers);
 
     return {
       customers: customersAgingPeriods,

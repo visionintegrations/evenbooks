@@ -3,6 +3,15 @@ import { isEmpty, groupBy } from 'lodash';
 import { ModelObject } from 'objection';
 import { Bill } from '@/modules/Bills/models/Bill';
 import { Vendor } from '@/modules/Vendors/models/Vendor';
+import {
+  AgingLedgerItem,
+  UNASSIGNED_CONTACT_ID,
+  UNASSIGNED_CONTACT_NAME,
+  groupItemsByContact,
+  loadAgingLedgerItems,
+} from '@/modules/ob/Aging/agingLedgerItems';
+import { Account } from '@/modules/Accounts/models/Account.model';
+import { AccountTransaction } from '@/modules/Accounts/models/AccountTransaction.model';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { APAgingSummaryQueryDto } from './APAgingSummaryQuery.dto';
@@ -22,6 +31,19 @@ export class APAgingSummaryRepository {
 
   @Inject(TenancyContext)
   private readonly tenancyContext: TenancyContext;
+
+  @Inject(Account.name)
+  private readonly accountModel: TenantModelProxy<typeof Account>;
+
+  @Inject(AccountTransaction.name)
+  private readonly accountTransactionModel: TenantModelProxy<
+    typeof AccountTransaction
+  >;
+
+  /**
+   * Evenbooks: open credits, journal lines and other ledger amounts besides the open documents.
+   */
+  ledgerItemsByContactId: Record<number, AgingLedgerItem[]>;
 
   /**
    * A/P aging filter.
@@ -121,10 +143,41 @@ export class APAgingSummaryRepository {
       },
     );
     const { current, overdue } = splitByDueDate(bills, asDate);
+    await this.initLedgerItems(asDate, bills);
 
     this.dueBills = current;
     this.dueBillsByVendorId = groupBy(current, 'vendorId');
     this.overdueBills = overdue;
     this.overdueBillsByVendorId = groupBy(overdue, 'vendorId');
+  }
+
+  /**
+   * Evenbooks: the rest of the A/P ledger, so the report total equals the balance sheet. Amounts
+   * without a vendor get a row of their own, unless the report is for chosen vendors.
+   */
+  private async initLedgerItems(asDate: string, documents: Bill[]) {
+    const items = await loadAgingLedgerItems({
+      kind: 'bill',
+      asOf: asDate,
+      documentModel: this.billModel(),
+      accountModel: this.accountModel(),
+      transactionModel: this.accountTransactionModel(),
+      documents,
+      branchesIds: this.filter.branchesIds,
+    });
+    this.ledgerItemsByContactId = groupItemsByContact(items, this.vendors);
+
+    if (
+      isEmpty(this.filter.vendorsIds) &&
+      this.ledgerItemsByContactId[UNASSIGNED_CONTACT_ID]
+    ) {
+      this.vendors = [
+        ...this.vendors,
+        {
+          id: UNASSIGNED_CONTACT_ID,
+          displayName: UNASSIGNED_CONTACT_NAME,
+        } as Vendor,
+      ];
+    }
   }
 }
