@@ -59,6 +59,27 @@ describe('LandedCostInventoryTransactions', () => {
     });
   });
 
+  it('takes the cost out of the stock value of a source inventory item', async () => {
+    await service.recordInventoryTransactions(
+      {
+        id: 99,
+        amount: 25,
+        fromTransactionEntryId: 8,
+        allocateEntries: [{ entryId: 1, cost: 25, billLocatedCostId: 99 }],
+      } as any,
+      { billDate: '2023-01-01', entries: [{ id: 1, itemId: 10 }] } as any,
+      undefined,
+      12,
+    );
+    const [records] =
+      inventoryTransactionsService.recordInventoryTransactions.mock.calls[0];
+
+    expect(records.map((r) => [r.itemId, r.entryId, r.rate])).toEqual([
+      [10, 1, 25],
+      [12, 8, -25],
+    ]);
+  });
+
   describe('removeInventoryTransactions', () => {
     it('deletes the landed cost inventory transactions', async () => {
       const trx = { id: 'trx' };

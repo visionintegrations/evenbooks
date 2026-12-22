@@ -11,7 +11,7 @@ import { billLandedCostEvents } from '../BillLandedCosts.events';
 import { AllocateBillLandedCostDto } from '../dtos/AllocateBillLandedCost.dto';
 import { Account } from '@/modules/Accounts/models/Account.model';
 import { ServiceError } from '@/modules/Items/ServiceError';
-import { ACCOUNT_ROOT_TYPE } from '@/constants/accounts';
+import { ACCOUNT_ROOT_TYPE, ACCOUNT_TYPE } from '@/constants/accounts';
 import { ILandedCostTransactionEntry } from '../types/BillLandedCosts.types';
 import { ERRORS } from '../utils';
 
@@ -122,11 +122,13 @@ export class AllocateLandedCostService extends BaseLandedCostService {
   }
 
   /**
-   * Evenbooks: a landed cost moves an expense into the cost of goods. It is
-   * credited to the source line's account and debited to the receiving lines, so
-   * the source must be a positive line on an expense account, and each receiving
-   * line a positive line of an inventory item or on an expense account. Loan,
-   * asset and tax lines cannot take part.
+   * Evenbooks: a landed cost moves a cost into the cost of goods. It is credited
+   * to the account the source line debited and debited to the receiving lines. So
+   * the source must be a positive line on an expense account, or of an inventory
+   * item on its inventory account (the only bill lines that can carry a landed
+   * cost, see LandedCostsBridgeProvider.validateBillEntries). Each receiving line
+   * must be a positive line of an inventory item or on an expense account. Loan,
+   * tax and other asset lines cannot take part.
    * @param {ILandedCostTransactionEntry} costEntry - Source line.
    * @param {Bill} bill - Receiving bill, with its entries and their items.
    * @param {AllocateBillLandedCostDto} allocateCostDTO
@@ -144,31 +146,39 @@ export class AllocateLandedCostService extends BaseLandedCostService {
     if (receivers.some((entry) => !entry)) {
       throw new ServiceError(ERRORS.LANDED_COST_ITEMS_IDS_NOT_FOUND);
     }
-    const accountIds = [
-      costEntry.costAccountId,
-      ...receivers
-        .filter((entry) => entry.item?.type !== 'inventory')
-        .map((entry) => entry.costAccountId),
-    ];
+    const receiverAccountIds = receivers
+      .filter((entry) => entry.item?.type !== 'inventory')
+      .map((entry) => entry.costAccountId);
     const accounts = await this.accountModel()
       .query()
-      .whereIn('id', accountIds.filter(Boolean));
+      .whereIn(
+        'id',
+        [costEntry.costAccountId, ...receiverAccountIds].filter(Boolean),
+      );
     const expenseIds = new Set(
       accounts
         .filter((account) => account.isRootType(ACCOUNT_ROOT_TYPE.EXPENSE))
         .map((account) => account.id),
     );
+    const isSourceValid = costEntry.inventoryItemId
+      ? accounts.some(
+          (account) =>
+            account.id === costEntry.costAccountId &&
+            account.isAccountType(ACCOUNT_TYPE.INVENTORY),
+        )
+      : expenseIds.has(costEntry.costAccountId);
     const isValid =
+      isSourceValid &&
       costEntry.amount > 0 &&
       costs.length > 0 &&
       costs.every((item) => item.cost > 0) &&
       receivers.every((entry) => entry.amount > 0) &&
-      accountIds.every((accountId) => expenseIds.has(accountId));
+      receiverAccountIds.every((accountId) => expenseIds.has(accountId));
 
     if (!isValid) {
       throw new ServiceError(
         ERRORS.LANDED_COST_LINE_INVALID,
-        'A landed cost needs positive amounts, an expense account on the cost line, and inventory items or expense accounts on the receiving lines.',
+        'A landed cost needs positive amounts, an expense account or inventory item on the cost line, and inventory items or expense accounts on the receiving lines.',
       );
     }
   }

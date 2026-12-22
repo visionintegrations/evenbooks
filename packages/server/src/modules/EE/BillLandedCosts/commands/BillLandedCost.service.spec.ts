@@ -115,5 +115,24 @@ describe('BillLandedCost transformer', () => {
         service.transformToLandedCostEntry(entry as any).costAccountId,
       ).toBe(200);
     });
+
+    it('takes the inventory account of an inventory item, as the bill ledger does', () => {
+      const entry = {
+        id: 7,
+        itemId: 3,
+        amount: 500,
+        costAccountId: 200,
+        item: {
+          type: 'inventory',
+          inventoryAccountId: 1007,
+          costAccountId: 1019,
+        },
+      };
+
+      expect(service.transformToLandedCostEntry(entry as any)).toMatchObject({
+        costAccountId: 1007,
+        inventoryItemId: 3,
+      });
+    });
   });
 });

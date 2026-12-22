@@ -1,7 +1,7 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
-import { expectBalanced, expectLegs, fetchLegs, sumDebits } from './_utils/gl';
+import { expectBalanced, fetchLegs, sumDebits } from './_utils/gl';
 
 const authHeaders = () => ({
   'organization-id': orgainzationId,
@@ -14,7 +14,10 @@ const enableFeature = (value: number) =>
     .set(authHeaders())
     .send({ options: [{ group: 'features', key: 'landed_cost', value }] });
 
-const createItem = async (type: 'inventory' | 'service') => {
+const createItem = async (
+  type: 'inventory' | 'service',
+  inventoryAccountId = 1007,
+) => {
   const response = await request(app.getHttpServer())
     .post('/items')
     .set(authHeaders())
@@ -25,7 +28,7 @@ const createItem = async (type: 'inventory' | 'service') => {
       purchasable: true,
       sellAccountId: 1026,
       costAccountId: 1019,
-      ...(type === 'inventory' && { inventoryAccountId: 1007 }),
+      ...(type === 'inventory' && { inventoryAccountId }),
       costPrice: 100,
       sellPrice: 100,
     })
@@ -195,8 +198,18 @@ describe('Bill Landed Costs (e2e)', () => {
     expect(response.body.data).toEqual([]);
   });
 
-  it('/landed-cost/bills/:billId/allocate (POST) allocates a bill landed cost and posts the GL entries', async () => {
-    const costBill = await postBill(inventoryItemId, {
+  it('/landed-cost/bills/:billId/allocate (POST) credits the inventory account the source line posted to', async () => {
+    const account = await request(app.getHttpServer())
+      .post('/accounts')
+      .set(authHeaders())
+      .send({
+        name: `Freight stock ${faker.string.alphanumeric(8)}`,
+        code: faker.string.numeric(6),
+        accountType: 'inventory',
+      })
+      .expect(201);
+    const sourceItemId = await createItem('inventory', account.body.id);
+    const costBill = await postBill(sourceItemId, {
       landedCost: true,
     }).expect(201);
     const targetBill = await postBill(inventoryItemId).expect(201);
@@ -221,13 +234,19 @@ describe('Bill Landed Costs (e2e)', () => {
     expect(targetTransactions.body.data[0].allocate_entries[0].cost).toBe(100);
 
     const legs = await fetchLegs('LandedCost', allocated.body.id);
-    expectLegs(
-      legs,
-      [
-        { accountCode: '10008', debit: 100 },
-        { accountCode: '40002', credit: 100 },
-      ],
-      'LandedCost',
+    expectBalanced(legs);
+    expect(sumDebits(legs)).toBe(100);
+    expect(
+      legs.map((leg) => [
+        Number(leg.accountId),
+        leg.debit.amount,
+        leg.credit.amount,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        [1007, 100, 0],
+        [Number(account.body.id), 0, 100],
+      ]),
     );
   });
 

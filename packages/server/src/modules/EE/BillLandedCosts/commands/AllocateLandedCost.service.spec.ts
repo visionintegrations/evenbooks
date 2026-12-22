@@ -143,6 +143,26 @@ describe('AllocateLandedCostService', () => {
     });
   });
 
+  it('takes the cost out of an inventory item line', async () => {
+    accountType = 'inventory';
+    jest
+      .spyOn(service, 'getLandedCostOrThrowError')
+      .mockResolvedValue({} as any);
+    jest.spyOn(service, 'getLandedCostEntry').mockResolvedValue({
+      id: 9,
+      amount: 500,
+      unallocatedCostAmount: 500,
+      costAccountId: 1019,
+      inventoryItemId: 3,
+    } as any);
+
+    await service.allocateLandedCost(billDTO as any, 7);
+
+    expect(insertGraph).toHaveBeenCalledWith(
+      expect.objectContaining({ costAccountId: 1019 }),
+    );
+  });
+
   it.each([
     ['a negative cost line', { amount: -500 }, {}, 'expense', 100],
     ['a cost line on a loan account', {}, {}, 'other-current-liability', 100],
@@ -156,6 +176,20 @@ describe('AllocateLandedCostService', () => {
       100,
     ],
     ['a negative allocated cost', {}, {}, 'expense', -100],
+    [
+      'an inventory line that did not post to an inventory account',
+      { inventoryItemId: 3 },
+      {},
+      'fixed-asset',
+      100,
+    ],
+    [
+      'a line without an inventory item on an inventory account',
+      {},
+      {},
+      'inventory',
+      100,
+    ],
   ])('refuses %s', async (_label, source, target, type, cost) => {
     Object.assign(receiver, target);
     accountType = type;

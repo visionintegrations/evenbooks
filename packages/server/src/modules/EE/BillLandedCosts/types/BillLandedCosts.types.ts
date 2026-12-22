@@ -62,7 +62,10 @@ export interface ILandedCostTransactionEntry {
   unallocatedCostAmount: number;
   allocatedCostAmount: number;
   description: string;
+  /** The account the source line debited; the landed cost credits it. */
   costAccountId: number;
+  /** Set when the source line is stock, so its account is the item's inventory account. */
+  inventoryItemId?: number;
 }
 
 export interface ILandedCostTransactionEntryDOJO
@@ -114,6 +117,7 @@ export interface IAllocatedLandedCostDeletedPayload {
 }
 
 export interface IAllocatedLandedCostCreatedPayload {
+  costTransactionEntry?: ILandedCostTransactionEntry;
   bill: Bill;
   billLandedCostId: number;
   billLandedCost: IBillLandedCostTransaction;

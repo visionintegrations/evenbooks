@@ -2,6 +2,7 @@ import * as moment from 'moment';
 import { defaultTo } from 'lodash';
 import { ILedgerEntry } from '@/modules/Ledger/types/Ledger.types';
 import { Ledger } from '@/modules/Ledger/Ledger';
+import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 import { AccountNormal } from '@/interfaces/Account';
 import { ItemEntry } from '@/modules/TransactionItemEntry/models/ItemEntry';
 import { Bill } from '@/modules/Bills/models/Bill';
@@ -312,14 +313,10 @@ export class BillPaymentCashGL {
     ratio: number,
     billExchangeRate: number,
   ): ILedgerEntry => {
-    const isInventoryItem = item.item?.type === 'inventory';
-
     return {
       ...this.cashEntriesCommonEntry,
       debit: item.totalExcludingTax * billExchangeRate * ratio,
-      accountId: isInventoryItem
-        ? item.item.inventoryAccountId
-        : (item.costAccountId ?? item.item?.costAccountId),
+      accountId: billEntryAccountId(item),
       index: index + 2,
       itemId: item.itemId,
       accountNormal: AccountNormal.DEBIT,

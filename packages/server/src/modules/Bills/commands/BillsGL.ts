@@ -12,6 +12,7 @@ import {
   IBillItemAllocatedCost,
   IBillLandedCostLedgerEntry,
 } from '../integrations/BillLandedCostsBridge';
+import { billEntryAccountId } from '@/modules/Bills/utils/billEntryAccount';
 import { AccountingBasis } from '@/common/types/AccountingBasis';
 
 export class BillGL {
@@ -97,14 +98,10 @@ export class BillGL {
     const totalLocal = this.bill.exchangeRate * entry.totalExcludingTax;
     const landedCostAmount = this.itemAllocatedCosts.get(entry.id) ?? 0;
 
-    const isInventoryItem = entry.item?.type === 'inventory';
-
     return {
       ...commonJournalMeta,
       debit: totalLocal + landedCostAmount,
-      accountId: isInventoryItem
-        ? entry.item.inventoryAccountId
-        : (entry.costAccountId ?? entry.item?.costAccountId),
+      accountId: billEntryAccountId(entry),
       index: index + 1,
       indexGroup: 10,
       itemId: entry.itemId,
