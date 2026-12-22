@@ -1,9 +1,21 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Knex } from 'knex';
+import { isUndefined, omitBy, pick } from 'lodash';
 import { SaleInvoice } from '../models/SaleInvoice';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../constants';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
+
+/** The invoice attributes its total is computed from. */
+const INVOICE_TOTAL_FIELDS = [
+  'balance',
+  'isInclusiveTax',
+  'taxAmountWithheld',
+  'discount',
+  'discountType',
+  'adjustment',
+] as const;
 
 @Injectable()
 export class CommandSaleInvoiceValidators {
@@ -46,15 +58,28 @@ export class CommandSaleInvoiceValidators {
   }
 
   /**
-   * Validate the invoice amount is bigger than payment amount before edit the invoice.
-   * @param {number} saleInvoiceAmount
-   * @param {number} paymentAmount
+   * Evenbooks: an edit must not take the invoice's total below what is already
+   * paid, or below zero. The total includes the discount, adjustment and tax.
+   * @param {Partial<SaleInvoice>} invoice - Invoice attributes, as built from the DTO.
+   * @param {SaleInvoice} oldInvoice - The saved invoice.
    */
-  public validateInvoiceAmountBiggerPaymentAmount(
-    saleInvoiceAmount: number,
-    paymentAmount: number,
+  public validateInvoiceTotalCoversPayment(
+    invoice: Partial<SaleInvoice>,
+    oldInvoice: SaleInvoice,
   ) {
-    if (saleInvoiceAmount < paymentAmount) {
+    // The edit keeps the saved value of the fields it doesn't send.
+    const total = this.getInvoiceTotal({
+      ...pick(oldInvoice, INVOICE_TOTAL_FIELDS),
+      ...omitBy(pick(invoice, INVOICE_TOTAL_FIELDS), isUndefined),
+    });
+
+    if (
+      exceedsDocumentAmount(
+        oldInvoice.paymentAmount,
+        total,
+        invoice.currencyCode,
+      )
+    ) {
       throw new ServiceError(ERRORS.INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT);
     }
   }
@@ -65,19 +90,20 @@ export class CommandSaleInvoiceValidators {
    * @param {Partial<SaleInvoice>} invoice - Invoice attributes, as built from the DTO.
    */
   public validateInvoiceTotalNotNegative(invoice: Partial<SaleInvoice>) {
-    const { total } = Object.assign(new SaleInvoice(), {
-      balance: invoice.balance,
-      isInclusiveTax: invoice.isInclusiveTax,
-      taxAmountWithheld: invoice.taxAmountWithheld,
-      discount: invoice.discount ?? 0,
-      discountType: invoice.discountType,
-      adjustment: invoice.adjustment,
-    });
+    const total = this.getInvoiceTotal(invoice);
 
     // Compared in whole cents, so float noise around zero is not refused.
     if (Math.round(total * 100) < 0) {
       throw new ServiceError(ERRORS.INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT);
     }
+  }
+
+  /** The total the model computes from the given invoice attributes. */
+  private getInvoiceTotal(invoice: Partial<SaleInvoice>): number {
+    return Object.assign(new SaleInvoice(), {
+      ...pick(invoice, INVOICE_TOTAL_FIELDS),
+      discount: invoice.discount ?? 0,
+    }).total;
   }
 
   /**

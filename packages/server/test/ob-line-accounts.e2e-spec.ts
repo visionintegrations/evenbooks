@@ -689,6 +689,87 @@ describe('Lines on loan, asset and tax accounts (e2e)', () => {
     });
   });
 
+  describe('Edit of a paid invoice', () => {
+    const REFUSED = 'INVOICE_AMOUNT_SMALLER_THAN_PAYMENT_AMOUNT';
+
+    const body = (rate: number, extra: object = {}) => ({
+      customerId,
+      invoiceDate: '2023-03-01',
+      dueDate: '2023-03-01',
+      invoiceNo: faker.string.uuid(),
+      delivered: true,
+      branchId: 1,
+      warehouseId: 1,
+      entries: [
+        {
+          index: 1,
+          sellAccountId: id(INCOME),
+          quantity: 1,
+          rate,
+          description: 'Line 1',
+          ...extra,
+        },
+      ],
+    });
+
+    const edit = (invoiceId: number, dto: object) =>
+      request(app.getHttpServer())
+        .put(`/sale-invoices/${invoiceId}`)
+        .set(authHeaders())
+        .send(dto);
+
+    const pay = (invoiceId: number, paymentAmount: number) =>
+      post('/payments-received', {
+        customerId,
+        paymentDate: '2023-03-02',
+        exchangeRate: 1,
+        referenceNo: faker.string.uuid(),
+        depositAccountId: 1000,
+        paymentReceiveNo: faker.string.uuid(),
+        entries: [{ index: 1, invoiceId, paymentAmount }],
+        branchId: 1,
+      }).expect(201);
+
+    const expectRefused = async (invoiceId: number, dto: object) => {
+      const refused = await edit(invoiceId, dto).expect(400);
+      expect(errorTypes(refused)).toContain(REFUSED);
+    };
+
+    const expectAccepted = async (invoiceId: number, dto: object) => {
+      const edited = await edit(invoiceId, dto);
+      expect([edited.status < 300, errorTypes(edited)]).toEqual([true, []]);
+      expectBalanced(await fetchLegs('SaleInvoice', invoiceId));
+    };
+
+    it('refuses a discount or adjustment below the paid amount', async () => {
+      const { body: invoice } = await post('/sale-invoices', body(100));
+      await pay(invoice.id, 60);
+
+      const discount = { discountType: 'amount', discount: 40.01 };
+      await expectRefused(invoice.id, { ...body(100), ...discount });
+      await expectRefused(invoice.id, { ...body(100), adjustment: -40.01 });
+      await expectAccepted(invoice.id, { ...body(100), adjustment: -40 });
+      // The saved adjustment still counts when the edit doesn't send it.
+      await expectRefused(invoice.id, body(99.99));
+    });
+
+    it('refuses a total below zero', async () => {
+      const { body: invoice } = await post('/sale-invoices', body(100));
+
+      await expectRefused(invoice.id, { ...body(100), adjustment: -100.01 });
+      await expectAccepted(invoice.id, { ...body(100), adjustment: -100 });
+    });
+
+    it('takes an edit of an invoice paid in full with its tax', async () => {
+      const taxed = { taxRateId: await createTaxRate(10) };
+      const { body: invoice } = await post('/sale-invoices', body(100, taxed));
+      await pay(invoice.id, 110);
+
+      await expectAccepted(invoice.id, body(100, taxed));
+      await expectRefused(invoice.id, body(99.99, taxed));
+    });
+  });
+
   describe('Reports of a part-paid invoice', () => {
     const range = { fromDate: '2036-04-01', toDate: '2036-04-30' };
     type Basis = 'cash' | 'accrual';
