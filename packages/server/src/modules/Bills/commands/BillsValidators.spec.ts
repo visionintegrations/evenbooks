@@ -87,6 +87,43 @@ describe('BillsValidators.validateBillAmountBiggerPaidAmount', () => {
     expect(() => validate({}, 60, 40.01)).toThrow(refusal);
   });
 
+  it('keeps the saved discount and adjustment the edit does not send', () => {
+    const edit = (bill: object, saved: object, credited: number) =>
+      new (BillsValidators as any)().validateBillAmountBiggerPaidAmount(
+        { currencyCode: 'USD', ...bill },
+        Object.assign(new Bill(), {
+          amount: 100,
+          paymentAmount: 0,
+          creditedAmount: credited,
+          ...saved,
+        }),
+      );
+    const adjusted = { adjustment: -20 };
+    const discounted = { discount: 10, discountType: 'percentage' };
+
+    expect(() => edit({ amount: 50 }, adjusted, 30.01)).toThrow(refusal);
+    expect(() => edit({ amount: 50 }, adjusted, 30)).not.toThrow();
+    expect(() => edit({ amount: 50 }, discounted, 45.01)).toThrow(refusal);
+    expect(() => edit({ amount: 50 }, discounted, 45)).not.toThrow();
+    // A sent value, also zero, replaces the saved one.
+    expect(() =>
+      edit({ amount: 50, adjustment: 0 }, adjusted, 50),
+    ).not.toThrow();
+  });
+
+  it('refuses a total the saved adjustment takes below zero', () => {
+    const saved = Object.assign(new Bill(), { amount: 100, adjustment: -20 });
+    const validate = (amount: number) =>
+      new (BillsValidators as any)().validateBillTotalNotNegative(
+        { amount },
+        saved,
+      );
+    expect(() => validate(19.99)).toThrow(
+      expect.objectContaining({ errorType: 'BILL_TOTAL_NEGATIVE' }),
+    );
+    expect(() => validate(20)).not.toThrow();
+  });
+
   it('ignores float noise', () => {
     expect(() => validate({ amount: 0.3 }, 0.1 + 0.2)).not.toThrow();
     expect(() => validate({ amount: 0.3 }, 0.1, 0.2)).not.toThrow();

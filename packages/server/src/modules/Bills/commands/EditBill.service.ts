@@ -147,7 +147,7 @@ export class EditBillService {
       oldBill,
     );
     // Evenbooks: validate the bill total is not below zero.
-    this.validators.validateBillTotalNotNegative(billObj);
+    this.validators.validateBillTotalNotNegative(billObj, oldBill);
 
     // Validate landed cost entries against the bill edit operation.
     this.landedCostsBridge.validateBillEditEntries(

@@ -1,7 +1,7 @@
 import { exceedsDocumentAmount } from '@/modules/ob/Fx/document-amount';
 import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
-import { defaultTo } from 'lodash';
+import { defaultTo, isUndefined, omitBy, pick } from 'lodash';
 import { ERRORS } from '../Bills.constants';
 import { Bill } from '../models/Bill';
 import { ServiceError } from '@/modules/Items/ServiceError';
@@ -10,6 +10,16 @@ import { VendorCreditAppliedBill } from '@/modules/VendorCreditsApplyBills/model
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { BillEntryDto } from '../dtos/Bill.dto';
 import { BillLandedCostsBridge } from '../integrations/BillLandedCostsBridge';
+
+/** The bill attributes its total is computed from. */
+const BILL_TOTAL_FIELDS = [
+  'amount',
+  'isInclusiveTax',
+  'taxAmountWithheld',
+  'discount',
+  'discountType',
+  'adjustment',
+] as const;
 
 @Injectable()
 export class BillsValidators {
@@ -50,7 +60,7 @@ export class BillsValidators {
     if (
       exceedsDocumentAmount(
         oldBill.balance,
-        this.getBillTotal(bill),
+        this.getBillTotal(bill, oldBill),
         bill.currencyCode,
       )
     ) {
@@ -58,15 +68,19 @@ export class BillsValidators {
     }
   }
 
-  /** The total of a bill that is built from the DTO and not saved yet. */
-  private getBillTotal(bill: Partial<Bill>): number {
+  /**
+   * The total of a bill that is built from the DTO and not saved yet. An edit
+   * keeps the saved value of the fields it doesn't send.
+   */
+  private getBillTotal(bill: Partial<Bill>, oldBill?: Bill): number {
+    const fields = {
+      ...pick(oldBill, BILL_TOTAL_FIELDS),
+      ...omitBy(pick(bill, BILL_TOTAL_FIELDS), isUndefined),
+    } as Partial<Bill>;
+
     return Object.assign(new Bill(), {
-      amount: bill.amount,
-      isInclusiveTax: bill.isInclusiveTax,
-      taxAmountWithheld: bill.taxAmountWithheld,
-      discount: defaultTo(bill.discount, 0),
-      discountType: bill.discountType,
-      adjustment: bill.adjustment,
+      ...fields,
+      discount: defaultTo(fields.discount, 0),
     }).total;
   }
 
@@ -74,9 +88,10 @@ export class BillsValidators {
    * Evenbooks: negative lines, a discount or an adjustment must not take the
    * bill total below zero; money owed back by the vendor is a vendor credit.
    * @param {Partial<Bill>} bill - Bill attributes, as built from the DTO.
+   * @param {Bill} oldBill - The saved bill, on an edit.
    */
-  public validateBillTotalNotNegative(bill: Partial<Bill>) {
-    const total = this.getBillTotal(bill);
+  public validateBillTotalNotNegative(bill: Partial<Bill>, oldBill?: Bill) {
+    const total = this.getBillTotal(bill, oldBill);
 
     // Compared in whole cents, so float noise around zero is not refused.
     if (Math.round(total * 100) < 0) {
