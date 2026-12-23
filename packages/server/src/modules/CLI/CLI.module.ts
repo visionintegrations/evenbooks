@@ -16,6 +16,7 @@ import { OpenApiExportCommand } from './commands/OpenApiExport.command';
 import { AnalyticsBackfillCommand } from './commands/AnalyticsBackfill.command';
 import { UsersTwoFactorDisableCommand } from './commands/UsersTwoFactorDisable.command';
 import { UsersRevokeOrphanInvitesCommand } from './commands/UsersRevokeOrphanInvites.command';
+import { UsersEmailProofCommand } from './commands/UsersEmailProof.command';
 import { StripeSyncPlansCommand } from './commands/StripeSyncPlans.command';
 import { AnalyticsCoreModule } from '../Analytics/AnalyticsCore.module';
 import { TwoFactorReencryptCommand } from '../ob/Security/commands/TwoFactorReencrypt.command';
@@ -44,6 +45,7 @@ import { TwoFactorReencryptCommand } from '../ob/Security/commands/TwoFactorReen
     AnalyticsBackfillCommand,
     UsersTwoFactorDisableCommand,
     UsersRevokeOrphanInvitesCommand,
+    UsersEmailProofCommand,
     StripeSyncPlansCommand,
     TwoFactorReencryptCommand,
   ],

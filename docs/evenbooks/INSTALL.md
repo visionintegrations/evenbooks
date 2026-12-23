@@ -115,7 +115,7 @@ Set after first run or when you need them:
   server refuses to start without it (`TWO_FACTOR_REQUIRE_ENCRYPTION_KEY=false` turns that into a warning). Back it
   up with your other secrets: losing it locks every two-step user out (only recovery codes still work). If users set
   up two-step before you set the key, set it and then move their secrets to it:
-  `docker compose exec server node dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to only count). To rotate
+  `docker compose exec server node packages/server/dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to only count). To rotate
   the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new one, and run the same
   command with `--old-key-env OLD_TWO_FACTOR_KEY`.
 - `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts vendor tax IDs (EIN/SSN) for 1099 tracking. There
@@ -157,6 +157,43 @@ Links that only the classic app handles still work: Envoy redirects `/payment/..
 `/auth/login`, `/auth/register` and `/auth/register/verify` to the web app's `/login`, `/signup` and `/verify-email`.
 Google sign-in returns to the web app (`/auth/google/callback`), and so does the Google re-confirmation
 (`/preferences/security`).
+
+### When an invitation says to contact the administrator
+
+Somebody who is invited to a company and already has a login sometimes sees "contact the administrator" instead of
+a way to accept. Their login has two-step sign-in or a passkey, and Evenbooks has no record yet that its email is
+theirs. Whoever runs the server can solve it.
+
+1. Look the login up. This lists every login whose email is not proven yet, with its id, email, companies, whether it
+   is active, and whether it has two-step sign-in or a passkey. Invitations that nobody accepted yet are only counted:
+
+   ```bash
+   docker compose exec server node packages/server/dist/cli.js users:email-proof
+   ```
+
+2. Check with the person, by phone or face to face, that the email and the login are theirs and that they set up the
+   two-step sign-in or passkey on it. Don't rely on the invitation or on a message from an address you don't know.
+3. Then do one of these:
+
+   - **They can sign in.** Mark the email as proven. Try it without `--apply` first: it shows what would change and
+     saves nothing. After that they sign in as usual and accept the invitation.
+
+     ```bash
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --apply
+     ```
+
+   - **They can't sign in any more, or the two-step sign-in or passkey isn't theirs.** Remove it. This also removes
+     their passkeys and recovery codes, signs them out everywhere and ends their API keys. After that the invitation
+     link lets them choose a new password.
+
+     ```bash
+     docker compose exec server node packages/server/dist/cli.js users:two-factor:disable --email ann@example.com
+     ```
+
+An invitation is valid for 24 hours, so send a new one if it has expired. Repeat `--email` to mark more logins at
+once. An email that has no login, or only an invitation, is reported and skipped, and the command then ends with an
+error. Running it again changes nothing for logins that are already proven.
 
 ## 5. Set up file storage (once)
 
