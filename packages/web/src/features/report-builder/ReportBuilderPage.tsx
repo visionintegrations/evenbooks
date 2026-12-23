@@ -471,7 +471,7 @@ function Filters({ state, set, fields }: { state: BuilderState; set: SetState; f
                 onChange={(e) => setValue([e.target.value])}
               />
             )}
-            <Button size="sm" onClick={add} disabled={!draft || !chipComplete(draft)}>
+            <Button readOnlyOk size="sm" onClick={add} disabled={!draft || !chipComplete(draft)}>
               Add filter
             </Button>
           </>

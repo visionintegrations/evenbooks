@@ -18,6 +18,7 @@ import { InternalLink } from '@/features/attachments/InternalLink';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, type Cents } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 import { createRevaluation, fxRevalQ, voidRevaluation } from './fx-reval-data';
 import {
   checkRevalueForm,
@@ -472,6 +473,7 @@ function RevalueDialog({ report, onClose }: { report: UnrealizedReport; onClose:
 }
 
 function RevaluationHistory() {
+  const locked = useWriteLock();
   const list = useQuery(fxRevalQ.revaluations());
   const [voiding, setVoiding] = useState<Revaluation | null>(null);
   return (
@@ -528,6 +530,7 @@ function RevaluationHistory() {
                     <td className="px-3 py-1.5 text-right">
                       {r.status === 'posted' ? (
                         <button
+                          hidden={locked}
                           type="button"
                           className="text-sm font-medium text-primary hover:underline"
                           aria-label={`Void revaluation of ${formatDate(r.date)}`}

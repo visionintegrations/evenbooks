@@ -32,9 +32,11 @@ import { AccountFormDialog } from './AccountFormDialog';
 import { hasRegister } from '@/features/register/register-logic';
 import { accountCurrencyLabel, showCurrencyPicker } from '@/features/currencies/fx-model';
 import { AppName } from '@/components/brand/AppName';
+import { useWriteLock } from '@/lib/write-lock';
 
 /** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Status, Account type, Detail type, Balance, Action. */
 export function ChartOfAccountsPage() {
+  const locked = useWriteLock();
   const accounts = useQuery(q.accounts());
   const detailTypes = useQuery(q.detailTypes());
   const queryClient = useQueryClient();
@@ -200,6 +202,7 @@ export function ChartOfAccountsPage() {
               </Link>
             ) : null}
             <button
+              hidden={locked}
               type="button"
               className="text-sm font-medium text-primary hover:underline"
               onClick={() => openForm(a)}
@@ -226,7 +229,7 @@ export function ChartOfAccountsPage() {
         ),
       },
     ],
-    [showNumbers, showDetail, showCurrency, detailLabel, home, openForm, setActive],
+    [showNumbers, showDetail, showCurrency, detailLabel, home, openForm, setActive, locked],
   );
 
   return (

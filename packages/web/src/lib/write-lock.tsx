@@ -1,90 +1,64 @@
 /**
- * One place that switches off the actions a role can't take on a screen (a Read-only member, or a custom view-only
- * role). The route says which subject the screen is about; `Button` disables its primary and submit buttons and
- * `DropdownMenuItem` its changing commands. The engine still checks every request.
+ * Switches off the actions of a role that can change nothing (Read-only, or a custom view-only role). `Button` and
+ * `DropdownMenuItem` consult it; plain `<button>`s and links ask `useWriteLock()`. Every other role sees no
+ * difference: what one permission or another allows is checked where it matters (`useCan`). The engine still checks
+ * every request.
  */
 import { createContext, useContext, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { q } from '@/data/queries';
-import { canWith, type Can } from '@/lib/permissions';
+import type { Role } from '@/lib/permissions';
 
-/** First path segment → the engine subject that screen changes. */
-const SCREENS: Record<string, string> = {
-  customers: 'Customer',
-  estimates: 'SaleEstimate',
-  invoices: 'SaleInvoice',
-  sales: 'SaleInvoice',
-  recurring: 'SaleInvoice',
-  'delayed-charges': 'SaleInvoice',
-  'delayed-credits': 'SaleInvoice',
-  delayed: 'SaleInvoice',
-  'sales-receipts': 'SaleReceipt',
-  'credit-memos': 'CreditNote',
-  'refund-receipts': 'CreditNote',
-  'receive-payment': 'PaymentReceive',
-  payments: 'PaymentReceive',
-  deposits: 'PaymentReceive',
-  vendors: 'Vendor',
-  '1099': 'Vendor',
-  expenses: 'Expense',
-  checks: 'Expense',
-  bills: 'Bill',
-  'purchase-orders': 'Bill',
-  'pay-bills': 'PaymentMade',
-  'bill-payments': 'PaymentMade',
-  'vendor-credits': 'VendorCredit',
-  banking: 'Cashflow',
-  rules: 'Cashflow',
-  reconcile: 'Cashflow',
-  register: 'Cashflow',
-  'bank-deposits': 'Cashflow',
-  transfers: 'Cashflow',
-  'pay-down-credit-card': 'Cashflow',
-  'credit-card-credits': 'Cashflow',
-  'journal-entries': 'ManualJournal',
-  'chart-of-accounts': 'Account',
-  products: 'Item',
-  'inventory-adjustments': 'InventoryAdjustment',
-  projects: 'Project',
-  'sales-tax': 'TaxRate',
-};
+/** Screens about the person, their companies or the installation, and public pages: a role doesn't cover them. */
+const OWN_SCREENS = [
+  'account',
+  'preferences',
+  'switch-company',
+  'companies',
+  'setup',
+  'system',
+  'feedback',
+  'login',
+  'signup',
+  'auth',
+  'verify-email',
+  'forgot-password',
+  'invoice',
+  'estimate',
+  'portal',
+  'pay',
+];
 
-/** Routes that open a new document although their path doesn't end in `/new`. */
-const CREATE_SCREENS = ['receive-payment', 'pay-bills'];
-
-export interface WriteLock {
-  /** Disable primary and submit buttons. */
-  buttons: boolean;
-  /** Disable changing menu commands. */
-  menus: boolean;
+/** True when nothing the role holds changes company data. */
+export function isViewOnly(role: Role): boolean {
+  if (!role) return false;
+  return role.every(
+    ({ subject, action }) =>
+      action === 'View' ||
+      action === 'view-costs' ||
+      // Report abilities name the report to read, apart from saving and scheduling.
+      (subject === 'Report' && !/^(manage|schedule)/.test(action)),
+  );
 }
 
-const OPEN: WriteLock = { buttons: false, menus: false };
-
-export function writeLock(pathname: string, can: Can): WriteLock {
-  const [screen = '', rest] = pathname.split('/').filter(Boolean);
-  const subject = SCREENS[screen];
-  if (!subject) return OPEN;
-  const create = can(subject, 'Create');
-  const edit = can(subject, 'Edit');
-  const viewOnly = !create && !edit && !can(subject, 'Delete');
-  if (rest === 'new' || CREATE_SCREENS.includes(screen)) return { buttons: !create, menus: viewOnly };
-  // A saved document needs Edit to save it; a list's buttons are mostly "New …".
-  return { buttons: rest ? !edit : viewOnly, menus: viewOnly };
+export function writeLocked(pathname: string, role: Role): boolean {
+  const screen = pathname.split('/').filter(Boolean)[0] ?? '';
+  return !OWN_SCREENS.includes(screen) && isViewOnly(role);
 }
 
-const WriteLockContext = createContext<WriteLock>(OPEN);
+const WriteLockContext = createContext(false);
 export const useWriteLock = () => useContext(WriteLockContext);
 
 export function WriteLockProvider({ pathname, children }: { pathname: string; children: ReactNode }) {
   const role = useQuery(q.abilities());
   // Nothing is locked while the role loads, so buttons don't flicker for people who may use them.
-  const lock = role.data ? writeLock(pathname, canWith(role.data)) : OPEN;
-  return <WriteLockContext.Provider value={lock}>{children}</WriteLockContext.Provider>;
+  return (
+    <WriteLockContext.Provider value={writeLocked(pathname, role.data)}>{children}</WriteLockContext.Provider>
+  );
 }
 
 const CHANGING =
-  /^(add|adjust|apply|approve|cancel|categorize|close|convert|create|delete|duplicate|edit|email|exclude|import|make|mark|match|merge|new|pause|pay|receive|record|refund|reject|remove|reopen|resend|reset|resume|reverse|send|update|upload|void|write off|copy(?! link))\b/i;
+  /^(activate|add|adjust|apply|approve|cancel(?= )|categorize|close(?= )|connect|convert|create|deactivate|delete|duplicate|edit|email|exclude|file return|import|link|make|mark|match|merge|new|pause|pay|receive|record|refund|reject|remove|reopen|re-open|resend|reset|resume|reverse|revoke|run now|save|send|skip|split|submit|transfer|turn (on|off)|undo|unmatch|update|upload|use|void|write off|copy(?! link))\b/i;
 
 const textOf = (node: ReactNode): string => {
   if (typeof node === 'string') return node;
@@ -94,5 +68,5 @@ const textOf = (node: ReactNode): string => {
   return '';
 };
 
-/** A menu command that changes something, judged by its label (View, Print, Export … stay). */
+/** A command that changes something, judged by its label (View, Print, Export … stay). */
 export const isChangingCommand = (children: ReactNode) => CHANGING.test(textOf(children).trim());

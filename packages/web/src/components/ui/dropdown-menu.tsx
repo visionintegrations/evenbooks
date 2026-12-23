@@ -26,8 +26,13 @@ export function DropdownMenuContent({
   );
 }
 
-export function DropdownMenuItem({ className, disabled, ...props }: React.ComponentProps<typeof M.Item>) {
-  const { menus } = useWriteLock();
+export function DropdownMenuItem({
+  className,
+  disabled,
+  readOnlyOk,
+  ...props
+}: React.ComponentProps<typeof M.Item> & { readOnlyOk?: boolean }) {
+  const locked = useWriteLock();
   return (
     <M.Item
       className={cn(
@@ -35,7 +40,7 @@ export function DropdownMenuItem({ className, disabled, ...props }: React.Compon
         className,
       )}
       {...props}
-      disabled={disabled || (menus && isChangingCommand(props.children))}
+      disabled={disabled || (locked && !readOnlyOk && isChangingCommand(props.children))}
     />
   );
 }

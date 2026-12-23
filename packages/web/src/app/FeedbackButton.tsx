@@ -115,7 +115,7 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
               Thank you. Your message was received and the team will read it.
             </p>
             <div className="mt-5 flex justify-end">
-              <Button variant="primary" onClick={close}>
+              <Button readOnlyOk variant="primary" onClick={close}>
                 Close
               </Button>
             </div>
@@ -170,7 +170,7 @@ export function FeedbackDialog({ open, onClose }: { open: boolean; onClose: () =
               <Button type="button" onClick={close} disabled={busy}>
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" disabled={busy}>
+              <Button readOnlyOk type="submit" variant="primary" disabled={busy}>
                 {busy ? 'Sending…' : 'Send'}
               </Button>
             </div>

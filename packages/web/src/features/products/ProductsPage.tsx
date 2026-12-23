@@ -23,6 +23,7 @@ import { errorMessage } from '@/lib/api/errors';
 import { formatMoney } from '@/lib/money';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { useCan } from '@/lib/permissions';
+import { useWriteLock } from '@/lib/write-lock';
 import { ProductFormDialog } from './ProductFormDialog';
 import { filterItems, ITEM_TYPE_LABELS, type ItemStatusFilter } from './product-schema';
 
@@ -31,6 +32,7 @@ const qty = (n: number | null) =>
 
 /** Products and services (spec 4.3): Name, SKU, Type, Sales description, Sales price, Cost, Taxable, Qty on hand. */
 export function ProductsPage() {
+  const locked = useWriteLock();
   const items = useQuery(q.items());
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -170,6 +172,7 @@ export function ProductsPage() {
         cell: ({ row: { original: i } }) => (
           <div className="inline-flex items-center">
             <button
+              hidden={locked}
               type="button"
               className="text-sm font-medium text-primary hover:underline"
               onClick={() => openForm(i)}
@@ -205,7 +208,7 @@ export function ProductsPage() {
         ),
       },
     ],
-    [canAdjust, navigate, openForm, setActive],
+    [canAdjust, navigate, openForm, setActive, locked],
   );
 
   return (

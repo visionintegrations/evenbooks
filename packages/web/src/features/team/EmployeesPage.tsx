@@ -22,6 +22,7 @@ import { todayIso } from '@/lib/dates';
 import { formatRate, parseRate, rateInputText } from '@/lib/rate';
 import { useCan } from '@/lib/permissions';
 import { projectAbilities } from '@/features/time/time-logic';
+import { useWriteLock } from '@/lib/write-lock';
 
 interface RateRow {
   key: number;
@@ -60,6 +61,7 @@ function sameRates(a: CostRate[], b: CostRate[]): boolean {
 }
 
 export function EmployeesPage() {
+  const locked = useWriteLock();
   const can = projectAbilities(useCan());
   const sample = useIsSampleData();
   const employees = useQuery(q.employees());
@@ -133,6 +135,7 @@ export function EmployeesPage() {
         cell: ({ row: { original: e } }) =>
           can.manageEmployees ? (
             <button
+              hidden={locked}
               type="button"
               className="text-sm font-medium text-primary hover:underline"
               onClick={(ev) => {

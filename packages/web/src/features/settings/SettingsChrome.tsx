@@ -104,7 +104,7 @@ export function SettingsChrome({ children }: { children?: React.ReactNode }) {
         <div className="sticky bottom-0 z-10 border-t border-border bg-surface/95 backdrop-blur">
           <div className="mx-auto flex max-w-[1180px] flex-wrap items-center justify-between gap-3 px-6 py-3">
             <p className="min-w-0 flex-1 text-xs text-muted">{settingsSaveNote(pathname)}</p>
-            <Button variant="primary" onClick={close}>
+            <Button readOnlyOk variant="primary" onClick={close}>
               Done
             </Button>
           </div>

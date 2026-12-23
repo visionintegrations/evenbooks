@@ -260,7 +260,9 @@ export function StatementFormPage() {
                 </div>
               </>
             ) : null}
-            <Button onClick={apply}>Apply</Button>
+            <Button readOnlyOk onClick={apply}>
+              Apply
+            </Button>
           </div>
 
           <div className="mt-5">

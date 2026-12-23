@@ -106,6 +106,7 @@ export function ReconcileStartPage() {
                 <div className="mt-4 flex items-center gap-3 rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">
                   <span>You have a reconciliation in progress for this account.</span>
                   <Button
+                    readOnlyOk
                     variant="primary"
                     size="sm"
                     onClick={() =>

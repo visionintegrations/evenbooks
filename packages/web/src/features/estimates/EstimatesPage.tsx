@@ -20,12 +20,14 @@ import { SALES_DOC_KEYS, sq } from '@/data/sales-docs-queries';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 import { canInvoice, canShareLink, estimateStatus, statusChoices } from './estimate-status';
 import { ProgressInvoiceDialog } from './ProgressInvoiceDialog';
 import { AcceptLinkDialog } from './AcceptLinkDialog';
 
 /** Estimates list (spec 4.5 sales lists): Date, No., Customer, Amount, Status, Expiration, Action. */
 export function EstimatesPage() {
+  const locked = useWriteLock();
   const modules = useQuery(sq.modules());
   const estimates = useQuery({ ...sq.estimates(), enabled: modules.data?.estimates === true });
   const navigate = useNavigate();
@@ -97,6 +99,7 @@ export function EstimatesPage() {
           <div className="inline-flex items-center justify-end" onClick={(ev) => ev.stopPropagation()}>
             {canInvoice(e.status) ? (
               <button
+                hidden={locked}
                 type="button"
                 className="text-sm font-medium text-primary hover:underline"
                 onClick={() => setInvoicing(e)}

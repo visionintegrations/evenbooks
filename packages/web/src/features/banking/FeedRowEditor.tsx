@@ -9,6 +9,7 @@ import type { AddInput, FeedLine } from '@/data/banking/types';
 import { q } from '@/data/queries';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 
 type Mode = 'categorize' | 'match' | 'transfer';
 
@@ -54,6 +55,7 @@ export function FeedRowEditor({
   onDone: (action: FeedAction) => void;
   onExclude: () => void;
 }) {
+  const locked = useWriteLock();
   const s = txn.suggestion;
   const abs = Math.abs(txn.amount);
   const { data: accounts = [] } = useQuery(q.accounts());
@@ -223,6 +225,7 @@ export function FeedRowEditor({
 
           <div className="flex flex-wrap items-center gap-4 text-sm md:col-span-2">
             <button
+              hidden={locked}
               type="button"
               className="text-primary hover:underline"
               onClick={() =>
@@ -238,7 +241,12 @@ export function FeedRowEditor({
             >
               {split ? 'Cancel split' : 'Split'}
             </button>
-            <button type="button" className="text-primary hover:underline" onClick={onExclude}>
+            <button
+              hidden={locked}
+              type="button"
+              className="text-primary hover:underline"
+              onClick={onExclude}
+            >
               Exclude
             </button>
           </div>

@@ -10,6 +10,7 @@ import { att, ATTACHMENT_KEYS, attachmentQueries, type AttachmentFile } from '@/
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, localDateOf } from '@/lib/dates';
+import { useWriteLock } from '@/lib/write-lock';
 import {
   ATTACHMENT_ACCEPT,
   filterAttachments,
@@ -25,6 +26,7 @@ import { InternalLink } from './InternalLink';
 
 /** Gear > Attachments (spec 1.2): every uploaded file, what it is attached to, download, delete, upload. */
 export function AttachmentsPage() {
+  const locked = useWriteLock();
   const files = useQuery(attachmentQueries.list());
   const status = useQuery(attachmentQueries.status());
   const queryClient = useQueryClient();
@@ -214,6 +216,7 @@ export function AttachmentsPage() {
                           Download
                         </button>
                         <button
+                          hidden={locked}
                           type="button"
                           className="ml-3 text-sm font-medium text-danger hover:underline"
                           onClick={() => void remove(f)}

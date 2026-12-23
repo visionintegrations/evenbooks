@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useWriteLock } from '@/lib/write-lock';
 import { matchShortcut } from './registry';
 
 type Handler = (e: KeyboardEvent) => void;
@@ -62,8 +63,10 @@ export function ShortcutProvider({ children }: { children: ReactNode }) {
 export function useShortcutHandler(id: string, handler: Handler, priority = 0): void {
   const ctx = useContext(ShortcutContext);
   const ref = useRef(handler);
+  // A view-only role saves nothing; the key stays taken, so the browser doesn't save the page instead.
+  const blocked = useWriteLock() && id.startsWith('save');
   useEffect(() => {
-    ref.current = handler;
+    ref.current = blocked ? () => {} : handler;
   });
   useEffect(() => {
     if (!ctx) return;

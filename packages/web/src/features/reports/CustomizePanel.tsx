@@ -154,7 +154,7 @@ export function CustomizePanel({
       </div>
       <div className="flex justify-end gap-2 border-t border-border p-3">
         <Button onClick={onCancel}>Cancel</Button>
-        <Button variant="primary" onClick={() => onRun(o)}>
+        <Button readOnlyOk variant="primary" onClick={() => onRun(o)}>
           Run report
         </Button>
       </div>

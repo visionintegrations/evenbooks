@@ -31,6 +31,7 @@ import { cn } from '@/lib/cn';
 import { contactAmountText } from '@/features/transactions/txn-fx';
 import { todayIso } from '@/lib/dates';
 import { ExportMenu } from '@/features/export/ExportMenu';
+import { useWriteLock } from '@/lib/write-lock';
 import { CustomerFormSheet } from './CustomerFormSheet';
 import { MoneyBar, type MoneyBarSegment } from './MoneyBar';
 import {
@@ -444,12 +445,14 @@ export function CustomersPage() {
 }
 
 function RowAction({ customer, onActive }: { customer: Customer; onActive: (active: boolean) => void }) {
+  const locked = useWriteLock();
   const navigate = useNavigate();
   const modules = useQuery(sq.modules()).data;
   return (
     <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
       {customer.openBalance > 0 ? (
         <Link
+          hidden={locked}
           to="/receive-payment"
           search={{ customerId: customer.id }}
           className="text-sm font-medium text-primary hover:underline"
@@ -458,6 +461,7 @@ function RowAction({ customer, onActive }: { customer: Customer; onActive: (acti
         </Link>
       ) : (
         <Link
+          hidden={locked}
           to="/invoices/new"
           search={{ customerId: customer.id }}
           className="text-sm font-medium text-primary hover:underline"

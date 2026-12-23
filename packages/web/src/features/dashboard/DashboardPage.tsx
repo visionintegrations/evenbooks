@@ -36,6 +36,7 @@ import { getSession } from '@/lib/auth/session';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { CURRENT_USER } from '@/mocks/fixtures/company';
 import { AppName } from '@/components/brand/AppName';
+import { useWriteLock } from '@/lib/write-lock';
 
 const WIDGETS = [
   { id: 'bank', label: 'Bank accounts' },
@@ -59,6 +60,8 @@ const SHORTCUTS = [
 export function DashboardPage() {
   const { data, isLoading, isError, refetch } = useQuery(q.dashboard());
   const me = useQuery(membersQ.me());
+  // The shortcuts all open a new document.
+  const locked = useWriteLock();
   const sample = useIsSampleData();
   const firstName = me.data?.firstName || (sample ? CURRENT_USER.firstName : '');
   const [privacy, setPrivacy] = useLocalStorage('evenbooks.dashboard.privacy', false);
@@ -109,7 +112,7 @@ export function DashboardPage() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap gap-2" aria-label="Shortcuts">
+      <div className="mt-4 flex flex-wrap gap-2" aria-label="Shortcuts" hidden={locked}>
         {SHORTCUTS.map((s) => {
           const Icon = s.icon;
           return (
@@ -314,10 +317,15 @@ function AgingSlot({
 }
 
 function Empty({ text, to, cta }: { text: string; to: string; cta: string }) {
+  const locked = useWriteLock();
   return (
     <div className="px-4 pt-3 text-sm">
       <p className="text-muted">{text}</p>
-      <Link to={to} className="mt-1 inline-block text-xs font-medium text-primary hover:underline">
+      <Link
+        hidden={locked}
+        to={to}
+        className="mt-1 inline-block text-xs font-medium text-primary hover:underline"
+      >
         {cta}
       </Link>
     </div>

@@ -3,6 +3,7 @@ import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Dialog, SheetContent } from '@/components/ui/dialog';
 import { useIsDesktop } from '@/lib/use-media-query';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
+import { useWriteLock } from '@/lib/write-lock';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -15,13 +16,20 @@ import { SuspendedGate } from './SuspendedGate';
 export function useGlobalShortcuts() {
   const navigate = useNavigate();
   const { setNewMenuOpen, setShortcutsOpen } = useShell();
+  const locked = useWriteLock();
+  /** A shortcut to a new document does nothing for a view-only role. */
+  const open = (
+    to: '/invoices/new' | '/checks/new' | '/estimates/new' | '/expenses/new' | '/receive-payment',
+  ) => {
+    if (!locked) void navigate({ to });
+  };
   useShortcutHandler('open-new-menu', () => setNewMenuOpen(true));
   useShortcutHandler('shortcuts', () => setShortcutsOpen(true));
-  useShortcutHandler('new-invoice', () => void navigate({ to: '/invoices/new' }));
-  useShortcutHandler('new-check', () => void navigate({ to: '/checks/new' }));
-  useShortcutHandler('new-estimate', () => void navigate({ to: '/estimates/new' }));
-  useShortcutHandler('new-expense', () => void navigate({ to: '/expenses/new' }));
-  useShortcutHandler('receive-payment', () => void navigate({ to: '/receive-payment' }));
+  useShortcutHandler('new-invoice', () => open('/invoices/new'));
+  useShortcutHandler('new-check', () => open('/checks/new'));
+  useShortcutHandler('new-estimate', () => open('/estimates/new'));
+  useShortcutHandler('new-expense', () => open('/expenses/new'));
+  useShortcutHandler('receive-payment', () => open('/receive-payment'));
   useShortcutHandler('customers', () => void navigate({ to: '/customers' }));
   useShortcutHandler('vendors', () => void navigate({ to: '/$', params: { _splat: 'vendors' } }));
   useShortcutHandler(

@@ -12,7 +12,7 @@ import { useShell } from './shell-state';
 import { useQuery } from '@tanstack/react-query';
 import { sq } from '@/data/sales-docs-queries';
 import { q } from '@/data/queries';
-import { useCan } from '@/lib/permissions';
+import { isViewOnly } from '@/lib/write-lock';
 
 const shortcutKeys = (id?: string) => SHORTCUTS.find((s) => s.id === id)?.keys;
 
@@ -28,10 +28,10 @@ export function NewMenu({ collapsed, className }: { collapsed?: boolean; classNa
     () => ({ ...salesModules, purchaseOrders: purchaseOrders === true }),
     [salesModules, purchaseOrders],
   );
-  const can = useCan();
+  const viewOnly = isViewOnly(useQuery(q.abilities()).data);
   const columns = useMemo(
-    () => visibleNewMenu(NEW_MENU, { full, showPlanned: SHOW_PLANNED, search, modules, can }),
-    [full, search, modules, can],
+    () => visibleNewMenu(NEW_MENU, { full, showPlanned: SHOW_PLANNED, search, modules, viewOnly }),
+    [full, search, modules, viewOnly],
   );
 
   return (

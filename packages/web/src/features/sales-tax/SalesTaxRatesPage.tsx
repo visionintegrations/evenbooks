@@ -9,6 +9,7 @@ import { useToast } from '@/components/ui/toast';
 import { q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { SalesTaxRate } from '@/data/types';
+import { useWriteLock } from '@/lib/write-lock';
 import { CombinedRateDialog, useInvalidateSalesTax } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
 import { useSalesTaxAbilities } from './use-sales-tax-abilities';
@@ -18,6 +19,7 @@ const pct = (n: number) => `${Number(n.toFixed(4))}%`;
 
 /** Single rates (each owed to one agency) and combined rates (several single rates charged as one). */
 export function SalesTaxRatesPage() {
+  const locked = useWriteLock();
   const rates = useQuery(q.salesTaxRates());
   const agencies = useQuery(q.taxAgencies());
   const can = useSalesTaxAbilities();
@@ -151,6 +153,7 @@ export function SalesTaxRatesPage() {
                     <td className="px-2 text-right">
                       {can.edit ? (
                         <button
+                          hidden={locked}
                           type="button"
                           className="text-sm font-medium text-primary hover:underline"
                           onClick={() => setEditing(r)}

@@ -1,6 +1,4 @@
 import type { SalesDocModules } from '@/data/sales-docs';
-import type { Can } from '@/lib/permissions';
-import { writeLock } from '@/lib/write-lock';
 
 /**
  * "+ New" menu (spec section 2.1 / 2.3): classic four-column layout and order.
@@ -108,33 +106,23 @@ export function showPlannedFrom(value: string | undefined): boolean {
 
 export const SHOW_PLANNED: boolean = showPlannedFrom(import.meta.env.VITE_SHOW_PLANNED);
 
+/**
+ * A view-only role creates nothing; a statement is only printed, so seeing customers is enough for it. Other roles
+ * see the whole menu, as before.
+ */
+const mayCreate = (to: string, viewOnly: boolean) => !viewOnly || to === '/statements/new';
+
 /** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
-/** Items that open no document route of their own (`/new/...`, time entry). */
-const NEW_SUBJECTS: Record<string, string> = {
-  '/new/customer': 'Customer',
-  '/new/vendor': 'Vendor',
-  '/new/product': 'Item',
-  '/time/new': 'TimeActivity',
-  '/time/timesheet': 'TimeActivity',
-};
-
-/** A statement is only printed or sent, so seeing customers is enough; the rest create something. */
-function mayCreate(to: string, can: Can): boolean {
-  if (to === '/statements/new') return can('Customer', 'View');
-  const subject = NEW_SUBJECTS[to];
-  return subject ? can(subject, 'Create') : !writeLock(to, can).buttons;
-}
-
 export function visibleNewMenu(
   columns: NewMenuColumn[],
-  opts: { full: boolean; showPlanned: boolean; search: string; modules?: MenuModules; can?: Can },
+  opts: { full: boolean; showPlanned: boolean; search: string; modules?: MenuModules; viewOnly?: boolean },
 ): NewMenuColumn[] {
   const s = opts.search.trim().toLowerCase();
   return columns.map((col) => ({
     heading: col.heading,
     items: col.items.filter((i) => {
       if (!i.available && !opts.showPlanned) return false;
-      if (opts.can && !mayCreate(i.to, opts.can)) return false;
+      if (!mayCreate(i.to, opts.viewOnly === true)) return false;
       // Module-backed items need the module (unknown yet = hidden, unless planned items are shown).
       if (i.requires && !opts.modules?.[i.requires] && !opts.showPlanned) return false;
       if (s) return i.label.toLowerCase().includes(s);
