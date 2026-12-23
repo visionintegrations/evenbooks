@@ -26,7 +26,10 @@ const supportPasskeys = () => {
 };
 
 describe('<LoginPage /> passkeys (G36)', () => {
-  beforeEach(() => setSession(null)); // a signed-out page
+  beforeEach(() => {
+    setSession(null); // a signed-out page
+    sessionStorage.clear(); // in a tab where nobody was signed in before
+  });
   afterEach(() => {
     vi.unstubAllGlobals();
     delete (navigator as { credentials?: unknown }).credentials;
