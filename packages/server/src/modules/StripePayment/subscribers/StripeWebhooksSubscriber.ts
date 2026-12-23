@@ -1,7 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { OnEvent } from '@nestjs/event-emitter';
-import { ClsService } from 'nestjs-cls';
 import { CreatePaymentReceiveStripePayment } from '../CreatePaymentReceivedStripePayment';
 import {
   StripeCheckoutSessionCompletedEventPayload,
@@ -11,7 +9,7 @@ import { events } from '@/common/events/events';
 import { PaymentIntegration } from '../models/PaymentIntegration.model';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
-import { SystemUser } from '@/modules/System/models/SystemUser';
+import { ActingUserService } from '@/modules/ob/ActingUser/ActingUser.service';
 import { HeldWebhooksService } from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
 
 export const HELD_STRIPE_CHECKOUT_SOURCE = 'stripe_checkout';
@@ -32,10 +30,7 @@ export class StripeWebhooksSubscriber {
 
   constructor(
     private readonly createPaymentReceiveStripePayment: CreatePaymentReceiveStripePayment,
-    private readonly clsService: ClsService,
-
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
+    private readonly actingUser: ActingUserService,
 
     @Inject(PaymentIntegration.name)
     private readonly paymentIntegrationModel: TenantModelProxy<
@@ -106,19 +101,9 @@ export class StripeWebhooksSubscriber {
     await this.postCheckoutPayment(payment);
   }
 
-  /** Switches the context to the company and one of its active users. */
+  /** Switches the context to the company and its owner or another active user. */
   async actAsActiveUser(tenant: TenantModel): Promise<void> {
-    const user = await this.systemUserModel
-      .query()
-      .findOne({
-        tenantId: tenant.id,
-      })
-      .modify('active')
-      .modify(withoutPendingInvites)
-      .throwIfNotFound();
-
-    this.clsService.set('organizationId', tenant.organizationId);
-    this.clsService.set('userId', user.id);
+    await this.actingUser.actAs(tenant);
   }
 
   /** Posts the payment in the current company, once per checkout. */

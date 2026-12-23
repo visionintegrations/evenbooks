@@ -22,6 +22,9 @@ const ALLOWED = [
   'modules/StripePayment/subscribers/StripeWebhooksSubscriber.ts',
   'modules/ob/Payments/PaymentSettlement.service.ts',
 
+  // Its callers are found by `actAs` below, and listed above.
+  'modules/ob/ActingUser/ActingUser.service.ts',
+
   // Jobs: held by `TenantJobGate` (see tenantJobs.spec.ts).
   'modules/BankingTranasctionsRegonize/jobs/RecognizeTransactionsJob.ts',
   'modules/CreditNotes/processors/SendCreditNoteMail.processor.ts',
@@ -43,9 +46,9 @@ const ALLOWED = [
 ];
 
 // `cls.set('organizationId', ...)` on one line or several, and a whole context
-// handed to `cls.runWith(...)`.
+// handed to `cls.runWith(...)`, or `actingUser.actAs(...)`, which sets it.
 const SETS =
-  /\.set\(\s*(['"`])organizationId\1|\b(?:cls|clsService)\??\.runWith\(/;
+  /\.set\(\s*(['"`])organizationId\1|\b(?:cls|clsService)\??\.runWith\(|\bactingUser\.actAs\(/;
 
 // Plaid: runs a webhook with a context of its own, and asks `hold` there.
 const RUNS_WITH = [

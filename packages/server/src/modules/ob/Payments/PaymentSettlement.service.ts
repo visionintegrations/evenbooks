@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { Knex } from 'knex';
@@ -9,10 +8,10 @@ import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantModel } from '@/modules/System/models/TenantModel';
-import { SystemUser } from '@/modules/System/models/SystemUser';
 import { SaleInvoice } from '@/modules/SaleInvoices/models/SaleInvoice';
 import { CreatePaymentReceivedService } from '@/modules/PaymentReceived/commands/CreatePaymentReceived.serivce';
 import { AuditLogService } from '@/modules/EE/AuditLogs/AuditLog.service';
+import { ActingUserService } from '../ActingUser/ActingUser.service';
 import { ClosingDateService } from '../BooksClosing/ClosingDate.service';
 import { HeldWebhooksService } from '../TenantSuspension/HeldWebhooks.service';
 import { VoidDocumentService } from '../Void/VoidDocument.service';
@@ -99,8 +98,8 @@ const engineErrorText = (e: unknown): string => {
  * payment_received_id on the intent. Concurrent deliveries of one checkout are also serialized
  * in-process so they do not starve the tenant connection pool.
  *
- * Actor (design Q6): the webhook runs as the organization's first active user (the owner), the
- * mechanism the upstream Stripe webhook uses; the intent row and the `Online payment` reference
+ * Actor (design Q6): the webhook runs as the organization's owner, or another active member (see
+ * ActingUserService), like the upstream Stripe webhook; the intent row and the `Online payment` reference
  * mark the payment's source.
  */
 @Injectable()
@@ -136,8 +135,7 @@ export class PaymentSettlementService {
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
 
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
+    private readonly actingUser: ActingUserService,
 
     private readonly heldWebhooks: HeldWebhooksService,
   ) {}
@@ -300,22 +298,9 @@ export class PaymentSettlementService {
     }
   }
 
-  /** Switches CLS to the tenant and its first active user (design Q6). */
+  /** Switches CLS to the tenant and its owner or another active user (design Q6). */
   async actAsOrganizationOwner(tenant: TenantModel) {
-    const owner = await this.systemUserModel
-      .query()
-      .where({ tenantId: tenant.id })
-      .modify('active')
-      .modify(withoutPendingInvites)
-      .orderBy('id', 'asc')
-      .first();
-    if (!owner) {
-      throw new Error(
-        `Organization ${tenant.organizationId} has no active user to post online payments as.`,
-      );
-    }
-    this.cls.set('organizationId', tenant.organizationId);
-    this.cls.set('userId', owner.id);
+    await this.actingUser.actAs(tenant);
   }
 
   private async settle(
