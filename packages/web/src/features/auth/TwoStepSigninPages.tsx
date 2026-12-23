@@ -296,7 +296,7 @@ export function SetupPage() {
         }
         dispatch({ type: 'startFailed', error: errorMessage(e) });
       });
-  }, [challenge, navigate]);
+  }, [challenge, navigate, search.redirect]);
 
   useEffect(() => {
     if (state.step !== 'done' || !session) return;

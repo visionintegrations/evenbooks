@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createMemoryHistory,
@@ -164,5 +164,28 @@ describe('<GoogleCallbackPage /> (G37)', () => {
     expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
     expect(seen).toEqual([null]);
     expect(getSession()).toMatchObject({ token: 'jwt-3', email: 'pat@example.com' });
+  });
+
+  const INVITE = '/auth/invite/inv-1/accept';
+
+  it('goes back to the invitation the sign-in started from', async () => {
+    markGoogleSigninStarted(Date.now(), INVITE);
+    stubEngine(() => ({ body: { id: 7, email: 'robin.ash@example.test' } }));
+    const router = renderAt('/auth/google/callback#token=jwt&user_id=7&tenant_id=3&organization_id=org-1');
+    await waitFor(() => expect(router.state.location.pathname).toBe(INVITE));
+  });
+
+  it('keeps the invitation for the second step', async () => {
+    markGoogleSigninStarted(Date.now(), INVITE);
+    const router = renderAt('/auth/google/callback#challenge_token=ch&purpose=verify');
+    expect(await screen.findByText('Code page')).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ redirect: INVITE });
+  });
+
+  it('never returns to any other page', async () => {
+    markGoogleSigninStarted(Date.now(), '/invoices');
+    stubEngine(() => ({ body: { id: 7, email: 'robin.ash@example.test' } }));
+    renderAt('/auth/google/callback#token=jwt&user_id=7&tenant_id=3&organization_id=org-1');
+    expect(await screen.findByText('Dashboard page')).toBeInTheDocument();
   });
 });
