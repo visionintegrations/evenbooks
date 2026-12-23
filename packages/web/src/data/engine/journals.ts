@@ -89,7 +89,12 @@ export async function listJournals(): Promise<JournalSummary[]> {
     column_sort_by: 'journal_number',
     sort_order: 'asc',
   });
-  return rows.map(mapJournalSummary).sort((a, b) => b.date.localeCompare(a.date));
+  return rows
+    .map(mapJournalSummary)
+    .sort(
+      (a, b) =>
+        b.date.localeCompare(a.date) || b.journalNo.localeCompare(a.journalNo, undefined, { numeric: true }),
+    );
 }
 
 export async function getJournal(id: string): Promise<JournalDetail> {

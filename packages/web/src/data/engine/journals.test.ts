@@ -35,4 +35,11 @@ describe('listing journal entries', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0]!.search).toContain('column_sort_by=journal_number');
   });
+
+  it('puts the higher journal no. first within a day, comparing numbers as numbers', async () => {
+    stubEngine(() => ({
+      body: { data: [raw(1089), raw(1269), raw(999)], pagination: { total: 3 } },
+    }));
+    expect((await listJournals()).map((j) => j.journalNo)).toEqual(['1269', '1089', '999']);
+  });
 });
