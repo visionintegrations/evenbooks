@@ -7,6 +7,7 @@ import { ITenantUserDeletedPayload } from '../Users.types';
 import { events } from '@/common/events/events';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Users.constants';
+import { retryOnDeadlock } from '@/modules/ob/PendingInvites/retryOnDeadlock';
 
 @Injectable()
 export class DeleteUserService {
@@ -29,24 +30,26 @@ export class DeleteUserService {
     // Evenbooks: read and deactivated under one lock. An invitation can't be
     // accepted after this, and the event below tells whether it was before. The
     // lock ends here: the next step locks accounts, and those go first.
-    const tenantUser = await this.uow.withTransaction(async (trx) => {
-      // Retrieve user details or throw not found service error.
-      const user = await this.tenantUserModel()
-        .query(trx)
-        .findById(userId)
-        .forUpdate()
-        .throwIfNotFound();
+    const tenantUser = await retryOnDeadlock(() =>
+      this.uow.withTransaction(async (trx) => {
+        // Retrieve user details or throw not found service error.
+        const user = await this.tenantUserModel()
+          .query(trx)
+          .findById(userId)
+          .forUpdate()
+          .throwIfNotFound();
 
-      // Validate the delete user should not be the last active user.
-      if (user.isInviteAccepted) {
-        await this.validateNotLastUserDelete();
-      }
-      await this.tenantUserModel()
-        .query(trx)
-        .findById(userId)
-        .patch({ active: false });
-      return user;
-    });
+        // Validate the delete user should not be the last active user.
+        if (user.isInviteAccepted) {
+          await this.validateNotLastUserDelete();
+        }
+        await this.tenantUserModel()
+          .query(trx)
+          .findById(userId)
+          .patch({ active: false });
+        return user;
+      }),
+    );
     // Triggers `onTenantUserDeleted` event. It throws if the system database
     // could not be changed.
     await this.eventEmitter.emitAsync(events.tenantUser.onDeleted, {

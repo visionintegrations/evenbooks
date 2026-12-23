@@ -7,6 +7,7 @@ import { events } from '@/common/events/events';
 import { IAcceptInviteEventPayload } from '../Users.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Users.constants';
+import { retryOnDeadlock } from '@/modules/ob/PendingInvites/retryOnDeadlock';
 
 @Injectable()
 export class SyncTenantAcceptInviteSubscriber {
@@ -40,13 +41,15 @@ export class SyncTenantAcceptInviteSubscriber {
     // Checked again as it is saved: they may be removed at this moment.
     const joined =
       tenantUser &&
-      (await pending()
-        .where({ id: tenantUser.id })
-        .patch({
-          ...pick(user, ['firstName', 'lastName', 'email']),
-          systemUserId: user.id,
-          inviteAcceptedAt: new Date(),
-        }));
+      (await retryOnDeadlock(async () =>
+        pending()
+          .where({ id: tenantUser.id })
+          .patch({
+            ...pick(user, ['firstName', 'lastName', 'email']),
+            systemUserId: user.id,
+            inviteAcceptedAt: new Date(),
+          }),
+      ));
     if (!joined) {
       throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
     }
