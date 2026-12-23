@@ -840,6 +840,45 @@ describe('Removing somebody from their last company (e2e)', () => {
   });
 });
 
+describe('The link of an invitation (e2e)', () => {
+  it('is only in the mail, not in what the company gets to see', async () => {
+    const email = newEmail();
+    const { body, id, token } = await invite(second, email);
+    const bulk = await asOwner(second, http().post('/invite/bulk'))
+      .send({
+        invites: [{ email: newEmail(), roleId: second.roles.items }],
+      })
+      .expect(201);
+    const [{ token: bulkToken }] = await invitesOf(
+      second,
+      bulk.body.invited_users[0].email,
+    );
+    // A new link can be sent again after some minutes only.
+    const database = `${process.env.TENANT_DB_NAME_PERFIX}${second.organizationId}`;
+    await knex().raw(
+      `UPDATE \`${database}\`.\`USERS\` SET INVITED_AT = '2020-01-01' WHERE ID = ?`,
+      [id],
+    );
+    const resent = await asOwner(
+      second,
+      http().post(`/invite/users/${id}/resend`),
+    ).expect(201);
+    const [{ token: resentToken }] = await invitesOf(second, email);
+    expect(resentToken).not.toBe(token);
+
+    const seen = [body, bulk.body, resent.body];
+    for (const path of ['/users', `/users/${id}`, '/audit-logs']) {
+      const res = await asOwner(second, http().get(path)).expect(200);
+      expect(JSON.stringify(res.body)).toContain(email);
+      seen.push(res.body);
+    }
+    for (const secret of [token, bulkToken, resentToken]) {
+      expect(secret).toMatch(/^[0-9a-f]{64}$/);
+      expect(JSON.stringify(seen)).not.toContain(secret);
+    }
+  });
+});
+
 describe('Claiming an account whose email is not proven (e2e)', () => {
   const loginOf = (id: number) => knex()('users').where({ id }).first();
   const factorTables = [
