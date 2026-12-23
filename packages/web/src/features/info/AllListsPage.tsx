@@ -1,7 +1,15 @@
 import { Link } from '@tanstack/react-router';
+import { VIEW_JOURNALS, type NavLink } from '@/app/nav';
+import { useCan } from '@/lib/permissions';
 
-export const ALL_LISTS: { label: string; to: string; note: string }[] = [
+export const ALL_LISTS: (NavLink & { note: string })[] = [
   { label: 'Chart of accounts', to: '/chart-of-accounts', note: 'The accounts your transactions post to' },
+  {
+    label: 'Journal entries',
+    to: '/journal-entries',
+    note: 'Entries posted straight to accounts',
+    requires: VIEW_JOURNALS,
+  },
   { label: 'Customers', to: '/customers', note: 'People and businesses you sell to' },
   { label: 'Vendors', to: '/vendors', note: 'People and businesses you buy from' },
   { label: 'Products and services', to: '/products', note: 'What you sell and buy, with prices' },
@@ -18,11 +26,13 @@ export const ALL_LISTS: { label: string; to: string; note: string }[] = [
 
 /** Gear → All lists (Ctrl+Alt+L): one page of links to every list screen. */
 export function AllListsPage() {
+  const can = useCan();
+  const lists = ALL_LISTS.filter((l) => !l.requires || can(l.requires.subject, l.requires.action));
   return (
     <div className="mx-auto max-w-3xl px-6 py-5">
       <h1 className="text-2xl font-semibold tracking-tight">Lists</h1>
       <ul className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2" aria-label="Lists">
-        {ALL_LISTS.map((l) => (
+        {lists.map((l) => (
           <li key={l.to}>
             <Link to={l.to} className="font-medium text-primary hover:underline">
               {l.label}

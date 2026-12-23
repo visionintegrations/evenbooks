@@ -270,6 +270,11 @@ const purchaseOrdersRoute = createRoute({
     'PurchaseOrdersPage',
   ),
 });
+const journalsRoute = createRoute({
+  getParentRoute: () => appLayout,
+  path: '/journal-entries',
+  component: lazyRouteComponent(() => import('@/features/journal/JournalEntriesPage'), 'JournalEntriesPage'),
+});
 const chartOfAccountsRoute = createRoute({
   getParentRoute: () => appLayout,
   path: '/chart-of-accounts',
@@ -1226,6 +1231,7 @@ const routeTree = rootRoute.addChildren([
     billsRoute,
     purchaseOrdersRoute,
     chartOfAccountsRoute,
+    journalsRoute,
     registerRoute,
     attachmentsRoute,
     switchCompanyRoute,

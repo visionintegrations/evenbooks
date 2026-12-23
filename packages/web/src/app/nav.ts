@@ -19,6 +19,8 @@ export interface NavLink {
   to: string;
   /** Not built yet: route renders the "coming in Phase n" page. */
   planned?: boolean;
+  /** Shown only to a role that has this ability (`useCan`). */
+  requires?: { subject: string; action: string };
 }
 
 export interface NavHub {
@@ -29,6 +31,8 @@ export interface NavHub {
   /** Pinned hubs render expanded in the sidebar (spec 0.1 point 3); others live under "More apps". */
   pinned: boolean;
 }
+
+export const VIEW_JOURNALS = { subject: 'ManualJournal', action: 'View' };
 
 /** Fixed top rail (spec 1.3). "+ New" is rendered separately above it. */
 export const RAIL: (NavLink & { icon: LucideIcon })[] = [
@@ -48,6 +52,7 @@ export const HUBS: NavHub[] = [
       { label: 'Reconcile', to: '/reconcile' },
       { label: 'Rules', to: '/rules' },
       { label: 'Chart of accounts', to: '/chart-of-accounts' },
+      { label: 'Journal entries', to: '/journal-entries', requires: VIEW_JOURNALS },
       { label: 'Recurring transactions', to: '/recurring' },
     ],
   },

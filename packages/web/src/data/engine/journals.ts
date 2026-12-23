@@ -4,9 +4,9 @@
  */
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type { Dimensions, JournalDetail, JournalInput, JournalSummary } from '../types';
-import { LIST_LIMIT } from '../types';
 import { dimensions, tagsFrom, trackingFor, type RawTag } from './dimensions';
 import { request } from './http';
+import { allPages } from './paging';
 
 interface RawJournalEntry {
   index?: number;
@@ -24,6 +24,8 @@ export interface RawJournal {
   date: string;
   description?: string | null;
   amount?: number | null;
+  isPublished?: boolean | null;
+  publishedAt?: string | null;
   entries?: RawJournalEntry[];
 }
 
@@ -34,6 +36,8 @@ export function mapJournalSummary(r: RawJournal): JournalSummary {
     date: r.date.slice(0, 10),
     memo: str(r.description) ?? '',
     total: toCents(r.amount ?? (r.entries ?? []).reduce((s, e) => s + Number(e.debit ?? 0), 0)),
+    // Only an explicit answer marks a draft.
+    published: r.isPublished ?? r.publishedAt !== null,
   };
 }
 
@@ -76,11 +80,16 @@ export function journalBody(input: JournalInput, dims: Dimensions): Record<strin
   };
 }
 
+/**
+ * Every journal entry, newest first (an import can bring in more than one page). The pages are read by journal
+ * no., which is unique: dates and creation times repeat, so rows could repeat or go missing between pages.
+ */
 export async function listJournals(): Promise<JournalSummary[]> {
-  const res = await request<{ data: RawJournal[] }>('GET', '/api/manual-journals', {
-    query: { page: 1, page_size: LIST_LIMIT },
+  const { rows } = await allPages<RawJournal>('/api/manual-journals', {
+    column_sort_by: 'journal_number',
+    sort_order: 'asc',
   });
-  return (res.data ?? []).map(mapJournalSummary).sort((a, b) => b.date.localeCompare(a.date));
+  return rows.map(mapJournalSummary).sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export async function getJournal(id: string): Promise<JournalDetail> {

@@ -5,6 +5,7 @@ import { LogoMark } from '@/components/brand/Logo';
 import { cn } from '@/lib/cn';
 import { useLocalStorage } from '@/lib/use-local-storage';
 import { useAppName } from '@/lib/app-name';
+import { useCan } from '@/lib/permissions';
 import { HUBS, MORE_APPS_ICON, RAIL, type NavHub } from './nav';
 import { NewMenu } from './NewMenu';
 
@@ -27,8 +28,13 @@ export function Sidebar({ variant = 'rail' }: { variant?: 'rail' | 'drawer' }) {
   const collapsed = !drawer && storedCollapsed;
   const [closedHubs, setClosedHubs] = useLocalStorage<string[]>('evenbooks.nav.closedHubs', []);
   const [moreOpen, setMoreOpen] = useState(false);
-  const pinned = HUBS.filter((h) => h.pinned);
-  const others = HUBS.filter((h) => !h.pinned);
+  const can = useCan();
+  const hubs = HUBS.map((h) => ({
+    ...h,
+    links: h.links.filter((l) => !l.requires || can(l.requires.subject, l.requires.action)),
+  }));
+  const pinned = hubs.filter((h) => h.pinned);
+  const others = hubs.filter((h) => !h.pinned);
 
   const toggleHub = (id: string) =>
     setClosedHubs(closedHubs.includes(id) ? closedHubs.filter((x) => x !== id) : [...closedHubs, id]);
