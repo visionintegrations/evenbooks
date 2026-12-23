@@ -28,6 +28,15 @@ export class AuthSocketAuthorizationService {
     return (await this.suspensions.findSuspendedIds([tenantId])).size > 0;
   }
 
+  /** Evenbooks: whether the login is still open. */
+  async isLoginActive(userId: number): Promise<boolean> {
+    const login = await this.systemUserModel
+      .query()
+      .select('id')
+      .findOne({ id: userId, active: true });
+    return !!login;
+  }
+
   /** Verifies the dashboard session and resolves its selected workspace outside HTTP guards. */
   async authorize(token: unknown, organizationId: unknown) {
     if (

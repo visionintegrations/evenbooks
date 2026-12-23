@@ -56,6 +56,13 @@ export const OB_SECURITY_ERRORS = {
   USER_NOT_FOUND: 'USER_NOT_FOUND',
 } as const;
 
+/** Emitted once a change to what somebody may open is committed. */
+export const LOGIN_ACCESS_CHANGED_EVENT = 'ob.login.access_changed';
+
+export interface LoginAccessChangedPayload {
+  userId: number;
+}
+
 export interface ObSigninFailedPayload {
   email: string;
   userId?: number | null;

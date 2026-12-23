@@ -34,7 +34,7 @@ export interface SystemCompany {
   heldEvents: HeldWebhookCounts;
 }
 
-const companyState = (tenant: TenantModel): SystemCompanyState => {
+export const companyState = (tenant: TenantModel): SystemCompanyState => {
   if (tenant.isDeleting) return 'deleting';
   if (tenant.isInactive) return 'inactive';
   if (tenant.isReady) return 'active';

@@ -28,6 +28,9 @@ const ALLOWED = [
   // Only reads whether the company deactivated the user, in its own context.
   'modules/ob/MemberAccess/MemberAccess.service.ts',
 
+  // Only reads members and roles for the operator, suspended or not.
+  'modules/ob/SystemPeople/CompanyMembers.service.ts',
+
   // Jobs: held by `TenantJobGate` (see tenantJobs.spec.ts).
   'modules/BankingTranasctionsRegonize/jobs/RecognizeTransactionsJob.ts',
   'modules/CreditNotes/processors/SendCreditNoteMail.processor.ts',

@@ -169,6 +169,7 @@ import { ObFxModule } from '../ob/Fx/Fx.module';
 import { ObCompaniesModule } from '../ob/Companies/Companies.module';
 import { ObHeldWebhooksModule } from '../ob/HeldWebhooks/HeldWebhooks.module';
 import { ObSystemAdminModule } from '../ob/SystemAdmin/SystemAdmin.module';
+import { ObSystemPeopleModule } from '../ob/SystemPeople/SystemPeople.module';
 
 @Module({
   imports: [
@@ -381,6 +382,7 @@ import { ObSystemAdminModule } from '../ob/SystemAdmin/SystemAdmin.module';
     ObFxModule,
     ObCompaniesModule,
     ObSystemAdminModule,
+    ObSystemPeopleModule,
     ObHeldWebhooksModule,
   ],
   controllers: [AppController],

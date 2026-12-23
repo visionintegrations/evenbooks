@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { ServiceError } from '@/modules/Items/ServiceError';
+import { UsableCompanyService } from '@/modules/ob/MemberAccess/UsableCompany.service';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -19,6 +21,7 @@ export class SetDefaultWorkspaceService {
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
     private readonly eventEmitter: EventEmitter2,
+    private readonly usableCompany: UsableCompanyService,
   ) {}
 
   /**
@@ -50,11 +53,36 @@ export class SetDefaultWorkspaceService {
     if (!membership) {
       throw new NotFoundException('User does not belong to this organization');
     }
-    // Update the user's default tenant
-    await this.systemUserModel
-      .query()
-      .where('id', userId)
-      .patch({ defaultTenantId: tenant.id });
+    // Evenbooks: sign-in would pass over a company the user can't work in. The
+    // company and then the login are locked, as when a member is removed.
+    await this.systemUserModel.transaction(async (trx) => {
+      const locked = await this.tenantModel
+        .query(trx)
+        .findById(tenant.id)
+        .forUpdate();
+      await this.systemUserModel
+        .query(trx)
+        .select('id')
+        .findById(userId)
+        .forUpdate();
+
+      if (
+        !locked ||
+        !(await this.usableCompany.isUsable(userId, locked, trx))
+      ) {
+        throw new ServiceError(
+          'COMPANY_NOT_USABLE',
+          'You cannot use this company right now, so it cannot be your default.',
+          null,
+          HttpStatus.CONFLICT,
+        );
+      }
+      // Update the user's default tenant
+      await this.systemUserModel
+        .query(trx)
+        .where('id', userId)
+        .patch({ defaultTenantId: tenant.id });
+    });
 
     await this.eventEmitter.emitAsync(events.workspace.setDefault, {
       tenantId: tenant.id,

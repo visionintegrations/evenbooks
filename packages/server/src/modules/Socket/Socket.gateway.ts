@@ -15,6 +15,10 @@ import {
   TENANT_SUSPENDED_EVENT,
   type TenantSuspendedPayload,
 } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import {
+  LOGIN_ACCESS_CHANGED_EVENT,
+  type LoginAccessChangedPayload,
+} from '@/modules/ob/Security/Security.constants';
 import type {
   ITenantUserDeletedPayload,
   ITenantUserInactivatedPayload,
@@ -67,6 +71,7 @@ export class SocketGateway
       );
       client.data.expiresAt = expiresAt;
       client.data.tenantId = tenantId;
+      client.data.userId = userId;
       await client.join([userRoom(userId), tenantRoom(tenantId)]);
     } catch (error) {
       if (
@@ -93,17 +98,20 @@ export class SocketGateway
     const timer = setTimeout(() => client.conn.close(), delay);
     client.once('disconnect', () => clearTimeout(timer));
     this.logger.log(`Client connected: ${client.id}`);
-    void this.dropIfSuspended(client);
+    void this.dropIfShutOut(client);
   }
 
   /**
-   * Evenbooks: `disconnectTenant` doesn't reach a socket that is still being
-   * authorized, so a company suspended in between is checked once more here,
-   * where it does. When that can't be read, the client has to connect again.
+   * Evenbooks: disconnecting doesn't reach a socket that is still being
+   * authorized, so a company suspended or a login deactivated in between is
+   * checked once more here, where it does. When that can't be read, the client has to connect again.
    */
-  private async dropIfSuspended(client: Socket): Promise<void> {
+  private async dropIfShutOut(client: Socket): Promise<void> {
     try {
-      if (await this.auth.isSuspended(client.data.tenantId)) {
+      if (
+        (await this.auth.isSuspended(client.data.tenantId)) ||
+        !(await this.auth.isLoginActive(client.data.userId))
+      ) {
         client.disconnect(true);
       }
     } catch {
@@ -125,6 +133,12 @@ export class SocketGateway
     if (tenantUser.systemUserId) {
       this.server.in(userRoom(tenantUser.systemUserId)).disconnectSockets(true);
     }
+  }
+
+  /** Evenbooks: drops every dashboard of a login whose access changed. */
+  @OnEvent(LOGIN_ACCESS_CHANGED_EVENT)
+  disconnectLogin({ userId }: LoginAccessChangedPayload) {
+    this.server.in(userRoom(userId)).disconnectSockets(true);
   }
 
   /** Evenbooks: drops every dashboard of a company that was suspended. */
