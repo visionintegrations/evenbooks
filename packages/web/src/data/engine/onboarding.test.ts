@@ -120,6 +120,7 @@ describe('engine onboarding calls (M8 P1)', () => {
     expect(await checkInvite('inv-1')).toEqual({
       email: 'sam.reed@example.test',
       organizationName: 'Willow Creek Pottery',
+      acceptMode: 'new_account',
     });
     await acceptInvite('inv-1', { firstName: 'Sam', lastName: 'Reed', password: 'p'.repeat(10) });
     expect(calls[0]).toMatchObject({ method: 'GET', path: '/api/invite/check/inv-1' });
