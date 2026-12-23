@@ -35,10 +35,26 @@ export async function removeFactorsAndSessions(
 }
 
 /**
+ * Whether the login has a second factor in use. Reads past the snapshot of the
+ * transaction, so with the lock on the login held the answer is the last one.
+ */
+export async function hasEnrolledFactor(
+  userId: number,
+  trx?: Knex.Transaction,
+): Promise<boolean> {
+  const passkeys = UserWebAuthnCredential.query(trx).where('userId', userId);
+  const apps = UserTwoFactor.query(trx).where('userId', userId);
+
+  if ((await (trx ? passkeys.forUpdate() : passkeys)).length) return true;
+  return (await (trx ? apps.forUpdate() : apps)).some((app) => app.isEnabled);
+}
+
+/**
  * Hands a login over to whoever just proved that its email is theirs: every way
  * in from before ends, and only the given ones are left.
  *
- * The caller holds the lock on the login, and checked that it has no proof yet.
+ * The caller holds the lock on the login, and checked that it has no proof yet
+ * and no enrolled factor: what goes here is a setup that was never finished.
  */
 export async function handOverLogin(
   login: SystemUser,

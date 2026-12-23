@@ -877,31 +877,38 @@ describe('Claiming an account whose email is not proven (e2e)', () => {
       .update({ emailProvenAt: null, ...values });
     return person;
   };
-  /** Every way in there is: factors, a Google link, a key, a reset link. */
-  const withEveryWayIn = async () => {
-    const person = await unproven({
-      googleId: `g-${randomBytes(8).toString('hex')}`,
-    });
-    const { userId, email } = person;
-    const now = { createdAt: new Date(), updatedAt: new Date() };
-    await knex()('users_two_factor').insert({
+  const now = () => ({ createdAt: new Date(), updatedAt: new Date() });
+  const addAuthenticator = (userId: number) =>
+    knex()('users_two_factor').insert({
       userId,
       secret: 'not-a-real-secret',
       enabledAt: new Date(),
-      ...now,
+      ...now(),
     });
-    await knex()('users_two_factor_recovery_codes').insert({
-      userId,
-      codeHash: randomBytes(32).toString('hex'),
-      createdAt: new Date(),
-    });
-    await knex()('users_webauthn_credentials').insert({
+  const addPasskey = (userId: number) =>
+    knex()('users_webauthn_credentials').insert({
       userId,
       name: 'Key',
       credentialId: randomBytes(16).toString('hex'),
       publicKey: 'not-a-real-key',
       counter: 0,
-      ...now,
+      ...now(),
+    });
+  /**
+   * Every way in there is, short of an enrolled factor: a Google link, a key, a
+   * reset link, an open sign-in and what a dropped enrollment left.
+   */
+  const withEveryWayIn = async () => {
+    const person = await unproven({
+      googleId: `g-${randomBytes(8).toString('hex')}`,
+    });
+    const { userId, email } = person;
+    // With a factor for now, so that the sign-in stops at the second step.
+    await addAuthenticator(userId);
+    await knex()('users_two_factor_recovery_codes').insert({
+      userId,
+      codeHash: randomBytes(32).toString('hex'),
+      createdAt: new Date(),
     });
     const resetToken = randomBytes(32).toString('hex');
     await knex()('password_resets').insert({
@@ -925,6 +932,12 @@ describe('Claiming an account whose email is not proven (e2e)', () => {
       .expect(201);
     const challengeToken = String(signinRes.body.challenge_token);
     expect(signinRes.body.access_token).toBeUndefined();
+    await knex()('users_two_factor').where({ userId }).update({
+      secret: null,
+      enabledAt: null,
+      pendingSecret: 'not-a-real-secret',
+      pendingCreatedAt: new Date(),
+    });
     return { ...person, apiKey, resetToken, challengeToken };
   };
   const withKey = (key: string) =>
@@ -1047,12 +1060,45 @@ describe('Claiming an account whose email is not proven (e2e)', () => {
     for (const email of [newEmail(), accented]) {
       await knex()('users').where({ id: person.userId }).update({ email });
       const before = await accessOf({ ...person, email });
+      const check = await http().get(`/invite/check/${token}`).expect(200);
+      expect(check.body).toMatchObject({
+        requires_signin: true,
+        accept_mode: 'confirm_email',
+      });
       expect(errorType(await claim(token))).toBe('INVITE_SIGNIN_REQUIRED');
       expect(errorType(await join(token, person.session))).toBe(
         'INVITE_PASSWORD_REQUIRED',
       );
       expect(await accessOf({ ...person, email })).toEqual(before);
     }
+  });
+
+  it.each([
+    ['an authenticator app', addAuthenticator],
+    ['a passkey', addPasskey],
+  ])('refuses a login with %s, and changes nothing', async (_name, add) => {
+    const person = await withEveryWayIn();
+    await knex()('users_two_factor').where({ userId: person.userId }).delete();
+    await add(person.userId);
+    const { token } = await invite(second, person.email);
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body).toMatchObject({
+      requires_signin: true,
+      accept_mode: 'contact_admin',
+    });
+    const before = await accessOf(person);
+
+    const res = await claim(token);
+    expect([res.status, errorType(res)]).toEqual([
+      403,
+      'INVITE_ADMIN_REQUIRED',
+    ]);
+    expect(await accessOf(person)).toEqual(before);
+    // Once an operator marked the email as proven, its owner joins.
+    await knex()('users')
+      .where({ id: person.userId })
+      .update({ emailProvenAt: new Date() });
+    await join(token, person.session).expect(200);
   });
 
   it('refuses a member, a closed account and a weak password', async () => {

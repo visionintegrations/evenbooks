@@ -19,14 +19,24 @@ import { ModelObject } from 'objection';
 import { InviteUserDto } from '../dtos/InviteUser.dto';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
-import { handOverLogin } from '@/modules/ob/Security/loginAccess';
+import {
+  handOverLogin,
+  hasEnrolledFactor,
+} from '@/modules/ob/Security/loginAccess';
 import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 
 /**
- * How the reader of the link gets in: with a new account, by signing in, or by
- * setting a new password for an account whose email isn't proven yet.
+ * How the reader of the link gets in: with a new account, or by signing in. An
+ * account whose email isn't proven yet needs a new password first: set here, or
+ * by a password reset if the invite went to another email than it has now. With
+ * a second factor on it, an administrator of the server has to help.
  */
-export type InviteAcceptMode = 'new_account' | 'join' | 'set_password';
+export type InviteAcceptMode =
+  | 'new_account'
+  | 'join'
+  | 'set_password'
+  | 'confirm_email'
+  | 'contact_admin';
 
 export interface InviteCheckResponse {
   inviteToken: { email: string; token: string; createdAt: Date };
@@ -164,7 +174,7 @@ export class AcceptInviteUserService {
   ): Promise<{ organizationId: string }> {
     // Before the costly hash. Checked again below, under the locks.
     const seen = await this.getInviteTokenOrThrowError(token);
-    this.assertClaimable(seen, await this.inviteAccounts.findLogin(seen));
+    await this.assertClaimable(seen, await this.inviteAccounts.findLogin(seen));
 
     const hashedPassword = await hashPassword(password);
 
@@ -172,7 +182,7 @@ export class AcceptInviteUserService {
       const inviteToken = await this.lockInvite(token, trx);
       const login = await this.inviteAccounts.findLogin(inviteToken, trx);
 
-      this.assertClaimable(inviteToken, login);
+      await this.assertClaimable(inviteToken, login, trx);
       await this.assertCanJoin(login, inviteToken.tenantId, trx);
 
       const claimed = await handOverLogin(
@@ -186,24 +196,38 @@ export class AcceptInviteUserService {
   }
 
   /** Evenbooks: which way in the invite offers, given the account it leads to. */
-  private acceptMode(
+  private async acceptMode(
     invite: Pick<UserInvite, 'email'>,
     login: SystemUser | undefined,
-  ): InviteAcceptMode {
+    trx?: Knex.Transaction,
+  ): Promise<InviteAcceptMode> {
     if (!login) return 'new_account';
+    if (login.emailProvenAt) return 'join';
+    if (await hasEnrolledFactor(login.id, trx)) return 'contact_admin';
     // Mailed to another email, the invite confirms nothing about this one.
-    return !login.emailProvenAt && isSameEmail(invite.email, login.email)
+    return isSameEmail(invite.email, login.email)
       ? 'set_password'
-      : 'join';
+      : 'confirm_email';
   }
 
-  private assertClaimable(
+  private async assertClaimable(
     invite: Pick<UserInvite, 'email'>,
     login: SystemUser | undefined,
-  ): void {
-    const mode = this.acceptMode(invite, login);
+    trx?: Knex.Transaction,
+  ): Promise<void> {
+    const mode = await this.acceptMode(invite, login, trx);
 
-    if (mode === 'join') throw this.signinRequired();
+    if (mode === 'join' || mode === 'confirm_email') {
+      throw this.signinRequired();
+    }
+    if (mode === 'contact_admin') {
+      throw new ServiceError(
+        ERRORS.INVITE_ADMIN_REQUIRED,
+        'Contact the administrator of the server to accept this invitation.',
+        null,
+        HttpStatus.FORBIDDEN,
+      );
+    }
     if (mode === 'new_account') {
       throw new ServiceError(
         ERRORS.INVITE_TOKEN_INVALID,
@@ -353,7 +377,7 @@ export class AcceptInviteUserService {
       },
       orgName: tenant.metadata.name,
       requiresSignin: !!login,
-      acceptMode: this.acceptMode(inviteToken, login),
+      acceptMode: await this.acceptMode(inviteToken, login),
     };
     return result;
   }

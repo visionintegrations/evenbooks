@@ -1,14 +1,21 @@
 import { AcceptInviteUserService } from './AcceptInviteUser.service';
 import { ERRORS } from '../Users.constants';
-import { handOverLogin } from '@/modules/ob/Security/loginAccess';
+import {
+  handOverLogin,
+  hasEnrolledFactor,
+} from '@/modules/ob/Security/loginAccess';
 
 jest.mock('@/modules/ob/Security/loginAccess', () => ({
   handOverLogin: jest.fn(),
+  hasEnrolledFactor: jest.fn(),
 }));
 
 const PROVEN = { emailProvenAt: new Date() };
 
 describe('AcceptInviteUserService', () => {
+  const factor = hasEnrolledFactor as jest.Mock;
+  beforeEach(() => factor.mockReset().mockResolvedValue(false));
+
   const trx = {} as any;
   const invite = {
     id: 1,
@@ -128,8 +135,8 @@ describe('AcceptInviteUserService', () => {
       ['join', { email: invite.email, ...PROVEN }],
       ['set_password', { email: 'Invitee@Example.com' }],
       // The invitation was mailed to another mailbox than the login has.
-      ['join', { email: 'changed@example.com' }],
-      ['join', { email: 'invit\u00e9e@example.com' }],
+      ['confirm_email', { email: 'changed@example.com' }],
+      ['confirm_email', { email: 'invit\u00e9e@example.com' }],
     ])('says %s for an account like %j', async (acceptMode, login) => {
       const { service } = buildService({ login: { id: 10, ...login } });
 
@@ -137,6 +144,20 @@ describe('AcceptInviteUserService', () => {
         requiresSignin: true,
         acceptMode,
       });
+    });
+
+    it('asks for an administrator when an unproven login has a factor', async () => {
+      factor.mockResolvedValue(true);
+      const modeOf = async (login: Record<string, unknown>) =>
+        (await buildService({ login }).service.checkInvite('invite-token'))
+          .acceptMode;
+
+      expect(await modeOf({ id: 10, email: invite.email })).toBe(
+        'contact_admin',
+      );
+      expect(await modeOf({ id: 10, email: invite.email, ...PROVEN })).toBe(
+        'join',
+      );
     });
 
     it('rejects when the invite token is missing or expired', async () => {
@@ -202,6 +223,18 @@ describe('AcceptInviteUserService', () => {
       await expect(
         service.claimInvite('invite-token', 'StrongPassword123!'),
       ).rejects.toMatchObject({ errorType });
+      expect(handOver).not.toHaveBeenCalled();
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a login with a second factor, also one added meanwhile', async () => {
+      factor.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      const { service, userTenantQuery } = buildService({ login: unproven });
+
+      await expect(
+        service.claimInvite('invite-token', 'StrongPassword123!'),
+      ).rejects.toMatchObject({ errorType: ERRORS.INVITE_ADMIN_REQUIRED });
+      expect(factor).toHaveBeenLastCalledWith(10, trx);
       expect(handOver).not.toHaveBeenCalled();
       expect(userTenantQuery.insert).not.toHaveBeenCalled();
     });

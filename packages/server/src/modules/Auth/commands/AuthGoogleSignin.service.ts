@@ -1,4 +1,5 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Knex } from 'knex';
 import { Profile } from 'passport-google-oauth20';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import {
@@ -6,6 +7,10 @@ import {
   withoutPendingInvites,
 } from '@/modules/ob/PendingInvites/pendingInvites';
 import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
+import {
+  handOverLogin,
+  hasEnrolledFactor,
+} from '@/modules/ob/Security/loginAccess';
 import { AuthSignupService } from './AuthSignup.service';
 import { UserInactiveException } from '../exceptions/UserInactive.exception';
 import { InvitationPendingException } from '../exceptions/InvitationPending.exception';
@@ -65,35 +70,15 @@ export class AuthGoogleSigninService {
       .findOne({ email })
       .modify(withoutPendingInvites);
 
-    if (existingUser) {
-      this.assertUserIsActive(existingUser);
-
-      if (existingUser.googleId && existingUser.googleId !== googleId) {
-        throw new UnauthorizedException(
-          'This email address is linked to a different Google account.',
-        );
-      }
-      // Google already verified the email address, so any pending email
-      // confirmation is satisfied by linking the account.
-      return this.systemUserModel.transaction(async (trx) => {
-        if (linkedInvite) {
-          // Evenbooks: the Google id is unique, so the invitation gives it up
-          // first.
-          await this.systemUserModel
-            .query(trx)
-            .patch({ googleId: null })
-            .where({ googleId })
-            .modify(onlyPendingInvites);
-        }
-        const linked = await this.systemUserModel
-          .query(trx)
-          .patchAndFetchById(existingUser.id, {
-            googleId,
-            verified: true,
-            verifyToken: '',
-          });
-        return linked as SystemUser;
-      });
+    // The database takes some different mailboxes for the same.
+    if (existingUser && isSameEmail(existingUser.email, email)) {
+      return this.systemUserModel.transaction((trx) =>
+        this.linkGoogle(
+          { loginId: existingUser.id, inviteId: linkedInvite?.id },
+          { googleId, email },
+          trx,
+        ),
+      );
     }
 
     // Evenbooks: an invited person joins with the invitation link first.
@@ -107,6 +92,61 @@ export class AuthGoogleSigninService {
       email,
       firstName: profile.name?.givenName ?? '',
       lastName: profile.name?.familyName ?? '',
+    });
+  }
+
+  /**
+   * Links the Google id to the login with the same email. Evenbooks: Google
+   * proves that email. If nothing did before, the earlier ways in end; a login
+   * with a second factor is left as it is, for an operator to look at.
+   */
+  private async linkGoogle(
+    { loginId, inviteId }: { loginId: number; inviteId?: number },
+    { googleId, email }: { googleId: string; email: string },
+    trx: Knex.Transaction,
+  ): Promise<SystemUser> {
+    // By id, the order in which every path locks logins; and checked as they
+    // are by now.
+    const locked = await this.systemUserModel
+      .query(trx)
+      .whereIn('id', inviteId ? [loginId, inviteId] : [loginId])
+      .orderBy('id')
+      .forUpdate();
+    const login = locked.find(({ id }) => id === loginId);
+
+    if (!login || !isSameEmail(login.email, email)) {
+      throw new UnauthorizedException('This account changed, sign in again.');
+    }
+    this.assertUserIsActive(login);
+
+    if (login.googleId && login.googleId !== googleId) {
+      throw new UnauthorizedException(
+        'This email address is linked to a different Google account.',
+      );
+    }
+    if (!login.emailProvenAt && (await hasEnrolledFactor(login.id, trx))) {
+      throw new UnauthorizedException(
+        'This account cannot be linked to Google. Contact your administrator.',
+      );
+    }
+    if (inviteId) {
+      // Evenbooks: the Google id is unique, so the invitation gives it up
+      // first.
+      await this.systemUserModel
+        .query(trx)
+        .patch({ googleId: null })
+        .where({ googleId })
+        .modify(onlyPendingInvites);
+    }
+    if (!login.emailProvenAt) {
+      return handOverLogin(login, { password: null, googleId }, trx);
+    }
+    // Google already verified the email address, so any pending email
+    // confirmation is satisfied by linking the account.
+    return this.systemUserModel.query(trx).patchAndFetchById(login.id, {
+      googleId,
+      verified: true,
+      verifyToken: '',
     });
   }
 
@@ -125,12 +165,15 @@ export class AuthGoogleSigninService {
     ) {
       return user;
     }
-    await this.systemUserModel
+    const proof = emailProven();
+    const proven = await this.systemUserModel
       .query()
       .where({ id: user.id, googleId: user.googleId, email: user.email })
       .where((none) => none.whereNull('password').orWhere('password', ''))
-      .patch(emailProven());
-    return this.systemUserModel.query().findById(user.id);
+      .patch(proof);
+    // Not read again: the sign-in goes on with the login as it was found, so a
+    // change since then ends it.
+    return proven ? Object.assign(user, proof) : user;
   }
 
   /**

@@ -153,6 +153,36 @@ describe('Proof of a login email (e2e)', () => {
     expect(await isProven(id)).toBe(true);
   });
 
+  it('is given by linking a Google account, which becomes the only way in', async () => {
+    const { id, email } = await unproven();
+    const link = googleId();
+    expect((await google(email, link)).id).toBe(id);
+    expect(await loginOf(id)).toMatchObject({
+      googleId: link,
+      password: null,
+      emailProvenAt: expect.anything(),
+      tokensValidAfter: expect.anything(),
+    });
+
+    // A login that has the proof already keeps its password.
+    const known = await member();
+    await google(known.email, googleId());
+    expect((await loginOf(known.id)).password).toBeTruthy();
+  });
+
+  it.each([
+    ['an authenticator app', addAuthenticator],
+    ['a passkey', addPasskey],
+  ])('is not given by linking a login with %s', async (_name, add) => {
+    const { id, email } = await unproven();
+    await add(id);
+    const before = await loginOf(id);
+    await expect(google(email, googleId())).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(await loginOf(id)).toEqual(before);
+  });
+
   it('ends when the email changes, and an open confirmation link with it', async () => {
     const { id, email } = await member();
     const verifyToken = randomBytes(64).toString('hex');
