@@ -86,6 +86,13 @@ describe('<RegisterPage /> sort, filters and the running balance', () => {
     expect(screen.getByText(/running balance is hidden/i)).toBeVisible();
   });
 
+  it('does not offer the blank type of the beginning balance as a filter', async () => {
+    await open();
+    const filter = screen.getByLabelText('Filter Type');
+    expect(within(filter).queryByRole('option', { name: '(Blank)' })).toBeNull();
+    expect(within(filter).getAllByRole('option').length).toBeGreaterThan(1);
+  });
+
   it('says that sorting covers only the lines shown when the engine cut the register', async () => {
     data.current = { ...register, notice: 'Only the first 2 lines are shown.' };
     await open();

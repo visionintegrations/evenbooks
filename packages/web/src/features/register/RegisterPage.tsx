@@ -116,7 +116,11 @@ export function RegisterPage() {
         id: 'type',
         header: 'Type',
         accessorFn: (r) => r.type,
-        meta: { filter: 'choice', className: WIDE_ONLY },
+        meta: {
+          filter: 'choice',
+          choices: types.map((t) => ({ value: t, label: t })),
+          className: WIDE_ONLY,
+        },
         cell: ({ row: { original: r } }) => (r.opening ? '' : cell(r, r.type)),
       },
       text('payee', 'Payee'),
@@ -137,7 +141,7 @@ export function RegisterPage() {
         },
       },
     ];
-  }, [cols, money1, money2, narrowed]);
+  }, [cols, money1, money2, narrowed, types]);
 
   return (
     <div className="mx-auto max-w-[1400px] px-6 py-5">

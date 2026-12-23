@@ -96,6 +96,13 @@ describe('mileage screens (sample data)', () => {
     ).toBeInTheDocument();
   });
 
+  it('names a choice filter by its label for the printed page', async () => {
+    renderRoute(MileagePage, { routePath: '/mileage' });
+    const table = await screen.findByRole('table', { name: 'Trips' });
+    await userEvent.selectOptions(within(table).getByLabelText('Filter Billing'), 'no_rate');
+    expect(await screen.findByText('Filtered by Billing is No billable rate.')).toBeInTheDocument();
+  });
+
   it('adds a trip: checks fields, shows Billable only once a customer is chosen', async () => {
     const save = vi.spyOn(mockSource, 'saveTrip');
     renderRoute(MileagePage, { routePath: '/mileage' });

@@ -450,7 +450,8 @@ export function DataTable<T>({
   const filterNames = activeFilters.map(({ id, value }) => {
     const def = table.getColumn(id)?.columnDef;
     const title = def?.meta?.filterLabel ?? (typeof def?.header === 'string' ? def.header : id);
-    return describeFilter(title, value);
+    const choice = 'value' in value && def?.meta?.choices?.find((c) => c.value === value.value);
+    return describeFilter(title, choice ? { ...value, value: choice.label } : value);
   });
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;

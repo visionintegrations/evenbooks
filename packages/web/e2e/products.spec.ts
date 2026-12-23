@@ -77,7 +77,7 @@ test('products and services: create service and inventory, edit, make inactive',
   await expect(page.getByLabel('Initial quantity on hand')).toBeDisabled();
   await page.getByLabel('Name', { exact: true }).fill('Cedar planter box');
   await page.getByLabel('SKU', { exact: true }).fill('CPB-2');
-  await page.getByLabel('Reorder point').fill('5');
+  await page.getByLabel('Reorder point', { exact: true }).fill('5');
   await page.getByLabel('Sales price/rate').fill('49');
   await page.getByLabel('Cost', { exact: true }).fill('21.25');
   await expect(page.locator('#item-expense option:checked')).toHaveText('Cost of Goods Sold');
