@@ -7,6 +7,7 @@ import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { allow } from './_utils/restricted-user';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { TenantUser } from '../src/modules/Tenancy/TenancyModels/models/TenantUser.model';
+import { InviteAccountsService } from '../src/modules/ob/PendingInvites/InviteAccounts.service';
 import { SyncTenantAcceptInviteSubscriber } from '../src/modules/UsersModule/subscribers/SyncTenantAcceptInvite.subscriber';
 
 /**
@@ -597,12 +598,13 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
       .spyOn(subscriber, 'syncTenantAcceptInvite')
       .mockImplementationOnce((payload) => step(() => sync(payload)));
   };
-  const untilGone = async (company: Company, id: number) => {
+  /** The company closed the user, which it does before it waits for accounts. */
+  const untilClosed = async (company: Company, id: number) => {
     for (let i = 0; i < 100; i++) {
-      if (!(await listed(company, id))) return;
+      if (!(await listed(company, id))?.active) return;
       await sleep(50);
     }
-    throw new Error('The user was not removed in time.');
+    throw new Error('The user was not closed in time.');
   };
   /** Keeps the accounts locked while `step` runs. */
   const whileLocked = (email: string, step: (trx: Knex) => Promise<void>) =>
@@ -655,7 +657,7 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
     let entered: Promise<request.Response>;
     await whileLocked(email, async () => {
       removed = start(asOwner(second, http().delete(`/users/${id}`)));
-      await untilGone(second, id);
+      await untilClosed(second, id);
       entered = start(enter());
       await sleep(500);
     });
@@ -675,7 +677,7 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
       let removed: Promise<request.Response>;
       duringAccept(async (sync) => {
         removed = start(asOwner(second, http().delete(`/users/${id}`)));
-        await untilGone(second, id);
+        await untilClosed(second, id);
         await sync();
       });
       const refused = await enter();
@@ -696,7 +698,7 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
       duringAccept(async (sync) => {
         await sync();
         removed = start(asOwner(second, http().delete(`/users/${id}`)));
-        await untilGone(second, id);
+        await untilClosed(second, id);
       });
       expect((await enter()).status).toBeLessThan(300);
       expect((await removed).status).toBe(200);
@@ -777,6 +779,45 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
     });
     await remove(second, id);
     await expectOutside(email, 1);
+  });
+});
+
+describe('Removing somebody when a step fails (e2e)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it.each([
+    ['a member of two companies', true],
+    ['a member of one', false],
+  ])('ends the access of %s, and works when repeated', async (_n, both) => {
+    const person = await member();
+    if (both) {
+      const { token } = await invite(second, person.email);
+      await join(token, person.session).expect(200);
+    }
+    jest
+      .spyOn(app.get(InviteAccountsService, { strict: false }), 'remove')
+      .mockRejectedValueOnce(new Error('The database cannot be reached.'));
+
+    const failed = await asOwner(
+      first,
+      http().delete(`/users/${person.tenantUserId}`),
+    );
+    expect(failed.status).toBe(500);
+    expect(await membershipsOf(person.userId)).toContain(first.tenantId);
+    const refused = await as(person.session, first, http().get('/items'));
+    expect([refused.status, errorType(refused)]).toEqual([
+      403,
+      'MEMBER_INACTIVE',
+    ]);
+    const user = await listed(first, person.tenantUserId);
+    expect(Boolean(user.active)).toBe(false);
+
+    await remove(first, person.tenantUserId);
+    expect(await listed(first, person.tenantUserId)).toBeUndefined();
+    expect(await membershipsOf(person.userId)).toEqual(
+      both ? [second.tenantId] : [],
+    );
+    expect(await usersOf(person.email)).toHaveLength(both ? 1 : 0);
   });
 });
 

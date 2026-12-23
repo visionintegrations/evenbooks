@@ -16,9 +16,13 @@ describe('SyncTenantUserDeleteSubscriber', () => {
     ['somebody who never joined', null],
   ])('removes %s from this company', async (_name, systemUserId) => {
     const { subscriber, remove } = build({ id: 7 });
-    const tenantUser = { email: 'person@example.com', systemUserId } as any;
+    const tenantUser = {
+      id: 1,
+      email: 'person@example.com',
+      systemUserId,
+    } as any;
     await subscriber.syncSystemUserOnceUserDeleted({ userId: 1, tenantUser });
-    expect(remove).toHaveBeenCalledWith(7, tenantUser);
+    expect(remove).toHaveBeenCalledWith(7, tenantUser, 1);
   });
 
   it('reports a failure', async () => {

@@ -144,8 +144,14 @@ export class InviteAccountsService {
    *
    * The account stays as long as it is in a company. One that is in none any
    * more, or that nobody ever used, goes; what other companies sent it stays.
+   * @param leavingId - the company's user that is deleted after this, so it
+   * doesn't count as one the company still has.
    */
-  async remove(tenantId: number, person: InvitedPerson): Promise<void> {
+  async remove(
+    tenantId: number,
+    person: InvitedPerson,
+    leavingId?: number,
+  ): Promise<void> {
     await this.transaction(async (trx) => {
       const invites = await this.inviteModel
         .query(trx)
@@ -157,7 +163,12 @@ export class InviteAccountsService {
         trx,
       );
       await this.deleteInvites(tenantId, person, trx);
-      const left = await this.endMemberships(tenantId, accounts, trx);
+      const left = await this.endMemberships(
+        tenantId,
+        accounts,
+        trx,
+        leavingId,
+      );
       const unused = await this.findUnused(accounts, trx);
 
       await this.deleteAccounts([...left, ...unused], tenantId, trx);
@@ -169,6 +180,7 @@ export class InviteAccountsService {
     tenantId: number,
     accounts: SystemUser[],
     trx: Knex.Transaction,
+    leavingId?: number,
   ): Promise<number[]> {
     const memberships = await this.userTenantModel
       .query(trx)
@@ -180,7 +192,7 @@ export class InviteAccountsService {
     if (!memberships.length) return [];
 
     const joined = new Set(memberships.map(({ userId }) => Number(userId)));
-    const staying = await this.findStaying(accounts);
+    const staying = await this.findStaying(accounts, leavingId);
     const leaving = accounts
       .map(({ id }) => Number(id))
       .filter((id) => joined.has(id) && !staying.has(id));
@@ -204,10 +216,16 @@ export class InviteAccountsService {
   }
 
   /** The accounts that the current company has an accepted user for. */
-  private async findStaying(accounts: SystemUser[]): Promise<Set<number>> {
+  private async findStaying(
+    accounts: SystemUser[],
+    leavingId?: number,
+  ): Promise<Set<number>> {
     const members = await this.tenantUserModel()
       .query()
       .whereNotNull('inviteAcceptedAt')
+      .modify((members) => {
+        if (leavingId) members.whereNot('id', leavingId);
+      })
       .where((either) => {
         either
           .whereIn(

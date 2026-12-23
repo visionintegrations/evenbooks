@@ -29,6 +29,6 @@ export class SyncTenantUserDeleteSubscriber {
     }
     // Evenbooks: one path for members and for people who never joined, as the
     // person may be accepting the invitation at this moment.
-    await this.inviteAccounts.remove(tenant.id, tenantUser);
+    await this.inviteAccounts.remove(tenant.id, tenantUser, tenantUser.id);
   }
 }
