@@ -63,8 +63,14 @@ function AuthCard({ title, intro, children }: { title: string; intro?: ReactNode
   );
 }
 
+/** An invitation being accepted is kept on the way back to sign in. */
+function signinSearch(redirect?: string) {
+  const invite = inviteReturnPath(redirect);
+  return invite ? { redirect: invite } : {};
+}
+
 /** The challenge for this page, or null after sending the user back to /login. */
-function usePendingChallenge(purpose: SigninChallenge['purpose']): SigninChallenge | null {
+function usePendingChallenge(purpose: SigninChallenge['purpose'], redirect?: string): SigninChallenge | null {
   const navigate = useNavigate();
   const [challenge] = useState(() => loadChallenge());
   const usable =
@@ -73,23 +79,22 @@ function usePendingChallenge(purpose: SigninChallenge['purpose']): SigninChallen
     if (usable) return;
     if (challenge) setSigninNotice(NOTICES.expired);
     clearChallenge();
-    void navigate({ to: '/login', replace: true });
-  }, [usable, challenge, navigate]);
+    void navigate({ to: '/login', search: signinSearch(redirect), replace: true });
+  }, [usable, challenge, navigate, redirect]);
   return usable;
 }
 
 function restart(navigate: ReturnType<typeof useNavigate>, notice: string, redirect?: string) {
   clearChallenge();
   setSigninNotice(notice);
-  const invite = inviteReturnPath(redirect);
-  void navigate({ to: '/login', search: invite ? { redirect: invite } : {}, replace: true });
+  void navigate({ to: '/login', search: signinSearch(redirect), replace: true });
 }
 
 export function VerifyPage() {
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { redirect?: string };
   const toast = useToast();
-  const challenge = usePendingChallenge('verify');
+  const challenge = usePendingChallenge('verify', search.redirect);
   // An empty list means the engine did not say; assume the usual app code + recovery code.
   const offers = (method: string) =>
     !challenge || challenge.methods.length === 0 || challenge.methods.includes(method);
@@ -279,7 +284,7 @@ export function SetupPage() {
   const appName = useAppName();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { redirect?: string };
-  const challenge = usePendingChallenge('setup');
+  const challenge = usePendingChallenge('setup', search.redirect);
   const [state, dispatch] = useReducer(setupReducer, { step: 'starting' });
   const [session, setPendingSession] = useState<Session | null>(null);
   const started = useRef(false);
@@ -353,7 +358,12 @@ export function SetupPage() {
           <p role="alert" className="rounded-sm bg-danger-soft px-3 py-2 text-sm text-danger">
             {state.error}
           </p>
-          <Link to="/login" className="text-sm text-primary hover:underline" onClick={() => clearChallenge()}>
+          <Link
+            to="/login"
+            search={signinSearch(search.redirect)}
+            className="text-sm text-primary hover:underline"
+            onClick={() => clearChallenge()}
+          >
             Back to sign in
           </Link>
         </div>
@@ -366,7 +376,7 @@ export function SetupPage() {
           onConfirm={confirm}
           onCancel={() => {
             clearChallenge();
-            void navigate({ to: '/login' });
+            void navigate({ to: '/login', search: signinSearch(search.redirect) });
           }}
         />
       ) : null}

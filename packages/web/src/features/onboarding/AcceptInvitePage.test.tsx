@@ -225,10 +225,6 @@ describe('<AcceptInvitePage />', () => {
         'INVITE_ACCOUNT_INACTIVE',
         'This account is turned off, so it can’t join a company. Ask your administrator.',
       ],
-      [
-        'INVITE_ALREADY_MEMBER',
-        'You already belong to this company. Sign in to open it from the company switcher.',
-      ],
       ['INVITE_PASSWORD_REQUIRED', 'Choose a new password for this account before joining.'],
     ])('join refused with %s: a plain sentence', async (code, text) => {
       const user = userEvent.setup();
@@ -238,6 +234,40 @@ describe('<AcceptInvitePage />', () => {
       await user.click(await screen.findByRole('button', { name: joinName }));
       expect(await screen.findByText(text)).toBeInTheDocument();
       expect(getSession()).toMatchObject({ organizationId: 'org-old' });
+    });
+
+    it('join refused as already a member, signed in: the company switcher and a link Home', async () => {
+      const user = userEvent.setup();
+      setSession(API);
+      engine('join', () => refuse('INVITE_ALREADY_MEMBER'));
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: joinName }));
+      expect(await screen.findByRole('link', { name: 'Go to Home' })).toHaveAttribute('href', '/dashboard');
+      expect(screen.getByRole('alert')).toHaveTextContent('Open it from the company switcher.');
+      expect(screen.queryByText(/Sign in to open it/)).not.toBeInTheDocument();
+    });
+
+    it('set_password as someone else: signs out and stays on the new password form', async () => {
+      const user = userEvent.setup();
+      setSession({ ...API, email: 'other@example.test' });
+      engine('set_password');
+      const { router } = renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Sign out and continue' }));
+      expect(await screen.findByLabelText('New password')).toBeInTheDocument();
+      expect(getSession()).toBeNull();
+      expect(router.state.location.pathname).toBe('/auth/invite/inv-1/accept');
+    });
+
+    it('"This invitation is mine" joins once however often it is clicked', async () => {
+      const user = userEvent.setup();
+      setSession({ ...API, email: 'other@example.test' });
+      const calls = engine('join', (req) =>
+        path(req) === '/api/invite/join/inv-1' ? { body: { organization_id: 'org-new' } } : undefined,
+      );
+      const { router } = renderPage();
+      await user.dblClick(await screen.findByRole('button', { name: /This invitation is mine/ }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'));
+      expect(calls.filter((c) => c.path === '/api/invite/join/inv-1')).toHaveLength(1);
     });
 
     const setPassword = async (user: ReturnType<typeof userEvent.setup>) => {

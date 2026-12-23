@@ -104,6 +104,22 @@ describe('SuspendedGate', () => {
     await waitFor(() => expect(getSession()?.organizationId).toBe('org-b'));
   });
 
+  it('opens the app again with Try again once access is restored', async () => {
+    setSession(API);
+    let deactivated = true;
+    stubEngine((req) => {
+      if (new URL(req.url).pathname === '/api/workspaces') return { body: two };
+      return deactivated ? lost : { body: { name: 'Alder Street Bakery' } };
+    });
+    const user = userEvent.setup();
+    renderRoute(page);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    deactivated = false;
+    await user.click(retry);
+    expect(await screen.findByText('App content')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /You no longer have access/ })).not.toBeInTheDocument();
+  });
+
   it('closes the app when any later request is refused that way', async () => {
     setSession(API);
     let deactivated = false;
