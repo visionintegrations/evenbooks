@@ -8,6 +8,7 @@ import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { PasswordReset } from '@/modules/Auth/models/PasswordReset';
 import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
+import { hasEnrolledFactor } from '@/modules/ob/Security/loginAccess';
 import {
   onlyPendingInvites,
   withoutPendingInvites,
@@ -69,7 +70,7 @@ export class UsersEmailProofCommand extends BaseCommand {
   @Option({
     flags: '--keep-access',
     description:
-      'Also mark logins with a linked Google account or API keys, which stay.',
+      'Also mark logins with a second factor, a linked Google account or API keys, which stay.',
   })
   parseKeepAccess(): boolean {
     return true;
@@ -202,7 +203,10 @@ export class UsersEmailProofCommand extends BaseCommand {
     if (keepAccess) return null;
 
     const keys = (await this.apiKeys(knex, [login.id])).length;
+    // Its row locks outside a transaction (the dry run) end with the query.
+    const factor = await hasEnrolledFactor(login.id, knex as Knex.Transaction);
     const extras = [
+      factor && 'a passkey or two-step sign-in',
       login.googleId && 'a linked Google account',
       keys && `${keys} API key(s)`,
     ].filter(Boolean);

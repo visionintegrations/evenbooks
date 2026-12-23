@@ -226,7 +226,7 @@ describe('Inviting somebody who has an account (e2e)', () => {
     /** The parts that differ between any two invitations. */
     const comparable = (user: any) => {
       expect(user).toBeTruthy();
-      const { id, email, ...rest } = user;
+      const { id: _id, email, ...rest } = user;
       Object.keys(rest)
         .filter((key) => /_at(_|$)|_at$/.test(key) && rest[key])
         .forEach((key) => (rest[key] = 'a date'));

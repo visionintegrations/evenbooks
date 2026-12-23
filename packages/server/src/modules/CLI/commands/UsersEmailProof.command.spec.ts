@@ -38,10 +38,10 @@ describe('UsersEmailProofCommand', () => {
       if (/^(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { affectedRows: 0 };
       if (/^SET TRANSACTION/i.test(sql)) return { affectedRows: 0 };
       if (/^(update|delete)/.test(sql)) return { affectedRows: 1 };
-      if (sql.endsWith('for update')) return locked ? [locked] : [];
       if (sql.includes('from `API_KEYS`')) return keys;
       if (sql.includes('from `USERS_TWO_FACTOR`')) return apps;
       if (sql.includes('from `USERS_WEBAUTHN_CREDENTIALS`')) return passkeys;
+      if (sql.endsWith('for update')) return locked ? [locked] : [];
       if (/from `USER_TENANTS` (left|inner) join/.test(sql)) return companies;
       if (/ not \(/.test(sql)) return logins;
       return pending;
@@ -212,13 +212,18 @@ describe('UsersEmailProofCommand', () => {
   it.each([
     ['a Google link', { logins: [{ ...LOGIN, GOOGLE_ID: 'google-7' }] }],
     ['API keys', { keys: [{ USER_ID: 1 }] }],
+    [
+      'two-step sign-in',
+      { apps: [{ USER_ID: 1, ENABLED_AT: '2026-12-01', SECRET: 'x' }] },
+    ],
+    ['a passkey', { passkeys: [{ USER_ID: 1 }] }],
   ])('refuses a login with %s unless told to keep it', async (_n, db) => {
     for (const apply of [false, true]) {
       const { command, output, updates } = setup(db);
       await command.run([], { email: ['ann@example.com'], apply });
 
       expect(output()).toMatch(
-        /ann@example.com: has (a linked Google account|1 API key\(s\)), add --keep-access/,
+        /ann@example.com: has (a passkey or two-step sign-in|a linked Google account|1 API key\(s\)), add --keep-access/,
       );
       expect(updates()).toEqual([]);
       expect(command.exit).toHaveBeenCalledWith(

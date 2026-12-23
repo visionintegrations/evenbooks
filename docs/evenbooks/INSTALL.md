@@ -183,12 +183,12 @@ theirs. Whoever runs the server can solve it.
      used stop working.
 
      ```bash
-     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com
-     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --apply
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --keep-access
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --keep-access --apply
      ```
 
-     A login with a linked Google account or API keys is refused. Once the person has confirmed that those are theirs,
-     add `--keep-access` to mark it and keep them.
+     `--keep-access` says the person confirmed that the two-step sign-in or passkey, the linked Google account and the
+     API keys are theirs. Without it, a login that has any of these is refused.
 
    - **They can't sign in any more, or something on the login isn't theirs.** Turn two-step sign-in off. This also
      removes the passkeys and recovery codes, signs the login out everywhere and ends its API keys. After that the
