@@ -178,6 +178,26 @@ Every change takes an optional `reason`, answers `{ "person": ... }`, is recorde
 - `PUT /api/ob/system/people/:id/default-company` with `{ "company_id": 12 }` sets where they start after signing in, or
   `null` clears it. The company must be set up, not closed or suspended, and have them as an active member; otherwise the
   answer is `COMPANY_NOT_USABLE`. The same rule holds when they choose their own default.
+- `POST /api/ob/system/people/:id/companies` with `{ "company_id": 12, "role_id": 2 }` makes them a member, or an active one
+  again if the company deactivated them. A pending invitation of that company to them is used up. When they have not
+  confirmed their email the answer is `EMAIL_NOT_CONFIRMED`; send `"accept_unconfirmed_email": true` to add them anyway.
+  A suspended company takes nobody (`COMPANY_SUSPENDED`), and an active member is `ALREADY_MEMBER`.
+- `PUT /api/ob/system/people/:id/companies/:companyId` with `{ "role_id": 1 }` changes their role. It counts from their next
+  request.
+- `PUT /api/ob/system/people/:id/companies/:companyId/remove` with `{ "confirm": "their email" }` ends their access to that
+  company and deletes their API keys for it. The login is kept, also when it is in no company any more.
+
+A login that you deactivated can be removed from a company, but not added to one or given another role (`PERSON_INACTIVE`).
+The owner of a company stays its Admin and cannot be removed, the last Admin who can sign in cannot be removed or given
+another role, and you cannot remove yourself or change your own role. Somebody whom credit notes or vendor credits refer to
+by user is not removed either (`USER_HAS_ASSOCIATED_TRANSACTIONS`).
+
+These three change the database of the company as well as the system database:
+
+- `PERSON_CHANGED` (409): somebody else changed the person or the company at the same moment. Look again, then repeat the call.
+- `REMOVAL_NOT_FINISHED` (503): the access has ended, but the person is still in the company's list of users. Repeat the call.
+- `NOT_A_MEMBER` (404): the person is not in that company. It is also the answer to a removal that was finished before.
+- When the system database fails, the change in the company is undone. If that fails too, the log says so.
 
 A company cannot open a login that you deactivated. Such a login is also kept when its last company removes the person or is
 deleted, so its email cannot be used for a new account.
