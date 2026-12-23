@@ -12,6 +12,7 @@ import {
   SECURITY_AUDIT_EVENTS,
   matchingSecurityEvents,
   securityEventUserId,
+  tenantUserIdOf,
   visibleSecurityDetail,
 } from './SecurityAuditEvents';
 
@@ -165,24 +166,34 @@ export class SecurityAuditEventsService {
   public async rowsById(ids: number[]) {
     const visible = ids.length ? await this.visible({}) : null;
     const events = visible ? await visible().whereIn('id', ids) : [];
-    const people = await this.companyUsers(
-      events.flatMap((event) => [event.userId, event.actorUserId]),
-    );
+    const [people, invitees] = await Promise.all([
+      this.companyUsers(
+        'systemUserId',
+        events.flatMap((event) => [event.userId, event.actorUserId]),
+      ),
+      // An invited person has no system user yet, only a row in the company.
+      this.companyUsers(
+        'id',
+        events
+          .filter((event) => event.userId == null)
+          .map((event) => tenantUserIdOf(event.detail)),
+      ),
+    ]);
 
     return new Map(
       events.map((event) => {
         const entry = SECURITY_AUDIT_EVENTS[event.event];
         const userId = securityEventUserId(event);
         const target =
-          entry.aboutMember && event.userId != null
+          event.userId != null
             ? people.get(Number(event.userId))
-            : undefined;
-        const summary =
-          entry.aboutMember && event.userId != null
-            ? target?.fullName ||
-              target?.email ||
-              this.i18n.t('audit_log.actor.removed')
-            : '';
+            : invitees.get(tenantUserIdOf(event.detail));
+        const summary = entry.aboutMember
+          ? // An invited person has no name yet.
+            [target?.firstName, target?.lastName].filter(Boolean).join(' ') ||
+            target?.email ||
+            this.i18n.t('audit_log.actor.removed')
+          : '';
         return [
           Number(event.id),
           {
@@ -214,17 +225,16 @@ export class SecurityAuditEventsService {
   }
 
   /**
-   * People of this company by system user id. Only the company's own user
+   * People of this company by system user id or by their id in the company. Only the company's own user
    * list is read, so a name from outside the company never shows.
    */
   private async companyUsers(
+    key: 'systemUserId' | 'id',
     ids: Array<number | null>,
   ): Promise<Map<number, TenantUser>> {
     const wanted = [...new Set(ids.filter((id) => id != null).map(Number))];
     if (!wanted.length) return new Map();
-    const users = await this.tenantUserModel()
-      .query()
-      .whereIn('systemUserId', wanted);
-    return new Map(users.map((user) => [Number(user.systemUserId), user]));
+    const users = await this.tenantUserModel().query().whereIn(key, wanted);
+    return new Map(users.map((user) => [Number(user[key]), user]));
   }
 }

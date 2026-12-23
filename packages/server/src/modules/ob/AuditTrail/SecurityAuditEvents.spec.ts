@@ -6,6 +6,7 @@ import {
   matchingSecurityEvents,
   mergeNewestFirst,
   securityEventUserId,
+  tenantUserIdOf,
   visibleSecurityDetail,
 } from './SecurityAuditEvents';
 
@@ -112,4 +113,13 @@ it('has a label for every subject and action', () => {
     expect(labels).toHaveProperty([`subject.${entry.subject}`]);
     expect(labels).toHaveProperty([`action.${entry.action}`]);
   }
+});
+
+describe('tenantUserIdOf', () => {
+  it('reads the id of the person in the company, and nothing else', () => {
+    expect(tenantUserIdOf('{"tenant_user_id":7,"role":"staff"}')).toBe(7);
+    expect(tenantUserIdOf('{"tenant_user_id":"7"}')).toBeNull();
+    expect(tenantUserIdOf('not json')).toBeNull();
+    expect(tenantUserIdOf(null)).toBeNull();
+  });
 });

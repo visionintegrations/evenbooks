@@ -100,6 +100,24 @@ export function securityEventUserId(row: {
   return row.actorUserId ?? row.userId;
 }
 
+function parseDetail(detail: string | null): Record<string, unknown> | null {
+  if (!detail) return null;
+  try {
+    const parsed: unknown = JSON.parse(detail);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The id, in the company's own user list, of the person a change was about. */
+export function tenantUserIdOf(detail: string | null): number | null {
+  const id = parseDetail(detail)?.tenant_user_id;
+  return typeof id === 'number' ? id : null;
+}
+
 /** The detail fields a company may see. Everything else stays hidden. */
 const VISIBLE_DETAIL = ['method', 'reason', 'from', 'to'];
 const PLAIN_WORD = /^[a-z][a-z0-9_-]{0,39}$/i;
@@ -111,17 +129,11 @@ const PLAIN_WORD = /^[a-z][a-z0-9_-]{0,39}$/i;
 export function visibleSecurityDetail(
   detail: string | null,
 ): Record<string, string> | null {
-  if (!detail) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(detail);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== 'object') return null;
+  const parsed = parseDetail(detail);
+  if (!parsed) return null;
 
   const visible = VISIBLE_DETAIL.flatMap((key): Array<[string, string]> => {
-    const value = (parsed as Record<string, unknown>)[key];
+    const value = parsed[key];
     return typeof value === 'string' && PLAIN_WORD.test(value)
       ? [[key, value]]
       : [];
