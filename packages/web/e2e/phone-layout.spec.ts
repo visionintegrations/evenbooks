@@ -324,7 +324,7 @@ test('bank feed: the opened row editor is fully visible, Categorize, Find match 
   await page.getByRole('radio', { name: 'Find match' }).check();
   await expect(page.getByText(/Records found|No records match/)).toBeVisible();
   await inside(page.getByText(/Records found|No records match/));
-  await inside(page.getByRole('button', { name: 'Match' }));
+  await inside(page.getByRole('button', { name: 'Match', exact: true }));
   await shot(page, 'bank-editor-match');
   await page.getByRole('radio', { name: 'Record as transfer' }).check();
   await inside(page.getByText('Record as transfer').first());

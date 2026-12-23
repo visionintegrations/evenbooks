@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { DEPOSIT_LIST_LIMIT } from '@/data/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -50,6 +51,8 @@ export function CustomerDepositsPage() {
 
   const all = useMemo(() => deposits.data ?? [], [deposits.data]);
   const rows = useMemo(() => all.filter((d) => showVoided || d.status !== 'voided'), [all, showVoided]);
+  const [columnFiltered, setColumnFiltered] = useState(false);
+  const onFilteredIds = useCallback((ids: string[] | null) => setColumnFiltered(ids !== null), []);
   const unused = all.filter((d) => d.status !== 'voided').reduce((s, d) => s + d.remaining, 0);
 
   const columns = useMemo<ColumnDef<CustomerDeposit, unknown>[]>(
@@ -87,11 +90,17 @@ export function CustomerDepositsPage() {
         id: 'remaining',
         header: 'Unused',
         accessorFn: (d) => d.remaining,
-        meta: { align: 'right', width: '130px' },
+        // A voided deposit shows a dash, so no amount range matches it.
+        meta: {
+          filterValue: (d) => (d.status === 'voided' ? null : d.remaining),
+          align: 'right',
+          width: '130px',
+        },
         cell: ({ row: { original: d } }) => <Money>{d.status === 'voided' ? '—' : money(d.remaining)}</Money>,
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (d) => depositStatusLabel(d.status),
         cell: ({ row: { original: d } }) => (
@@ -175,6 +184,11 @@ export function CustomerDepositsPage() {
               <p className="num text-xl font-semibold" data-testid="unused-deposits">
                 {money(unused)}
               </p>
+              {columnFiltered ? (
+                <p className="text-xs text-muted">
+                  All deposits, not only the rows matching the column filters
+                </p>
+              ) : null}
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={showVoided} onChange={(e) => setShowVoided(e.target.checked)} />
@@ -198,7 +212,9 @@ export function CustomerDepositsPage() {
               </div>
             ) : (
               <DataTable
+                onFilteredIds={onFilteredIds}
                 ariaLabel="Customer deposits"
+                caps={[{ loaded: deposits.data?.length ?? 0, cap: DEPOSIT_LIST_LIMIT, noun: 'deposits' }]}
                 data={rows}
                 columns={columns}
                 getRowId={(d) => d.id}

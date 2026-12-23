@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -85,8 +86,14 @@ export function BillsPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
-        accessorFn: (b) => billStatus(b, today).label,
+        accessorFn: (b) => {
+          const approval = b.open ? null : approvals.get(b.id);
+          if (approval === 'pending') return 'Pending approval';
+          if (approval === 'rejected') return 'Rejected';
+          return billStatus(b, today).label;
+        },
         cell: ({ row: { original: b } }) => {
           const approval = b.open ? null : approvals.get(b.id);
           if (approval === 'pending' || approval === 'rejected') return <ApprovalChip status={approval} />;
@@ -185,6 +192,7 @@ export function BillsPage() {
             ) : (
               <DataTable
                 ariaLabel="Bills"
+                caps={[{ loaded: bills.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bills' }]}
                 data={rows}
                 columns={columns}
                 getRowId={(b) => b.id}

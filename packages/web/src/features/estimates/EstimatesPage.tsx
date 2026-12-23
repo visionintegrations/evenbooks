@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -73,6 +74,7 @@ export function EstimatesPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (e) => estimateStatus(e, today).label,
         cell: ({ row: { original: e } }) => {
@@ -198,6 +200,7 @@ export function EstimatesPage() {
         <div className="mt-3">
           <DataTable
             ariaLabel="Estimates"
+            caps={[{ loaded: estimates.data?.length ?? 0, cap: LIST_LIMIT, noun: 'estimates' }]}
             data={rows}
             columns={columns}
             getRowId={(e) => e.id}

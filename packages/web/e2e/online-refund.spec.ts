@@ -136,6 +136,7 @@ async function invoiceDue(request: APIRequestContext, headers: Headers, invoiceI
 
 const paymentRow = (page: Page) =>
   page
+    .locator('tbody')
     .getByRole('row')
     .filter({ hasText: 'Harbor Rigging Co' })
     .filter({ hasText: /Payment/ });

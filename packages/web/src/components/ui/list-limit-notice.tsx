@@ -23,8 +23,8 @@ export function ListLimitNotice({ lists }: { lists: (keyof ListTotals)[] }) {
     <p role="status" className="mt-3 flex items-center gap-2 rounded-md bg-warning-soft px-3 py-2 text-sm">
       <Info className="size-4 shrink-0 text-warning" aria-hidden />
       Showing the first {LIST_LIMIT.toLocaleString('en-US')}{' '}
-      {over.map((k) => `${LABEL[k]} (of ${data[k].toLocaleString('en-US')})`).join(', ')}. Totals and filters
-      on this page cover only those.
+      {over.map((k) => `${LABEL[k]} (of ${data[k].toLocaleString('en-US')})`).join(', ')}. Totals, sorting and
+      filters on this page cover only those.
     </p>
   );
 }

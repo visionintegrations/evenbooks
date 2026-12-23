@@ -283,6 +283,9 @@ export interface ListTotals {
 
 /** Rows a list screen loads (no server paging yet). */
 export const LIST_LIMIT = 1000;
+/** Rows the customer deposit and purchase order lists ask for (one page, no more). */
+export const DEPOSIT_LIST_LIMIT = 200;
+export const PURCHASE_ORDER_LIST_LIMIT = 200;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Expenses, bills and the chart of accounts (M3 slice 2, docs/evenbooks/design/m3-expenses-bills-coa.md)

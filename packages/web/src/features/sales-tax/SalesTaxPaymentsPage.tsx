@@ -47,8 +47,8 @@ export function SalesTaxPaymentsPage() {
     {
       id: 'type',
       header: 'Type',
-      accessorFn: (d) => d.type,
-      meta: { width: '110px' },
+      accessorFn: (d) => (d.type === 'payment' ? 'Tax payment' : 'Adjustment'),
+      meta: { filter: 'choice', width: '110px' },
       cell: ({ row: { original: d } }) => (d.type === 'payment' ? 'Tax payment' : 'Adjustment'),
     },
     { id: 'agency', header: 'Agency', accessorFn: (d) => names[d.agencyId] ?? '' },
@@ -74,7 +74,7 @@ export function SalesTaxPaymentsPage() {
       id: 'status',
       header: 'Status',
       accessorFn: (d) => (d.voided ? 'Voided' : 'Posted'),
-      meta: { width: '100px' },
+      meta: { filter: 'choice', width: '100px' },
       cell: ({ row: { original: d } }) =>
         d.voided ? (
           <Badge tone="neutral" title={d.voidReason || undefined}>

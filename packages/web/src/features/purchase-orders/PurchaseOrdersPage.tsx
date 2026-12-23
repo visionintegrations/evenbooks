@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PURCHASE_ORDER_LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -42,8 +43,9 @@ export function PurchaseOrdersPage() {
       { id: 'vendor', header: 'Vendor', accessorFn: (po) => po.vendorName },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
-        accessorFn: (po) => po.status,
+        accessorFn: (po) => (po.status === 'open' ? 'Open' : 'Closed'),
         cell: ({ row: { original: po } }) => <PoStatusBadge status={po.status} />,
       },
       {
@@ -146,6 +148,9 @@ export function PurchaseOrdersPage() {
           <div className="mt-3">
             <DataTable
               ariaLabel="Purchase orders"
+              caps={[
+                { loaded: orders.data?.length ?? 0, cap: PURCHASE_ORDER_LIST_LIMIT, noun: 'purchase orders' },
+              ]}
               data={rows}
               columns={columns}
               getRowId={(po) => po.id}
