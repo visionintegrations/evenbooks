@@ -520,6 +520,8 @@ export const events = {
   tenantUser: {
     onEdited: 'onTenantUserEdited',
     onDeleted: 'onTenantUserDeleted',
+    // Evenbooks: once, after the last step of a deletion that can be repeated.
+    onRemoved: 'onTenantUserRemoved',
     onActivated: 'onTenantUserActivated',
     onInactivated: 'onTenantUserInactivated',
   },

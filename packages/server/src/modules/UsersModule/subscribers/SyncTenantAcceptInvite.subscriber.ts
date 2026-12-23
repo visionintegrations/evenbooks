@@ -24,10 +24,8 @@ export class SyncTenantAcceptInviteSubscriber {
    * @param {IAcceptInviteEventPayload} payload -
    */
   @OnEvent(events.inviteUser.acceptInvite, { suppressErrors: false })
-  async syncTenantAcceptInvite({
-    inviteToken,
-    user,
-  }: IAcceptInviteEventPayload) {
+  async syncTenantAcceptInvite(payload: IAcceptInviteEventPayload) {
+    const { inviteToken, user } = payload;
     // Evenbooks: found by email, as the tenant user isn't linked to an account
     // before this. Older invitations are, and may have had their email edited.
     const pending = () =>
@@ -53,5 +51,23 @@ export class SyncTenantAcceptInviteSubscriber {
     if (!joined) {
       throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
     }
+    payload.undo = () => this.undoAcceptInvite(tenantUser, user.id);
+  }
+
+  /**
+   * Evenbooks: makes the user an invited one again, as they were. Whether they
+   * are active stays, so somebody who is being removed doesn't come back.
+   */
+  private async undoAcceptInvite(before: TenantUser, systemUserId: number) {
+    await retryOnDeadlock(async () =>
+      this.tenantUserModel()
+        .query()
+        .where({ id: before.id, systemUserId })
+        .whereNotNull('inviteAcceptedAt')
+        .patch({
+          ...pick(before, ['firstName', 'lastName', 'email', 'systemUserId']),
+          inviteAcceptedAt: null,
+        }),
+    );
   }
 }

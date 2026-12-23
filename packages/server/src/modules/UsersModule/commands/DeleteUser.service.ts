@@ -1,5 +1,9 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
+import { ModelHasRelationsError } from '@/common/exceptions/ModelHasRelations.exception';
+import { CreditNote } from '@/modules/CreditNotes/models/CreditNote';
+import { VendorCredit } from '@/modules/VendorCredit/models/VendorCredit';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
 import { UnitOfWork } from '@/modules/Tenancy/TenancyDB/UnitOfWork.service';
@@ -16,6 +20,11 @@ export class DeleteUserService {
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
     private readonly eventEmitter: EventEmitter2,
     private readonly uow: UnitOfWork,
+
+    @Inject(CreditNote.name)
+    private readonly creditNoteModel: TenantModelProxy<typeof CreditNote>,
+    @Inject(VendorCredit.name)
+    private readonly vendorCreditModel: TenantModelProxy<typeof VendorCredit>,
   ) {}
 
   /**
@@ -43,6 +52,7 @@ export class DeleteUserService {
         if (user.isInviteAccepted) {
           await this.validateNotLastUserDelete();
         }
+        await this.validateHasNoCredits(userId, trx);
         await this.tenantUserModel()
           .query(trx)
           .findById(userId)
@@ -58,7 +68,39 @@ export class DeleteUserService {
     } as ITenantUserDeletedPayload);
 
     // Delete user from the storage.
-    await this.tenantUserModel().query().findById(userId).delete();
+    const deleted = await retryOnDeadlock(async () =>
+      this.tenantUserModel().query().findById(userId).delete(),
+    );
+    // Another request may have deleted them meanwhile, and told so.
+    if (deleted) {
+      await this.eventEmitter.emitAsync(events.tenantUser.onRemoved, {
+        userId,
+        tenantUser,
+      } as ITenantUserDeletedPayload);
+    }
+  }
+
+  /**
+   * Evenbooks: the database keeps a user that a credit note or vendor credit
+   * refers to, so the last step would fail when the access is already gone.
+   */
+  private async validateHasNoCredits(userId: number, trx: Knex.Transaction) {
+    const credits =
+      (await this.creditNoteModel()
+        .query(trx)
+        .where({ userId })
+        .resultSize()) ||
+      (await this.vendorCreditModel()
+        .query(trx)
+        .where({ userId })
+        .resultSize());
+
+    if (credits) {
+      throw new ModelHasRelationsError(
+        ERRORS.USER_HAS_ASSOCIATED_TRANSACTIONS,
+        'The user has associated transactions.',
+      );
+    }
   }
 
   /**
