@@ -100,34 +100,37 @@ test('sales and expense transaction lists: rows, filters, actions', async ({ pag
   await page.goto('/sales/all');
   await expect(page.getByRole('heading', { name: /^Sales transactions/ })).toBeVisible();
   const table = page.getByRole('table', { name: 'Sales transactions' });
-  await expect(table.getByRole('row')).toHaveCount(5); // header + 3 invoices + 1 payment
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(4); // 3 invoices + 1 payment
   const bar = page.getByRole('group', { name: 'Money bar' });
   await expect(bar.getByRole('button', { name: /1 OVERDUE/ })).toContainText('$300');
   await expect(bar.getByRole('button', { name: /1 OPEN INVOICES/ })).toContainText('$200');
   await expect(bar.getByRole('button', { name: /1 PAID/ })).toContainText('$150');
 
   await bar.getByRole('button', { name: /1 OVERDUE/ }).click();
-  await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table.getByRole('row').nth(1)).toContainText('T-101');
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(1);
+  await expect(table.locator('tbody').getByRole('row').nth(0)).toContainText('T-101');
   await bar.getByRole('button', { name: /1 OVERDUE/ }).click();
 
-  await page.getByLabel('Type').selectOption({ label: 'Invoices' });
-  await expect(table.getByRole('row')).toHaveCount(4);
-  await page.getByLabel('Status').selectOption({ label: 'Paid' });
-  await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table.getByRole('row').nth(1)).toContainText('T-103');
-  await page.getByLabel('Status').selectOption({ label: 'Open' });
-  await expect(table.getByRole('row')).toHaveCount(2);
-  await expect(table.getByRole('row').nth(1)).toContainText('T-102');
-  await page.getByLabel('Status').selectOption({ label: 'All' });
-  await page.getByLabel('Type').selectOption({ label: 'All transactions' });
-  await page.getByLabel('Customer').selectOption({ label: 'Dune Bakery' });
-  await expect(table.getByRole('row')).toHaveCount(3); // T-103 and its payment
-  await expect(table.getByRole('row').filter({ hasText: 'Payment' })).toContainText('$150.00');
-  await page.getByLabel('Customer').selectOption({ label: 'All' });
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'Invoices' });
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(3);
+  await page.getByLabel('Status', { exact: true }).selectOption({ label: 'Paid' });
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(1);
+  await expect(table.locator('tbody').getByRole('row').nth(0)).toContainText('T-103');
+  await page.getByLabel('Status', { exact: true }).selectOption({ label: 'Open' });
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(1);
+  await expect(table.locator('tbody').getByRole('row').nth(0)).toContainText('T-102');
+  await page.getByLabel('Status', { exact: true }).selectOption({ label: 'All' });
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'All transactions' });
+  await page.getByLabel('Customer', { exact: true }).selectOption({ label: 'Dune Bakery' });
+  await expect(table.locator('tbody').getByRole('row')).toHaveCount(2); // T-103 and its payment
+  await expect(table.locator('tbody').getByRole('row').filter({ hasText: 'Payment' })).toContainText(
+    '$150.00',
+  );
+  await page.getByLabel('Customer', { exact: true }).selectOption({ label: 'All' });
 
   // Receive payment on the open invoice carries the customer and invoice.
   await table
+    .locator('tbody')
     .getByRole('row')
     .filter({ hasText: 'T-102' })
     .getByRole('link', { name: 'Receive payment' })
@@ -139,21 +142,25 @@ test('sales and expense transaction lists: rows, filters, actions', async ({ pag
   // Expense transactions: expense, bill and bill payment.
   await page.goto('/expenses');
   const exp = page.getByRole('table', { name: 'Expense transactions' });
-  await expect(exp.getByRole('row')).toHaveCount(4);
-  await expect(exp.getByRole('row').filter({ hasText: 'R-77' })).toContainText('Office expenses');
-  await expect(exp.getByRole('row').filter({ hasText: 'Bill Payment' })).toContainText('$100.00');
-  const billRow = exp.getByRole('row').filter({ hasText: 'HB-9' });
+  await expect(exp.locator('tbody').getByRole('row')).toHaveCount(3);
+  await expect(exp.locator('tbody').getByRole('row').filter({ hasText: 'R-77' })).toContainText(
+    'Office expenses',
+  );
+  await expect(exp.locator('tbody').getByRole('row').filter({ hasText: 'Bill Payment' })).toContainText(
+    '$100.00',
+  );
+  const billRow = exp.locator('tbody').getByRole('row').filter({ hasText: 'HB-9' });
   await expect(billRow).toContainText('Partially paid');
   await expect(billRow).toContainText('$300.00 open');
 
-  await page.getByLabel('Type').selectOption({ label: 'Bills' });
-  await expect(exp.getByRole('row')).toHaveCount(2);
-  await page.getByLabel('Type').selectOption({ label: 'Bill payments' });
-  await expect(exp.getByRole('row')).toHaveCount(2);
-  await page.getByLabel('Type').selectOption({ label: 'All transactions' });
-  await page.getByLabel('Status').selectOption({ label: 'Open' });
-  await expect(exp.getByRole('row')).toHaveCount(2);
-  await page.getByLabel('Status').selectOption({ label: 'All' });
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'Bills' });
+  await expect(exp.locator('tbody').getByRole('row')).toHaveCount(1);
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'Bill payments' });
+  await expect(exp.locator('tbody').getByRole('row')).toHaveCount(1);
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'All transactions' });
+  await page.getByLabel('Status', { exact: true }).selectOption({ label: 'Open' });
+  await expect(exp.locator('tbody').getByRole('row')).toHaveCount(1);
+  await page.getByLabel('Status', { exact: true }).selectOption({ label: 'All' });
 
   await billRow.getByRole('link', { name: 'Make payment' }).click();
   await expect(page).toHaveURL(/\/pay-bills\?/);

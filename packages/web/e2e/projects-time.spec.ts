@@ -23,11 +23,11 @@ test('projects: list, new project, project page tabs and status', async ({ page 
   await page.getByLabel('Project name *').fill('Harvest market');
   await page.getByRole('combobox', { name: 'Customer' }).click();
   await page.getByRole('option', { name: /^Cedar Hall Venue/ }).click();
-  await page.getByLabel('Start date').fill('2026-09-01');
-  await page.getByLabel('End date').fill('2026-08-01');
+  await page.getByLabel('Start date', { exact: true }).fill('2026-09-01');
+  await page.getByLabel('End date', { exact: true }).fill('2026-08-01');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('The end date is before the start date.')).toBeVisible();
-  await page.getByLabel('End date').fill('2026-10-15');
+  await page.getByLabel('End date', { exact: true }).fill('2026-10-15');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page).toHaveURL(/\/projects\/pr\d+$/);
   await expect(page.getByRole('heading', { name: /Harvest market/ })).toBeVisible();
@@ -50,8 +50,14 @@ test('projects: list, new project, project page tabs and status', async ({ page 
 
 test('time: single time activity from + New with the billable summary', async ({ page }) => {
   await sampleSession(page);
-  await page.getByRole('button', { name: /^(\+ )?New$/ }).first().click();
-  await page.getByRole('dialog', { name: 'Create new' }).getByRole('link', { name: /Single time activity/ }).click();
+  await page
+    .getByRole('button', { name: /^(\+ )?New$/ })
+    .first()
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Create new' })
+    .getByRole('link', { name: /Single time activity/ })
+    .click();
   await expect(page).toHaveURL(/\/time\/new$/);
   await page.getByRole('combobox', { name: 'Name' }).click();
   await page.getByRole('option', { name: /^Riley Brooks/ }).click();
@@ -69,7 +75,9 @@ test('time: single time activity from + New with the billable summary', async ({
   await page.getByRole('button', { name: 'More save options' }).click();
   await page.getByRole('menuitem', { name: 'Save and close' }).click();
   await expect(page).toHaveURL(/\/time$/);
-  const row = page.getByRole('table', { name: 'Time entries' }).getByRole('row', { name: /Tent layout walk/ });
+  const row = page
+    .getByRole('table', { name: 'Time entries' })
+    .getByRole('row', { name: /Tent layout walk/ });
   await expect(row).toContainText('1:20');
   await expect(row).toContainText('73.15');
   await expect(row).toContainText('Unbilled');
