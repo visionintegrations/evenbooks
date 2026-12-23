@@ -63,13 +63,15 @@ export class DeleteUserService {
           return user;
         }),
       );
-    const accepted = await this.tenantUserModel()
+    const member = await this.tenantUserModel()
       .query()
       .findById(userId)
-      .whereNotNull('inviteAcceptedAt');
-    // Only for a member: accepting an invitation has locks of its own.
+      .withGraphFetched('role');
+    // Only for an Admin: anybody else may still be accepting the invitation,
+    // which holds the company's row until it is done.
+    const isAdmin = !!member?.inviteAcceptedAt && member.role?.slug === 'admin';
     const tenantUser = await this.adminLock.whileAnotherAdminStays(
-      accepted?.systemUserId,
+      isAdmin ? member.systemUserId : null,
       deactivate,
     );
     // Triggers `onTenantUserDeleted` event. It throws if the system database

@@ -30,7 +30,7 @@ describe('DeleteUserService', () => {
         const found = rows.find((row) => row.id === id);
         const one: any = {
           forUpdate: () => one,
-          whereNotNull: async () => found && { ...found },
+          withGraphFetched: async () => found && { ...found },
           throwIfNotFound: async () => {
             if (!found) throw new Error('not found');
             return { ...found };
