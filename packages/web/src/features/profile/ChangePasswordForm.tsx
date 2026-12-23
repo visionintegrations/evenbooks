@@ -12,7 +12,7 @@ import { Input, Label } from '@/components/ui/input';
 import { FormAlert } from '@/components/ui/query-state';
 import { membersDs } from '@/data/members/source';
 import { ApiError, errorMessage } from '@/lib/api/errors';
-import { getSession, PASSWORD_CHANGED_KEY, setSession, signOut } from '@/lib/auth/session';
+import { getSession, PASSWORD_CHANGED_KEY, sameUser, setSession, signOut } from '@/lib/auth/session';
 import { setSigninNotice } from '@/lib/auth/two-step';
 import { FieldError } from '@/features/users/parts';
 import {
@@ -87,7 +87,11 @@ export function ChangePasswordForm() {
 
   const save = useMutation({
     mutationFn: () => membersDs().changePassword(form.currentPassword, form.newPassword),
-    onSuccess: ({ token, signInRequired }) => {
+    onMutate: () => getSession(),
+    onSuccess: ({ token, signInRequired }, _input, owner) => {
+      // Someone else signed in (another tab) before the answer arrived: this token is not theirs.
+      const current = getSession();
+      if (owner && current && !sameUser(owner, current)) return;
       markChanged(true);
       if (signInRequired || !swapToken(token)) {
         markChanged(false);

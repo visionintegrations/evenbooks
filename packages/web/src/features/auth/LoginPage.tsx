@@ -11,11 +11,11 @@ import { Input, Label } from '@/components/ui/input';
 import { authMeta } from '@/data/engine/onboarding';
 import { ApiError } from '@/lib/api/errors';
 import { signInWithPasskey } from '@/lib/auth/passkey-api';
-import { DEMO_SESSION, setSession } from '@/lib/auth/session';
+import { returnPath } from '@/lib/auth/return-path';
+import { DEMO_SESSION, setSession, startSampleData, type Session } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
 import { saveChallenge, takeSigninNotice } from '@/lib/auth/two-step';
 import { browserSupportsWebAuthn, passkeyCancelled, PASSKEY_TEXT } from '@/lib/auth/webauthn';
-import { safeRedirect } from '@/lib/safe-redirect';
 import { GoogleSigninButton, GoogleSigninError } from './GoogleSignin';
 
 export const loginSchema = z.object({
@@ -23,6 +23,9 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Enter your password'),
 });
 type LoginValues = z.infer<typeof loginSchema>;
+
+const SIGNED_IN_ELSEWHERE =
+  'You are signed in in another tab. Reload this page to open your company, or sign out there to explore sample data.';
 
 /** What a failed passkey sign-in shows (design/m8-g36-g37-passkeys-google.md §5); null shows nothing. */
 export function passkeySigninMessage(e: unknown): string | null {
@@ -62,7 +65,7 @@ export function LoginPage() {
   });
 
   // Re-check at navigation time too: never trust the query string (open-redirect guard).
-  const goNext = () => void navigate({ to: safeRedirect(search.redirect) });
+  const goNext = (session: Session) => void navigate({ to: returnPath(search.redirect, session) });
 
   const onSubmit = handleSubmit(async (values) => {
     setServerError(null);
@@ -78,7 +81,7 @@ export function LoginPage() {
         return;
       }
       setSession(outcome.session);
-      goNext();
+      goNext(outcome.session);
     } catch (e) {
       setServerError(e instanceof SigninError ? e.message : 'Could not reach the server.');
     }
@@ -89,8 +92,9 @@ export function LoginPage() {
     setPasskeyBusy(true);
     try {
       // The passkey counts as both steps (it needs a PIN or biometric), so this always ends in a session.
-      setSession(await signInWithPasskey());
-      goNext();
+      const session = await signInWithPasskey();
+      setSession(session);
+      goNext(session);
     } catch (e) {
       setServerError(passkeySigninMessage(e));
     } finally {
@@ -196,8 +200,8 @@ export function LoginPage() {
             size="lg"
             className="w-full"
             onClick={() => {
-              setSession(DEMO_SESSION);
-              goNext();
+              if (startSampleData()) goNext(DEMO_SESSION);
+              else setServerError(SIGNED_IN_ELSEWHERE);
             }}
           >
             Explore with sample data

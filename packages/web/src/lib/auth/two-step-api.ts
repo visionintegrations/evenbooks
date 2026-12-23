@@ -8,7 +8,7 @@
  * `request()` camelises answers and throws `ApiError` (with the engine's `errors[].type` codes) on failure.
  */
 import { request } from '@/data/engine/http';
-import { getSession, setSession, type Session } from '@/lib/auth/session';
+import { getSession, sameUser, setSession, type Session } from '@/lib/auth/session';
 import { sessionFrom } from '@/lib/auth/signin';
 import { normalizeRecoveryCode, type SigninChallenge } from '@/lib/auth/two-step';
 
@@ -80,15 +80,18 @@ export async function regenerateRecoveryCodes(password: string, factor: SecondFa
 
 /** Turning two-step off ends the person's other sessions; this one gets a fresh token, stored here. */
 export async function disableTwoStep(password: string, factor: SecondFactor): Promise<void> {
+  const owner = getSession();
   const raw = await request<{ accessToken?: string }>('POST', '/api/auth/two-factor/disable', {
     body: { password, ...factorBody(factor) },
   });
-  keepFreshToken(raw.accessToken);
+  keepFreshToken(raw.accessToken, owner);
 }
 
-export function keepFreshToken(token: string | undefined): void {
+/** Stores a token issued to `owner`, unless someone else signed in (another tab) before the answer arrived. */
+export function keepFreshToken(token: string | undefined, owner: Session | null): void {
   const session = getSession();
-  if (token && session?.mode === 'api') setSession({ ...session, token });
+  if (token && owner && session?.mode === 'api' && sameUser(owner, session))
+    setSession({ ...session, token });
 }
 
 /** Ends every session of this person, this one included. */

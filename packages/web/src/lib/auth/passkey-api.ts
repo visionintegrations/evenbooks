@@ -8,7 +8,7 @@
  */
 import { request } from '@/data/engine/http';
 import { withAccountEmail } from '@/lib/auth/google';
-import type { Session } from '@/lib/auth/session';
+import { getSession, type Session } from '@/lib/auth/session';
 import { sessionFrom } from '@/lib/auth/signin';
 import { normalizeRecoveryCode, type SigninChallenge } from '@/lib/auth/two-step';
 import { keepFreshToken } from '@/lib/auth/two-step-api';
@@ -173,12 +173,13 @@ export async function removePasskey(id: number, proof: PasskeyProof): Promise<bo
   } else if (f.kind === 'code') body.code = f.code;
   else if (f.kind === 'recovery') body.recovery_code = normalizeRecoveryCode(f.recoveryCode);
 
+  const owner = getSession();
   const raw = await request<{ accessToken?: string } | undefined>(
     'POST',
     '/api/auth/two-factor/webauthn/{id}/delete',
     { path: { id }, body },
   );
-  keepFreshToken(raw?.accessToken);
+  keepFreshToken(raw?.accessToken, owner);
   return Boolean(raw?.accessToken);
 }
 

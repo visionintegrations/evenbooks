@@ -4,6 +4,7 @@ import { mockOnboarding as M } from '@/mocks/api';
 import { stubEngine } from '@/test/stub-engine';
 import { accountStatus, requireReadyAccount, resetAccountGate } from './account-gate';
 import { DEMO_SESSION, getSession, setSession, signOut } from './session';
+import { NOTICES, takeSigninNotice } from './two-step';
 
 const API = {
   mode: 'api' as const,
@@ -87,6 +88,16 @@ describe('account gate', () => {
     stubEngine(() => ({ status: 401, body: { message: 'Unauthorized' } }));
     expect(await guard()).toBe('/login');
     expect(getSession()).toBeNull();
+  });
+
+  it('keeps the way back and says the sign-in expired', async () => {
+    stubEngine(() => ({ status: 401, body: { message: 'Unauthorized' } }));
+    const thrown = await requireReadyAccount('/invoices?status=open').catch((e: unknown) => e);
+    expect(isRedirect(thrown) && thrown.options).toMatchObject({
+      to: '/login',
+      search: { redirect: '/invoices?status=open' },
+    });
+    expect(takeSigninNotice()).toBe(NOTICES.sessionExpired);
   });
 
   it('lets the route load when the engine is down, and checks again next time', async () => {

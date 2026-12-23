@@ -17,6 +17,7 @@ import { Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { withAccountEmail } from '@/lib/auth/google';
+import { returnPath } from '@/lib/auth/return-path';
 import { setSession, type Session } from '@/lib/auth/session';
 import {
   challengeExpired,
@@ -38,7 +39,6 @@ import {
 } from '@/lib/auth/two-step-api';
 import { completeSigninWithPasskey } from '@/lib/auth/passkey-api';
 import { browserSupportsWebAuthn, passkeyCancelled, PASSKEY_TEXT } from '@/lib/auth/webauthn';
-import { safeRedirect } from '@/lib/safe-redirect';
 import { AuthenticatorSetup, CodeField, RecoveryCodesPanel } from '@/features/security/two-step-parts';
 import { AppName } from '@/components/brand/AppName';
 
@@ -117,7 +117,7 @@ export function VerifyPage() {
       clearChallenge();
       setSession(session);
       if (factor !== 'passkey' && 'recoveryCode' in factor) void warnIfFewCodesLeft(toast);
-      void navigate({ to: safeRedirect(search.redirect) });
+      void navigate({ to: returnPath(search.redirect, session) });
     } catch (e) {
       if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
         restart(navigate, NOTICES.expired);
@@ -300,7 +300,7 @@ export function SetupPage() {
     clearChallenge();
     void withAccountEmail(session).then((full) => {
       setSession(full);
-      void navigate({ to: safeRedirect(search.redirect) });
+      void navigate({ to: returnPath(search.redirect, full) });
     });
   }, [state.step, session, navigate, search.redirect]);
 

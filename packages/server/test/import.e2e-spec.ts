@@ -100,6 +100,8 @@ describe('Import (e2e)', () => {
     /**
      * Saves the first ledger entry of the failing row for real, then calls
      * `fail` on its second one. The entries of the other rows are all saved.
+     * Counts the entries of expenses only: cost jobs that an earlier test file
+     * left in the queue run here too, and save entries of their own.
      */
     const failSecondEntryOfFailedRow = (
       fail: (trx: Knex.Transaction) => Promise<void>,
@@ -109,13 +111,17 @@ describe('Import (e2e)', () => {
       }) as any;
       const saveEntry = storage.saveEntry;
       let saved = 0;
-      return jest
+      const saveExpenseEntry = jest.fn();
+      const spy = jest
         .spyOn(storage, 'saveEntry')
         .mockImplementation(async (entry: any, trx: any) => {
+          if (entry.transactionType !== 'Expense') return saveEntry(entry, trx);
+          saveExpenseEntry();
           const amount = Number(entry.credit) || Number(entry.debit);
           if (amount === FAILED_AMOUNT && ++saved > 1) await fail(trx);
           return saveEntry(entry, trx);
         });
+      return { saveExpenseEntry, restore: () => spy.mockRestore() };
     };
 
     const withTenantKnex = <T>(
@@ -166,14 +172,22 @@ describe('Import (e2e)', () => {
         }
       });
 
-    /** The hooks that run once the ledger entries are committed. */
-    const spyOnCommittedLedgers = () =>
+    /** The hooks that run once the ledger entries of an expense are committed. */
+    const spyOnCommittedLedgers = () => {
+      const committed = jest.fn();
       jest
         .spyOn(
           app.get(LedgerClickHouseSink, { strict: false }),
           'onLedgerCommitted',
         )
-        .mockImplementation(() => undefined);
+        .mockImplementation((ledger) => {
+          const isExpense = ledger
+            .getEntries()
+            .some((entry) => entry.transactionType === 'Expense');
+          if (isExpense) committed();
+        });
+      return committed;
+    };
 
     const hooksSettled = () =>
       new Promise((resolve) => setTimeout(resolve, 300));
@@ -240,7 +254,7 @@ describe('Import (e2e)', () => {
       const res = await runImport(importId);
 
       expect(res.status).toBe(201);
-      expect(failing).toHaveBeenCalledTimes(6);
+      expect(failing.saveExpenseEntry).toHaveBeenCalledTimes(6);
       expect(res.body).toMatchObject({
         created_count: 2,
         skipped_count: 1,
@@ -286,12 +300,12 @@ describe('Import (e2e)', () => {
       expect(await readState()).toEqual(before);
       expect(before.expenses).toEqual([]);
       // The third row is not tried: it would save outside of the transaction.
-      expect(failing).toHaveBeenCalledTimes(4);
+      expect(failing.saveExpenseEntry).toHaveBeenCalledTimes(4);
       await hooksSettled();
       expect(committed).not.toHaveBeenCalled();
 
       // Nothing marks the file as imported, so it can be imported again.
-      failing.mockRestore();
+      failing.restore();
       const retry = await runImport(importId);
       expect(retry.status).toBe(201);
       expect(retry.body).toMatchObject({ created_count: 3, skipped_count: 0 });
@@ -317,7 +331,7 @@ describe('Import (e2e)', () => {
       const res = await runImport(importId);
 
       expect(res.status).toBe(500);
-      expect(failing).toHaveBeenCalledTimes(4);
+      expect(failing.saveExpenseEntry).toHaveBeenCalledTimes(4);
       expect(await readState()).toEqual(before);
       await hooksSettled();
       expect(committed).not.toHaveBeenCalled();
@@ -334,9 +348,11 @@ describe('Import (e2e)', () => {
       jest
         .spyOn(storage, 'saveEntry')
         .mockImplementation(async (entry: any, trx: any) => {
-          [[{ id: connectionId }]] = await trx.raw(
-            'SELECT CONNECTION_ID() AS id',
-          );
+          if (entry.transactionType === 'Expense') {
+            [[{ id: connectionId }]] = await trx.raw(
+              'SELECT CONNECTION_ID() AS id',
+            );
+          }
           return saveEntry(entry, trx);
         });
       const committed = spyOnCommittedLedgers();

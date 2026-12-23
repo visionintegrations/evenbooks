@@ -26,7 +26,7 @@ import { hasRegister } from '@/features/register/register-logic';
 import { accountCurrencyLabel, showCurrencyPicker } from '@/features/currencies/fx-model';
 import { AppName } from '@/components/brand/AppName';
 
-/** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Account type, Detail type, Balance, Action. */
+/** Chart of accounts (spec 4.4): Number, Name (sub-accounts indented), Status, Account type, Detail type, Balance, Action. */
 export function ChartOfAccountsPage() {
   const accounts = useQuery(q.accounts());
   const detailTypes = useQuery(q.detailTypes());
@@ -104,7 +104,7 @@ export function ChartOfAccountsPage() {
       ) : (
         <>
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            <label className="relative">
+            <label className="relative w-full sm:w-auto">
               <span className="sr-only">Search accounts</span>
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-subtle" />
               <input
@@ -112,11 +112,14 @@ export function ChartOfAccountsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter by name or number"
-                className="h-8 w-72 rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary"
+                className="h-8 w-full rounded-sm border border-border-strong bg-surface pl-8 pr-2 text-sm outline-none focus:border-primary sm:w-72"
               />
             </label>
+            <label htmlFor="account-status" className="text-sm font-medium sm:ml-2">
+              Status
+            </label>
             <Select
-              aria-label="Status"
+              id="account-status"
               className="w-36"
               value={status}
               onChange={(e) => setStatus(e.target.value as AccountStatusFilter)}
@@ -130,11 +133,12 @@ export function ChartOfAccountsPage() {
             <FormAlert>{actionError}</FormAlert>
           </div>
           <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
-            <table className="w-full min-w-[900px] border-collapse text-sm" aria-label="Chart of accounts">
+            <table className="w-full min-w-[980px] border-collapse text-sm" aria-label="Chart of accounts">
               <thead>
                 <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
                   {showNumbers ? <th className="h-9 w-24 px-3">Number</th> : null}
                   <th className="h-9 px-3">Name</th>
+                  <th className="w-28 px-3">Status</th>
                   <th className="px-3">Account type</th>
                   {showDetail ? <th className="px-3">Detail type</th> : null}
                   {showCurrency ? <th className="px-3">Currency</th> : null}
@@ -147,7 +151,7 @@ export function ChartOfAccountsPage() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-3 py-8 text-center text-muted">
+                    <td colSpan={8} className="px-3 py-8 text-center text-muted">
                       No accounts match this view.
                     </td>
                   </tr>
@@ -160,11 +164,11 @@ export function ChartOfAccountsPage() {
                       {showNumbers ? <td className="num px-3 py-2">{a.code}</td> : null}
                       <td className="px-3 py-2">
                         <span style={{ paddingLeft: `${a.depth * 20}px` }}>{a.name}</span>
-                        {!a.active ? (
-                          <Badge tone="neutral" className="ml-2">
-                            Inactive
-                          </Badge>
-                        ) : null}
+                      </td>
+                      <td className="px-3">
+                        <Badge tone={a.active ? 'positive' : 'neutral'}>
+                          {a.active ? 'Active' : 'Inactive'}
+                        </Badge>
                       </td>
                       <td className="px-3">{accountTypeLabel(a.accountType)}</td>
                       {showDetail ? (
@@ -183,7 +187,7 @@ export function ChartOfAccountsPage() {
                             <Link
                               to="/register/$accountId"
                               params={{ accountId: a.id }}
-                              className="mr-3 text-sm font-medium text-primary hover:underline"
+                              className="mr-3 whitespace-nowrap text-sm font-medium text-primary hover:underline"
                               aria-label={`View register for ${a.name}`}
                             >
                               View register

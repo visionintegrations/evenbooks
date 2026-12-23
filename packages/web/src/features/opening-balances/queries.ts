@@ -4,12 +4,12 @@
  */
 import { queryOptions } from '@tanstack/react-query';
 import { openingBalancesEngine } from '@/data/engine/openingBalances';
-import { getSession } from '@/lib/auth/session';
+import { isSampleData } from '@/data/source';
 import { openingBalancesSample } from './mocks';
 import type { OpeningBalancesSource } from './types';
 
 export const obs = (): OpeningBalancesSource =>
-  getSession()?.mode === 'api' ? openingBalancesEngine : openingBalancesSample;
+  isSampleData() ? openingBalancesSample : openingBalancesEngine;
 
 export const OB_KEY = ['opening-balances'] as const;
 

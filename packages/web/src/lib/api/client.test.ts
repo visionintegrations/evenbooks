@@ -3,6 +3,9 @@ import { api } from './client';
 import { getSession, setSession } from '@/lib/auth/session';
 import { NOTICES, takeSigninNotice } from '@/lib/auth/two-step';
 import { request } from '@/data/engine/http';
+import { resetMemberTwoStep } from '@/lib/auth/two-step-api';
+import { errorMessage } from '@/lib/api/errors';
+import { otherTabStores } from '@/test/other-tab';
 
 // Paths whose generated types demand header params the middleware adds anyway.
 const untypedGet = api.GET as unknown as (url: string) => Promise<unknown>;
@@ -46,11 +49,31 @@ describe('api client sign-out rules (M8b)', () => {
     expect(getSession()?.token).toBe('tok');
   });
 
-  it('still signs out on a plain 401 outside the auth routes', async () => {
+  it('signs out as expired on a plain 401 outside the auth routes', async () => {
     signedIn();
     vi.stubGlobal('fetch', answer401({ message: 'Unauthorized' }));
     await untypedGet('/api/ob/users/security');
     expect(getSession()).toBeNull();
+    expect(takeSigninNotice()).toBe(NOTICES.sessionExpired);
+  });
+
+  it('keeps the session and reports the error when a re-entered password or code is wrong', async () => {
+    signedIn();
+    vi.stubGlobal('fetch', answer401({ statusCode: 401, errors: [{ type: 'REAUTH_FAILED' }] }));
+    const error = await resetMemberTwoStep(7, 'mistyped').catch((e: unknown) => e);
+    expect(errorMessage(error)).toMatch(/password or code didn.t match/);
+    expect(getSession()?.token).toBe('tok');
+    expect(takeSigninNotice()).toBeNull();
+  });
+
+  it('leaves the sign-in another tab stored when this tab’s old token is refused', async () => {
+    signedIn();
+    const other = { mode: 'api', token: 'other', organizationId: 'o2', email: 'b@example.com' } as const;
+    otherTabStores(other, { event: false });
+    vi.stubGlobal('fetch', answer401({ message: 'Unauthorized' }));
+    await untypedGet('/api/ob/users/security');
+    expect(JSON.parse(localStorage.getItem('evenbooks.session')!)).toEqual(other);
+    expect(getSession()).toEqual(other);
     expect(takeSigninNotice()).toBeNull();
   });
 
