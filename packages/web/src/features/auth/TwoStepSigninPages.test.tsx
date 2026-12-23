@@ -40,13 +40,14 @@ function renderAt(path: string) {
     history: createMemoryHistory({ initialEntries: [path] }),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <ToastProvider>
         <RouterProvider router={router} />
       </ToastProvider>
     </QueryClientProvider>,
   );
+  return { ...view, router };
 }
 
 const json = (body: unknown, status = 200) =>
@@ -299,5 +300,44 @@ describe('sign-in second step (M8b)', () => {
     const after = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(after);
     expect(after.defaultPrevented).toBe(false);
+  });
+
+  describe('keeps an invitation on the way back to sign in', () => {
+    const invite = '/auth/invite/inv-1/accept';
+    const url = (page: string) => `${page}?redirect=${encodeURIComponent(invite)}`;
+    const setup = () =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json({ secret: 'ABCD', otpauth_url: 'otpauth://totp/x?secret=ABCD' })),
+      );
+
+    it.each(['/login/verify', '/login/setup'])('when the challenge of %s has expired', async (page) => {
+      const { router } = renderAt(url(page));
+      expect(await screen.findByText('Sign-in page')).toBeInTheDocument();
+      expect(router.state.location.search).toEqual({ redirect: invite });
+    });
+
+    it('on Cancel in two-step setup', async () => {
+      pending('setup');
+      setup();
+      const user = userEvent.setup();
+      const { router } = renderAt(url('/login/setup'));
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(await screen.findByText('Sign-in page')).toBeInTheDocument();
+      expect(router.state.location.search).toEqual({ redirect: invite });
+    });
+
+    it('on "Back to sign in" when setup cannot start', async () => {
+      pending('setup');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => json({ errors: [{ type: 'NOPE', message: 'x' }] }, 500)),
+      );
+      const user = userEvent.setup();
+      const { router } = renderAt(url('/login/setup'));
+      await user.click(await screen.findByRole('link', { name: 'Back to sign in' }));
+      expect(await screen.findByText('Sign-in page')).toBeInTheDocument();
+      expect(router.state.location.search).toEqual({ redirect: invite });
+    });
   });
 });

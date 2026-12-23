@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { request } from '@/data/engine/http';
 import { DEMO_SESSION, getSession, setSession } from '@/lib/auth/session';
 import { renderRoute } from '@/test/render-route';
 import { stubEngine } from '@/test/stub-engine';
@@ -81,5 +82,55 @@ describe('SuspendedGate', () => {
     setSession(DEMO_SESSION);
     renderRoute(page);
     expect(await screen.findByText('App content')).toBeInTheDocument();
+  });
+
+  const lost = { status: 403, body: { errors: [{ type: 'MEMBER_INACTIVE', message: 'deactivated' }] } };
+  const two = [
+    { ...ws('org-a', 'Alder Street Bakery'), is_access_deactivated: true },
+    ws('org-b', 'Birch Lane Books'),
+  ];
+
+  it('says which company the person lost access to and offers the others, without signing out', async () => {
+    setSession(API);
+    stubEngine((req) => (new URL(req.url).pathname === '/api/workspaces' ? { body: two } : lost));
+    const user = userEvent.setup();
+    renderRoute(page);
+    expect(
+      await screen.findByRole('heading', { name: 'You no longer have access to Alder Street Bakery' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('App content')).not.toBeInTheDocument();
+    expect(getSession()).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open Birch Lane Books' }));
+    await waitFor(() => expect(getSession()?.organizationId).toBe('org-b'));
+  });
+
+  it('opens the app again with Try again once access is restored', async () => {
+    setSession(API);
+    let deactivated = true;
+    stubEngine((req) => {
+      if (new URL(req.url).pathname === '/api/workspaces') return { body: two };
+      return deactivated ? lost : { body: { name: 'Alder Street Bakery' } };
+    });
+    const user = userEvent.setup();
+    renderRoute(page);
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+    deactivated = false;
+    await user.click(retry);
+    expect(await screen.findByText('App content')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /You no longer have access/ })).not.toBeInTheDocument();
+  });
+
+  it('closes the app when any later request is refused that way', async () => {
+    setSession(API);
+    let deactivated = false;
+    stubEngine((req) => {
+      if (new URL(req.url).pathname === '/api/workspaces') return { body: two };
+      return deactivated ? lost : { body: { name: 'Alder Street Bakery' } };
+    });
+    renderRoute(page);
+    expect(await screen.findByText('App content')).toBeInTheDocument();
+    deactivated = true;
+    await request('GET', '/api/customers').catch(() => undefined);
+    expect(await screen.findByRole('heading', { name: /You no longer have access/ })).toBeInTheDocument();
   });
 });

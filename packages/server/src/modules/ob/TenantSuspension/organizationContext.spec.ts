@@ -25,6 +25,9 @@ const ALLOWED = [
   // Its callers are found by `actAs` below, and listed above.
   'modules/ob/ActingUser/ActingUser.service.ts',
 
+  // Only reads whether the company deactivated the user, in its own context.
+  'modules/ob/MemberAccess/MemberAccess.service.ts',
+
   // Jobs: held by `TenantJobGate` (see tenantJobs.spec.ts).
   'modules/BankingTranasctionsRegonize/jobs/RecognizeTransactionsJob.ts',
   'modules/CreditNotes/processors/SendCreditNoteMail.processor.ts',

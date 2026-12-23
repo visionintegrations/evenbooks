@@ -7,6 +7,7 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { apiKeyRefusal } from '@/modules/ob/Security/apiKeyAccess';
 import { AuthApiKeyPrefix } from '../Auth.constants';
 import { hashApiKey } from '../Auth.utils';
+import { SESSION_VALID_AFTER } from '@/modules/ob/Security/checkedLogin';
 
 @Injectable()
 export class AuthApiKeyAuthorizeService {
@@ -62,7 +63,14 @@ export class AuthApiKeyAuthorizeService {
       this.systemUserModel
         .query()
         .findById(apiKeyRecord.userId)
-        .select('id', 'active'),
+        // Of the time the key was still valid: a reset ends the keys too.
+        .whereExists(
+          this.apikeyModel
+            .query()
+            .where('id', apiKeyRecord.id)
+            .whereNull('revokedAt'),
+        )
+        .select('id', 'active', 'tokensValidAfter'),
       this.userTenantModel
         .query()
         .findOne({ userId: apiKeyRecord.userId, tenantId: tenant.id }),
@@ -73,6 +81,7 @@ export class AuthApiKeyAuthorizeService {
 
     this.clsService.set('organizationId', tenant.organizationId);
     this.clsService.set('userId', apiKeyRecord.userId);
+    this.clsService.set(SESSION_VALID_AFTER, user.tokensValidAfter);
 
     return true;
   }

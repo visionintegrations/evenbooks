@@ -66,3 +66,42 @@ describe('Add a company entry points (design/m8-create-company.md)', () => {
     expect(screen.getByText('Not available with sample data.')).toBeInTheDocument();
   });
 });
+
+describe('a company that deactivated the user', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  const row = (id: string, name: string, extra = {}) => ({
+    organization_id: id,
+    is_ready: true,
+    is_active: true,
+    metadata: { name },
+    ...extra,
+  });
+
+  it('is listed as not available and cannot be opened', async () => {
+    setSession(API);
+    stubEngine((req) =>
+      new URL(req.url).pathname === '/api/workspaces'
+        ? {
+            body: [
+              row('org-a', 'Alder Street Bakery'),
+              row('org-b', 'Birch Lane Books', { is_access_deactivated: true }),
+            ],
+          }
+        : undefined,
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderRoute(() => <CompanySwitcher />);
+    await user.click(await screen.findByRole('button', { name: /Switch company/ }));
+    const item = await screen.findByRole('menuitem', { name: /Birch Lane Books/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('Not available');
+    unmount();
+    renderRoute(() => <SwitchCompanyPage />);
+    expect(await screen.findByText('Not available')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open Birch Lane Books' })).not.toBeInTheDocument();
+  });
+});

@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { events } from '@/common/events/events';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 import { AuthSigninService } from './AuthSignin.service';
 import { ERRORS, JWT_ISSUER, JWT_AUDIENCE } from '../Auth.constants';
 import { InvalidEmailPasswordException } from '../exceptions/InvalidEmailPassword.exception';
@@ -14,7 +15,22 @@ describe('AuthSigninService', () => {
     foundUser: any = user,
     memberships: any[] = [],
     suspendedIds: number[] = [],
+    inactiveIds: number[] = [],
+    unreadableIds: number[] = [],
   ) => {
+    // Unreadable companies fail each on their own, as they do for real.
+    const memberAccess = new MemberAccessService(
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    jest.spyOn((memberAccess as any).logger, 'error').mockImplementation();
+    jest
+      .spyOn(memberAccess, 'isInactive')
+      .mockImplementation(async (_userId, { id }) => {
+        if (unreadableIds.includes(id)) throw new Error('no database');
+        return inactiveIds.includes(id);
+      });
     const findOne = jest.fn(() => ({
       modify: jest.fn().mockReturnThis(),
       throwIfNotFound: async () => {
@@ -24,7 +40,8 @@ describe('AuthSigninService', () => {
         return foundUser;
       },
     }));
-    const query = jest.fn(() => ({ findOne }));
+    const forShare = jest.fn(async () => foundUser);
+    const query = jest.fn(() => ({ findOne, findById: () => ({ forShare }) }));
     const systemUserModel = { query } as any;
     const clsService = { set: jest.fn() } as any;
     const jwtService = {
@@ -46,6 +63,7 @@ describe('AuthSigninService', () => {
       clsService,
       eventEmitter,
       { findSuspendedIds: async () => new Set(suspendedIds) } as any,
+      memberAccess,
     );
     return { service, findOne, clsService, jwtService, eventEmitter };
   };
@@ -90,6 +108,38 @@ describe('AuthSigninService', () => {
       const tenant = await service.resolveSigninTenant({ ...user, ...fields });
       expect(tenant?.id).toBe(expected);
     });
+
+    it('passes over a company that deactivated the user', async () => {
+      const { service } = createService(user, all, [2], [1]);
+      const tenant = await service.resolveSigninTenant({
+        ...user,
+        tenantId: 1,
+      });
+      expect(tenant?.id).toBe(3);
+    });
+
+    it.each([
+      ['passes over one that cannot be read', [], [1], 2],
+      ['nor takes it for one that lets the user in', [2], [1], 3],
+      ['picks the usual one when none can be read', [], [1, 2, 3], 1],
+    ])('%s', async (_name, inactive, unreadable, expected) => {
+      const { service } = createService(user, all, [], inactive, unreadable);
+      const tenant = await service.resolveSigninTenant({
+        ...user,
+        tenantId: 1,
+      });
+      expect(tenant?.id).toBe(expected);
+    });
+
+    it.each(['password', 'google', 'two_factor', 'mfa', 'passkey'] as const)(
+      'signs in by %s when a company cannot be read',
+      async (method) => {
+        const { service } = createService(user, all, [], [], [1]);
+        await expect(
+          service.issueSigninResponse({ ...user, tenantId: 1 }, false, method),
+        ).resolves.toMatchObject({ tenantId: 2 });
+      },
+    );
   });
 
   describe('signin', () => {
@@ -230,11 +280,11 @@ describe('AuthSigninService', () => {
     });
   });
 
-  describe('signToken', () => {
-    it('embeds the user id as sub with issuer/audience claims', () => {
+  describe('issueToken', () => {
+    it('embeds the user id as sub with issuer/audience claims', async () => {
       const { service, jwtService } = createService();
 
-      service.signToken(user);
+      await service.issueToken(user);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
         { sub: String(userId), iat_ms: expect.any(Number) },
@@ -246,10 +296,10 @@ describe('AuthSigninService', () => {
       );
     });
 
-    it('extends the lifetime when rememberMe is set', () => {
+    it('extends the lifetime when rememberMe is set', async () => {
       const { service, jwtService } = createService();
 
-      service.signToken(user, true);
+      await service.issueToken(user, true);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
         { sub: String(userId), iat_ms: expect.any(Number) },
@@ -265,6 +315,22 @@ describe('AuthSigninService', () => {
       await expect(
         service.issueSigninResponse({ ...user, active: 0 }, false, 'mfa'),
       ).rejects.toThrow(UserInactiveException);
+      expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('gives no token when the access was reset after the credentials', async () => {
+      const { service, eventEmitter, jwtService } = createService({
+        ...user,
+        tokensValidAfter: new Date(),
+      });
+      jest
+        .spyOn(service, 'resolveSigninTenant')
+        .mockResolvedValue({ id: 7 } as any);
+
+      await expect(service.issueSigninResponse(user)).rejects.toThrow(
+        UnauthorizedException,
+      );
       expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
       expect(jwtService.sign).not.toHaveBeenCalled();
     });

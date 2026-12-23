@@ -8,15 +8,12 @@ describe('SyncSystemSendInviteSubscriber: resend', () => {
     const patch = jest.fn().mockResolvedValue(1);
     const findById = jest.fn(() => ({ patch }));
     const findOne = jest.fn().mockResolvedValue(inviter);
-    const remove = jest.fn().mockResolvedValue(1);
-    const where = jest.fn(() => ({ delete: remove }));
-    const insert = jest.fn().mockResolvedValue(invite);
+    const issue = jest.fn().mockResolvedValue(invite);
     const emitAsync = jest.fn().mockResolvedValue([]);
 
     const subscriber = new SyncSystemSendInviteSubscriber(
       (() => ({ query: () => ({ findById, findOne }) })) as any,
-      {} as any,
-      { query: () => ({ where, insert }) } as any,
+      { issue } as any,
       { emitAsync } as any,
       {
         getTenant: jest.fn().mockResolvedValue({ id: 7 }),
@@ -30,13 +27,7 @@ describe('SyncSystemSendInviteSubscriber: resend', () => {
       user,
     } as any);
 
-    expect(where).toHaveBeenCalledWith({ userId: 30, tenantId: 7 });
-    expect(insert).toHaveBeenCalledWith({
-      email: 'invitee@example.com',
-      tenantId: 7,
-      userId: 30,
-      token: 'new-token',
-    });
+    expect(issue).toHaveBeenCalledWith(7, user, 'new-token');
     expect(findById).toHaveBeenCalledWith(3);
     expect(patch).toHaveBeenCalledWith({ invitedAt: expect.any(Date) });
     expect(findOne).toHaveBeenCalledWith({ systemUserId: 10 });

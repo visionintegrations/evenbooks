@@ -446,6 +446,48 @@ describe('WebAuthnService', () => {
       ).rejects.toThrow(ServiceError);
     });
 
+    it('refuses the key when the access was reset since the start', async () => {
+      const { service, credentials } = createFixture();
+      mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
+        challenge: 'reg-challenge-123',
+        rp: { id: 'books.example.com', name: 'Acme Books' },
+      } as any);
+      mockedWebAuthn.verifyRegistrationResponse.mockResolvedValue({
+        verified: true,
+        registrationInfo: {
+          credential: {
+            id: 'cred-abc',
+            publicKey: new Uint8Array([1, 2, 3, 4]),
+            counter: 0,
+            transports: ['usb', 'nfc'],
+          },
+          credentialDeviceType: 'singleDevice',
+          credentialBackedUp: false,
+        },
+      } as any);
+
+      const started = await service.startRegistration(7, {
+        reauth: { password: 'valid-pass' },
+      });
+      expect(started.challengeToken).toBeTruthy();
+      expect(JSON.parse(started.optionsJson).challenge).toBe(
+        'reg-challenge-123',
+      );
+
+      const user = await (service as any).systemUserModel.query().findById(7);
+      user.tokensValidAfter = new Date();
+
+      await expect(
+        service.confirmRegistration(
+          7,
+          started.challengeToken,
+          JSON.stringify({ id: 'cred-abc' }),
+          'YubiKey 5C',
+        ),
+      ).rejects.toMatchObject({ errorType: 'WEBAUTHN_CHALLENGE_INVALID' });
+      expect(credentials).toHaveLength(0);
+    });
+
     it('rejects Settings registration when password is missing or wrong', async () => {
       const { service, user } = createFixture();
       await expect(service.startRegistration(7)).rejects.toMatchObject({
@@ -1243,7 +1285,9 @@ describe('WebAuthnService', () => {
       );
 
       expect(codes).toEqual(['new1-new2-new3-new4']);
-      expect(twoFactorService.rotateRecoveryCodes).toHaveBeenCalledWith(7);
+      expect(twoFactorService.rotateRecoveryCodes).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 7 }),
+      );
       expect(credentials[0].counter).toBe(4);
     });
 
@@ -1404,7 +1448,10 @@ describe('WebAuthnService', () => {
 
       expect(credentials).toHaveLength(0);
       // The last method went, so two-step is off and older sessions end.
-      expect(result).toEqual({ twoFactorTurnedOff: true });
+      expect(result).toEqual({
+        twoFactorTurnedOff: true,
+        login: { id: 7, tokensValidAfter: expect.any(Date) },
+      });
       expect(userPatch).toHaveBeenCalledWith(
         7,
         expect.objectContaining({ tokensValidAfter: expect.any(Date) }),
@@ -1795,7 +1842,7 @@ describe('WebAuthnService', () => {
           }),
           where: () => ({
             forUpdate: () => ({
-              first: jest.fn().mockResolvedValue({ id: 7 }),
+              first: jest.fn().mockResolvedValue({ id: 7, active: true }),
             }),
           }),
           // Evenbooks M8a: tokens_valid_after is bumped on disable.
@@ -1849,7 +1896,9 @@ describe('WebAuthnService', () => {
           }),
           where: () => ({
             forUpdate: () => ({
-              first: jest.fn().mockResolvedValue({ id: 7, tenantId: 3 }),
+              first: jest
+                .fn()
+                .mockResolvedValue({ id: 7, tenantId: 3, active: true }),
             }),
           }),
         }),
@@ -1931,6 +1980,7 @@ describe('WebAuthnService', () => {
       };
       const userRow = {
         id: 7,
+        active: true,
         password: hasPassword ? 'hashed-pw' : '',
       };
       const systemUserModel: any = {

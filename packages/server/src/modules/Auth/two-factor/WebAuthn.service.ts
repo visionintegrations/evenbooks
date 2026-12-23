@@ -35,6 +35,12 @@ import {
 import { TwoFactorChallengeInvalidException } from './TwoFactor.exceptions';
 import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import {
+  assertLoginUnchanged,
+  isLoginUnchanged,
+  validAfterMs,
+  type CheckedLogin,
+} from '@/modules/ob/Security/checkedLogin';
 import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
 import { AppNameService } from '@/modules/ob/AppName/AppName.service';
 import { ApiKeyModel } from '../models/ApiKey.model';
@@ -111,27 +117,35 @@ type RegistrationAuthMeta =
   | { a: 'password' }
   | { a: 'google' };
 
+/**
+ * Keeps with the challenge how the registration was allowed, and the
+ * `tokensValidAfter` (`v`, in milliseconds) the login had at that time.
+ */
 function encodeChallenge(
   challenge: string,
+  login: CheckedLogin,
   meta?: RegistrationAuthMeta,
 ): string {
-  if (!meta) return challenge;
-  return JSON.stringify({ c: challenge, ...meta });
+  const v = validAfterMs(login.tokensValidAfter);
+  return JSON.stringify({ c: challenge, v, ...meta });
 }
 
 function decodeChallenge(raw: string): {
   challenge: string;
+  validAfter: Date | null;
   meta?: RegistrationAuthMeta;
 } {
   if (raw.startsWith('{')) {
     try {
       const parsed = JSON.parse(raw) as {
         c?: string;
+        v?: number | null;
       } & Partial<RegistrationAuthMeta>;
       if (parsed && typeof parsed.c === 'string') {
-        const { c, ...rest } = parsed;
+        const { c, v, ...rest } = parsed;
         return {
           challenge: c,
+          validAfter: v ? new Date(v) : null,
           meta: rest.a ? (rest as RegistrationAuthMeta) : undefined,
         };
       }
@@ -139,7 +153,7 @@ function decodeChallenge(raw: string): {
       // Fall through to raw string.
     }
   }
-  return { challenge: raw };
+  return { challenge: raw, validAfter: null };
 }
 
 function toView(row: UserWebAuthnCredential): WebAuthnCredentialView {
@@ -675,7 +689,7 @@ export class WebAuthnService {
       tokenKey: this.tokenKey(storedPurpose, challengeToken),
       userId,
       purpose: storedPurpose,
-      challenge: encodeChallenge(regOptions.challenge, authMeta),
+      challenge: encodeChallenge(regOptions.challenge, user, authMeta),
     });
 
     return {
@@ -813,8 +827,16 @@ export class WebAuthnService {
           trx,
         );
 
+        // Evenbooks: the access of the login was reset since the registration
+        // started.
+        const isReset = !isLoginUnchanged(lockedUser, {
+          id: userId,
+          tokensValidAfter: decoded.validAfter,
+        });
+
         if (isInitialEnrollment) {
           if (
+            isReset ||
             currentCreds.length > 0 ||
             totpNowEnabled ||
             (decoded.meta?.a === 'google' && Boolean(lockedUser?.password))
@@ -833,7 +855,9 @@ export class WebAuthnService {
           // Additional-key enrollment: confirm the authorizing factor is still active.
           const meta = decoded.meta;
           let stillAuthorized = false;
-          if (meta?.a === 'webauthn') {
+          if (isReset) {
+            stillAuthorized = false;
+          } else if (meta?.a === 'webauthn') {
             stillAuthorized = currentCreds.some((c) => c.id === meta.cid);
           } else if (meta?.a === 'totp') {
             stillAuthorized = totpNowEnabled;
@@ -975,7 +999,7 @@ export class WebAuthnService {
       code?: string;
       recoveryCode?: string;
     },
-  ): Promise<{ twoFactorTurnedOff: boolean }> {
+  ): Promise<{ twoFactorTurnedOff: boolean; login?: CheckedLogin }> {
     const user = await this.systemUserModel.query().findById(userId);
     if (!user) {
       throw new ServiceError(
@@ -1084,13 +1108,14 @@ export class WebAuthnService {
     // Serialize MFA removals per user inside one transaction so concurrent
     // deletions cannot bypass the last-key org policy or skip recovery-code
     // cleanup.
-    const twoFactorTurnedOff = await this.credentialModel.transaction(
-      async (trx) => {
-        await this.systemUserModel
+    const revokedAt = await this.credentialModel.transaction(
+      async (trx): Promise<Date | null> => {
+        const lockedUser = await this.systemUserModel
           .query(trx)
           .where('id', userId)
           .forUpdate()
           .first();
+        assertLoginUnchanged(lockedUser, user);
 
         const currentCreds = await this.credentialModel
           .query(trx)
@@ -1153,23 +1178,32 @@ export class WebAuthnService {
           await this.twoFactorService.clearRecoveryCodes(userId, trx);
           // Evenbooks M8a: two-step is now off, so end the older sessions, as
           // turning two-step off does.
-          await revokeUserTokens(this.systemUserModel as any, userId, trx);
+          const at = await revokeUserTokens(
+            this.systemUserModel as any,
+            userId,
+            trx,
+          );
           // Evenbooks M8c: and revoke the user's API keys.
           if (this.apiKeyModel) {
             await revokeUserApiKeys(this.apiKeyModel, userId, trx);
           }
-          return true;
+          return at;
         }
-        return false;
+        return null;
       },
     );
-    if (twoFactorTurnedOff) {
+    if (revokedAt) {
       await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaDisabled, {
         userId,
         method: 'webauthn',
       });
     }
-    return { twoFactorTurnedOff };
+    return revokedAt
+      ? {
+          twoFactorTurnedOff: true,
+          login: { id: userId, tokensValidAfter: revokedAt },
+        }
+      : { twoFactorTurnedOff: false };
   }
 
   /**
@@ -1474,7 +1508,7 @@ export class WebAuthnService {
       );
     }
 
-    return this.twoFactorService.rotateRecoveryCodes(userId);
+    return this.twoFactorService.rotateRecoveryCodes(user);
   }
 
   /**

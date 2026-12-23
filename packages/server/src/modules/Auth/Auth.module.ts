@@ -82,6 +82,7 @@ const models = [
   InjectSystemModel(UserWebAuthnCredential),
   InjectSystemModel(WebAuthnChallenge),
 ];
+import { ObMemberAccessModule } from '@/modules/ob/MemberAccess/MemberAccess.module';
 import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 
 @Module({
@@ -95,6 +96,7 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
   ],
   imports: [
     ObTenantSuspensionModule,
+    ObMemberAccessModule,
     MailModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({

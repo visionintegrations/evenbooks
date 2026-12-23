@@ -7,7 +7,7 @@ import {
 } from './TwoFactor.exceptions';
 
 describe('TwoFactorSigninService', () => {
-  const user = { id: 7, email: 'owner@example.com' } as any;
+  const user = { id: 7, email: 'owner@example.com', active: true } as any;
   const tenant = { id: 3, organizationId: 'org' } as any;
   const challenge = {
     id: 11,
@@ -19,7 +19,10 @@ describe('TwoFactorSigninService', () => {
   const recoveryMethod = { id: 'recovery_code', kind: 'recovery_code' };
 
   const setup = () => {
-    const findById = jest.fn().mockResolvedValue(user);
+    const forShare = jest.fn().mockResolvedValue(user);
+    const findById = jest.fn(() =>
+      Object.assign(Promise.resolve(user), { forShare }),
+    );
     const systemUserModel = { query: () => ({ findById }) } as any;
     const twoFactorService = {
       verifySecondFactor: jest.fn().mockResolvedValue(true),
@@ -68,6 +71,7 @@ describe('TwoFactorSigninService', () => {
     );
     return {
       service,
+      forShare,
       twoFactorService,
       challengeService,
       policyService,
@@ -82,6 +86,16 @@ describe('TwoFactorSigninService', () => {
 
       await expect(service.begin(user, tenant)).resolves.toBeNull();
       expect(challengeService.issue).not.toHaveBeenCalled();
+    });
+
+    it('gives no challenge when the access was reset meanwhile', async () => {
+      const { service, registry, forShare } = setup();
+      registry.getEnrolledMethods.mockResolvedValue([totpMethod]);
+      forShare.mockResolvedValue({ ...user, tokensValidAfter: new Date() });
+
+      await expect(service.begin(user, tenant)).rejects.toMatchObject({
+        status: 401,
+      });
     });
 
     it('asks for a code when the user has two-factor', async () => {

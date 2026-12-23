@@ -4,6 +4,8 @@ export interface Organization {
   id: string;
   name: string;
   baseCurrency: string;
+  /** The company deactivated this person: listed, but it can't be opened. */
+  accessDeactivated?: boolean;
 }
 
 export const ORGANIZATIONS: Organization[] = [

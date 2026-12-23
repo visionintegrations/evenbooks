@@ -1,5 +1,6 @@
 import { QueryBuilder } from 'objection';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
 import { UserInvite } from '@/modules/UsersModule/models/InviteUser.model';
 
 /**
@@ -41,4 +42,35 @@ export const onlyPendingInvites = (query: QueryBuilder<any, any>) => {
 /** For `SystemUser` queries: leaves out invitations nobody accepted. */
 export const withoutPendingInvites = (query: QueryBuilder<any, any>) => {
   query.whereNot((where) => pendingInvite(where as any));
+};
+
+/** The person a company invited, as its own users table knows them. */
+export interface InvitedPerson {
+  email: string;
+  /** Only on invitations sent before the link was left out until acceptance. */
+  systemUserId?: number | null;
+}
+
+/**
+ * For `UserInvite` queries: a company's invitations of one person. They are
+ * matched by email, because the company isn't told which account they lead to.
+ */
+export const invitesOf = (
+  query: QueryBuilder<any, any>,
+  tenantId: number,
+  { email, systemUserId }: InvitedPerson,
+) => {
+  query.where({ tenantId }).where((person) => {
+    person.where({ email });
+    if (systemUserId) person.orWhere({ userId: systemUserId });
+  });
+};
+
+/**
+ * Until an invitation is accepted, the inviting company must not learn whether
+ * the email already has an account, so the link is left out of what it reads.
+ */
+export const hideAccountOfPending = <T extends TenantUser>(user: T): T => {
+  if (!user.inviteAcceptedAt) user.systemUserId = null;
+  return user;
 };

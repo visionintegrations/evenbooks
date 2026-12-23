@@ -19,6 +19,8 @@ export class WorkspaceDto {
   @ApiProperty() isActive: boolean;
   /** Evenbooks: suspended by the operator; it can't be opened. */
   @ApiProperty() isSuspended: boolean;
+  /** Evenbooks: the company deactivated this user; they can't open it. */
+  @ApiProperty() isAccessDeactivated: boolean;
   @ApiPropertyOptional() buildJobId?: string;
   @ApiProperty() role: 'owner' | 'member';
   @ApiPropertyOptional() isDefault?: boolean;

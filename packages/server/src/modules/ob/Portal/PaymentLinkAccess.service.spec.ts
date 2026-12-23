@@ -17,7 +17,8 @@ const setup = (authorization?: string) => {
   const apiKeys = {
     authorize: jest.fn(async (key: string) => {
       if (key === 'bc_bad') return false;
-      store.set('organizationId', key === 'bc_owner' ? OWNER : 'other');
+      store.set('organizationId', key === 'bc_other' ? 'other' : OWNER);
+      store.set('userId', key === 'bc_deactivated' ? 2 : 1);
       return true;
     }),
   };
@@ -25,6 +26,7 @@ const setup = (authorization?: string) => {
     cls as any,
     sessions as any,
     apiKeys as any,
+    { isInactiveIn: async (userId: number) => userId === 2 } as any,
   );
   return { service, sessions, apiKeys };
 };
@@ -64,7 +66,7 @@ describe('PaymentLinkAccessService', () => {
 
   it('opens it to an API key of the company only', async () => {
     await setup('Bearer bc_owner').service.assertAccessible(PRIVATE, OWNER);
-    for (const key of ['bc_bad', 'bc_other']) {
+    for (const key of ['bc_bad', 'bc_other', 'bc_deactivated']) {
       await expect(
         setup(`Bearer ${key}`).service.assertAccessible(PRIVATE, OWNER),
       ).rejects.toMatchObject(NOT_SHARED);

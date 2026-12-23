@@ -10,6 +10,7 @@ import { S3_CLIENT } from '@/modules/S3/S3.module';
 import { WorkspacesFinancialsService } from './WorkspacesFinancials.service';
 import { OrgFinancialTotalsMap } from '@/modules/Analytics/Analytics.constants';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 
 @Injectable()
 export class GetWorkspacesService {
@@ -28,6 +29,8 @@ export class GetWorkspacesService {
     private readonly workspacesFinancials: WorkspacesFinancialsService,
 
     private readonly suspensions: TenantSuspensionService,
+
+    private readonly memberAccess: MemberAccessService,
   ) {}
 
   /**
@@ -71,8 +74,16 @@ export class GetWorkspacesService {
     const suspended = await this.suspensions.findSuspendedIds(
       memberships.map((membership) => Number(membership.tenantId)),
     );
-    const readable = memberships.filter(
+    const open = memberships.filter(
       (membership) => !suspended.has(Number(membership.tenantId)),
+    );
+    // The same for a company that deactivated the user, or can't tell.
+    const access = await this.memberAccess.readAccess(
+      userId,
+      open.flatMap(({ tenant }) => tenant ?? []),
+    );
+    const readable = open.filter(({ tenantId }) =>
+      access.active.has(Number(tenantId)),
     );
 
     // Generate presigned URLs for workspace logos
@@ -106,6 +117,7 @@ export class GetWorkspacesService {
       logoUris,
       financialTotals,
       suspendedTenantIds: suspended,
+      deactivatedTenantIds: access.inactive,
     });
     return transformer.work(memberships) as WorkspaceDto[];
   }

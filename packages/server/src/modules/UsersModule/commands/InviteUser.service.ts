@@ -14,6 +14,7 @@ import { events } from '@/common/events/events';
 import { Role } from '@/modules/Roles/models/Role.model';
 import { ModelObject } from 'objection';
 import { SendInviteUserDto } from '../dtos/InviteUser.dto';
+import { hideAccountOfPending } from '@/modules/ob/PendingInvites/pendingInvites';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 
 @Injectable()
@@ -68,7 +69,7 @@ export class InviteTenantUserService {
       invitingUser,
     } as IUserInvitedEventPayload);
 
-    return { invitedUser: user };
+    return { invitedUser: hideAccountOfPending(user) };
   }
 
   /**
@@ -102,7 +103,7 @@ export class InviteTenantUserService {
       inviteToken,
     } as IUserInviteResendEventPayload);
 
-    return { user };
+    return { user: hideAccountOfPending(user) };
   }
 
   /**

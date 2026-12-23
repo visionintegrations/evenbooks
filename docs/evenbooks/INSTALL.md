@@ -115,9 +115,9 @@ Set after first run or when you need them:
   server refuses to start without it (`TWO_FACTOR_REQUIRE_ENCRYPTION_KEY=false` turns that into a warning). Back it
   up with your other secrets: losing it locks every two-step user out (only recovery codes still work). If users set
   up two-step before you set the key, set it and then move their secrets to it:
-  `docker compose exec server node dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to only count). To rotate
-  the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new one, and run the same
-  command with `--old-key-env OLD_TWO_FACTOR_KEY`.
+  `docker compose exec server node packages/server/dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to
+  only count). To rotate the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new
+  one, and run the same command with `--old-key-env OLD_TWO_FACTOR_KEY`.
 - `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts vendor tax IDs (EIN/SSN) for 1099 tracking. There
   is no fallback key: while it is empty the server refuses to store tax IDs (it never stores them in plain text), and
   the 1099 flag and reports still work with masked or missing IDs. Keep it out of git and back it up with your other
@@ -157,6 +157,50 @@ Links that only the classic app handles still work: Envoy redirects `/payment/..
 `/auth/login`, `/auth/register` and `/auth/register/verify` to the web app's `/login`, `/signup` and `/verify-email`.
 Google sign-in returns to the web app (`/auth/google/callback`), and so does the Google re-confirmation
 (`/preferences/security`).
+
+### When an invitation says to contact the administrator
+
+Somebody who is invited to a company and already has a login sometimes sees "contact the administrator" instead of
+a way to accept. Their login has two-step sign-in or a passkey, and Evenbooks has no record yet that its email is
+theirs. Whoever runs the server can solve it.
+
+1. Look the login up. This lists every login whose email is not proven yet, with its id, email, companies, whether it
+   is active, whether it has two-step sign-in or a passkey, whether a Google account is linked, and how many API keys
+   it has. Invitations that nobody accepted yet are only counted:
+
+   ```bash
+   docker compose exec server node packages/server/dist/cli.js users:email-proof
+   ```
+
+2. Check with the person, by phone or face to face, that the email and the login are theirs, and that they set up
+   everything on it: the two-step sign-in or passkey, the linked Google account and the API keys. Don't rely on the
+   invitation or on a message from an address you don't know.
+3. Then do one of these:
+
+   - **They can sign in, and all of it is theirs.** Mark the email as proven. Try it without
+     `--apply` first: it shows what would change and saves nothing. After that they sign in as usual and accept the
+     invitation. Their password, sessions and two-step sign-in stay as they are; password reset links they haven't
+     used stop working.
+
+     ```bash
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --keep-access
+     docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --keep-access --apply
+     ```
+
+     `--keep-access` says the person confirmed that the two-step sign-in or passkey, the linked Google account and the
+     API keys are theirs. Without it, a login that has any of these is refused.
+
+   - **They can't sign in any more, or something on the login isn't theirs.** Turn two-step sign-in off. This also
+     removes the passkeys and recovery codes, signs the login out everywhere and ends its API keys. After that the
+     invitation link lets them choose a new password, which also removes the linked Google account.
+
+     ```bash
+     docker compose exec server node packages/server/dist/cli.js users:two-factor:disable --email ann@example.com
+     ```
+
+An invitation is valid for 24 hours, so send a new one if it has expired. Repeat `--email` to mark more logins at
+once. An email that has no login, only an invitation, or an inactive login is reported and skipped, and the command then ends with an
+error. Running it again changes nothing for logins that are already proven.
 
 ## 5. Set up file storage (once)
 

@@ -11,6 +11,7 @@ import { GetInvoicePaymentLinkMetadata } from './GetInvoicePaymentLinkMetadata';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
 import { AuthModule } from '../Auth/Auth.module';
 import { PaymentLinkAccessService } from '../ob/Portal/PaymentLinkAccess.service';
+import { ObMemberAccessModule } from '../ob/MemberAccess/MemberAccess.module';
 import { ObTenantSuspensionModule } from '../ob/TenantSuspension/TenantSuspension.module';
 
 const models = [InjectSystemModel(PaymentLink)];
@@ -20,6 +21,7 @@ const models = [InjectSystemModel(PaymentLink)];
     TenancyModule,
     AuthModule,
     ObTenantSuspensionModule,
+    ObMemberAccessModule,
     forwardRef(() => StripePaymentModule),
     forwardRef(() => SaleInvoicesModule),
   ],

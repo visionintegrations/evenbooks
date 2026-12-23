@@ -1,4 +1,5 @@
 import type { TransactionOrKnex } from 'objection';
+import type { CheckedLogin } from '@/modules/ob/Security/checkedLogin';
 
 export const MFA_METHOD_IDS = [
   'totp',
@@ -71,6 +72,8 @@ export interface MfaMethodProvider {
     userId: number,
     code: string,
     credential?: MfaCredential,
+    /** The login as it was when the setup challenge was checked. */
+    login?: CheckedLogin,
   ): Promise<string[] | null>;
 }
 

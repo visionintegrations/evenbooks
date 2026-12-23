@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { OB_AUTH_EVENTS } from '@/modules/ob/Security/Security.constants';
+import { recheckLogin } from '@/modules/ob/Security/checkedLogin';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { TwoFactorChallengeService } from './TwoFactorChallenge.service';
@@ -94,6 +95,9 @@ export class TwoFactorSigninService {
         rememberMe,
         methods.map((method) => method.id),
       );
+      // Evenbooks: a reset ends the challenges there are, so this one counts
+      // only if none came before it was stored.
+      await recheckLogin(this.systemUserModel, user);
       return this.buildChallenge('verify', token, expiresIn, methods, {
         twoFactorRequired: true,
       });
@@ -106,6 +110,7 @@ export class TwoFactorSigninService {
         rememberMe,
         methods.map((method) => method.id),
       );
+      await recheckLogin(this.systemUserModel, user);
       return this.buildChallenge('setup', token, expiresIn, methods, {
         twoFactorSetupRequired: true,
       });
@@ -137,7 +142,10 @@ export class TwoFactorSigninService {
     method: MfaMethodId,
     credential: MfaCredential,
   ): Promise<TwoFactorSigninResult> {
-    const challenge = await this.openAttempt(challengeToken, 'verify');
+    const { challenge, user } = await this.openAttempt(
+      challengeToken,
+      'verify',
+    );
     this.assertMethodOffered(challenge, method);
 
     const provider = this.methodRegistry.require(method);
@@ -156,7 +164,7 @@ export class TwoFactorSigninService {
       throw new TwoFactorCodeInvalidException();
     }
     await this.challengeService.markMethod(challenge, method);
-    const result = await this.finish(challenge);
+    const result = await this.finish(challenge, user);
 
     if (method === 'recovery_code') {
       await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.recoveryCodeUsed, {
@@ -238,7 +246,7 @@ export class TwoFactorSigninService {
     method: MfaMethodId = 'totp',
     credential?: MfaCredential,
   ): Promise<TwoFactorSigninResult> {
-    const challenge = await this.openAttempt(challengeToken, 'setup');
+    const { challenge, user } = await this.openAttempt(challengeToken, 'setup');
     if (await this.methodRegistry.hasAnyEnrolled(challenge.userId)) {
       await this.challengeService.invalidateSetupChallenges(challenge.userId);
       throw new TwoFactorChallengeInvalidException();
@@ -254,13 +262,14 @@ export class TwoFactorSigninService {
       challenge.userId,
       code,
       credential ? { ...credential, challengeToken } : { challengeToken },
+      user,
     );
 
     if (!recoveryCodes) {
       throw new TwoFactorCodeInvalidException();
     }
     await this.challengeService.markMethod(challenge, method);
-    const result = await this.finish(challenge);
+    const result = await this.finish(challenge, user);
     await this.challengeService.invalidateSetupChallenges(challenge.userId);
 
     return { ...result, recoveryCodes };
@@ -309,11 +318,14 @@ export class TwoFactorSigninService {
 
   /**
    * Finds the challenge and counts the attempt (per challenge and per user).
+   * Evenbooks: the login is read before the attempt is counted. A reset ends
+   * the challenge, which then takes no attempt, so the login is the one the
+   * challenge was issued for.
    */
   private async openAttempt(
     challengeToken: string,
     purpose: 'verify' | 'setup',
-  ): Promise<TwoFactorChallenge> {
+  ): Promise<{ challenge: TwoFactorChallenge; user: SystemUser }> {
     const challenge = await this.challengeService.find(challengeToken, purpose);
 
     if (!challenge) {
@@ -322,10 +334,12 @@ export class TwoFactorSigninService {
     if (await this.challengeService.isUserLocked(challenge.userId)) {
       throw new TwoFactorTooManyAttemptsException();
     }
-    if (!(await this.challengeService.registerAttempt(challenge))) {
+    const user = await this.systemUserModel.query().findById(challenge.userId);
+
+    if (!user || !(await this.challengeService.registerAttempt(challenge))) {
       throw new TwoFactorChallengeInvalidException();
     }
-    return challenge;
+    return { challenge, user };
   }
 
   /**
@@ -350,13 +364,9 @@ export class TwoFactorSigninService {
 
   private async finish(
     challenge: TwoFactorChallenge,
+    user: SystemUser,
   ): Promise<TwoFactorSigninResult> {
     if (!(await this.challengeService.consume(challenge))) {
-      throw new TwoFactorChallengeInvalidException();
-    }
-    const user = await this.systemUserModel.query().findById(challenge.userId);
-
-    if (!user) {
       throw new TwoFactorChallengeInvalidException();
     }
     return { user, rememberMe: !!challenge.rememberMe };

@@ -143,4 +143,12 @@ describe('Public invite and payment link routes use the auth rate limit (e2e)', 
       }),
     );
   });
+
+  it('claiming an invite', async () => {
+    await expectAuthLimit(() =>
+      http()
+        .post('/invite/claim/not-a-real-token')
+        .send({ password: PASSWORD }),
+    );
+  });
 });

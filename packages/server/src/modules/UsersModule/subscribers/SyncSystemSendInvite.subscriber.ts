@@ -8,8 +8,7 @@ import {
 import { events } from '@/common/events/events';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
-import { UserInvite } from '../models/InviteUser.model';
-import { SystemUser } from '@/modules/System/models/SystemUser';
+import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 
 @Injectable()
@@ -18,11 +17,7 @@ export class SyncSystemSendInviteSubscriber {
     @Inject(TenantUser.name)
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
 
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
-
-    @Inject(UserInvite.name)
-    private readonly inviteModel: typeof UserInvite,
+    private readonly inviteAccounts: InviteAccountsService,
     private readonly eventEmitter: EventEmitter2,
     private readonly tenancyContext: TenancyContext,
   ) {}
@@ -41,26 +36,9 @@ export class SyncSystemSendInviteSubscriber {
     // organization), not the inviter's first company.
     const tenantId = (await this.tenancyContext.getTenant()).id;
 
-    // Creates a new system user.
-    const systemUser = await this.systemUserModel.query().insert({
-      email: user.email,
-      active: user.active,
-      tenantId,
-
-      // Email should be verified since the user got the invite token through email.
-      verified: true,
-    });
-    // Creates a invite user token.
-    const invite = await this.inviteModel.query().insert({
-      email: user.email,
-      tenantId,
-      userId: systemUser.id,
-      token: inviteToken,
-    });
-    // Links the tenant user with created system user.
-    await this.tenantUserModel().query().findById(user.id).patch({
-      systemUserId: systemUser.id,
-    });
+    // Evenbooks: the tenant user is linked to the account only once the
+    // invitation is accepted, so the company can't tell whether it existed.
+    const invite = await this.inviteAccounts.issue(tenantId, user, inviteToken);
     // Triggers `onUserSendInviteTenantSynced` event.
     await this.eventEmitter.emitAsync(
       events.inviteUser.sendInviteTenantSynced,
@@ -85,15 +63,8 @@ export class SyncSystemSendInviteSubscriber {
     // organization), not the inviter's first company.
     const tenantId = (await this.tenancyContext.getTenant()).id;
 
-    // Clear all invite tokens of the given user id.
-    await this.clearInviteTokensByUserId(tenantId, user.systemUserId);
-
-    const invite = await this.inviteModel.query().insert({
-      email: user.email,
-      tenantId,
-      userId: user.systemUserId,
-      token: inviteToken,
-    });
+    // Replaces the invite tokens of this person in this company.
+    const invite = await this.inviteAccounts.issue(tenantId, user, inviteToken);
     // Evenbooks: the resend limit counts from the latest mail, not the first.
     await this.tenantUserModel()
       .query()
@@ -116,21 +87,4 @@ export class SyncSystemSendInviteSubscriber {
       } as IUserInviteTenantSyncedEventPayload,
     );
   }
-
-  /**
-   * Clear invite tokens of the given user id.
-   * @param {number} userId - User id.
-   */
-  private clearInviteTokensByUserId = async (
-    tenantId: number,
-    userId: number,
-  ) => {
-    await this.inviteModel
-      .query()
-      .where({
-        userId,
-        tenantId,
-      })
-      .delete();
-  };
 }

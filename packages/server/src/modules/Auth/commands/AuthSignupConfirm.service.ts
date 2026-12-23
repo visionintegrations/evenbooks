@@ -32,7 +32,9 @@ export class AuthSignupConfirmService {
       .query()
       .findOne({ email, verifyToken });
 
-    if (!foundUser) {
+    // Evenbooks: compared here as well. A used token is stored empty, and the
+    // database takes a blank one for the same.
+    if (!foundUser || !verifyToken || foundUser.verifyToken !== verifyToken) {
       throw new ServiceError(ERRORS.SIGNUP_CONFIRM_TOKEN_INVALID);
     }
     const userId = foundUser.id;
@@ -44,12 +46,18 @@ export class AuthSignupConfirmService {
       userId,
     } as IAuthSignUpVerifingEventPayload);
 
-    const updatedUser = await this.systemUserModel
+    // Evenbooks: only while the token still belongs to this email. This doesn't
+    // prove the email (`emailProvenAt`): whoever follows the link need not be
+    // the one who chose the password.
+    const confirmed = await this.systemUserModel
       .query()
-      .patchAndFetchById(foundUser.id, {
-        verified: true,
-        verifyToken: '',
-      });
+      .where({ id: userId, email, verifyToken })
+      .patch({ verified: true, verifyToken: '' });
+
+    if (!confirmed) {
+      throw new ServiceError(ERRORS.SIGNUP_CONFIRM_TOKEN_INVALID);
+    }
+    const updatedUser = await this.systemUserModel.query().findById(userId);
     // Triggers `signUpConfirmed` event.
     await this.eventPublisher.emitAsync(events.auth.signUpConfirmed, {
       email,

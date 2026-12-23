@@ -3,6 +3,7 @@ import { ClsService, CLS_REQ } from 'nestjs-cls';
 import { getAuthApiKey } from '@/modules/Auth/Auth.utils';
 import { AuthApiKeyAuthorizeService } from '@/modules/Auth/commands/AuthApiKeyAuthorization.service';
 import { AuthSocketAuthorizationService } from '@/modules/Auth/commands/AuthSocketAuthorization.service';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 import type { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { assertPaymentLinkAccessible } from '@/modules/PaymentLinks/payment-link.utils';
 
@@ -24,6 +25,7 @@ export class PaymentLinkAccessService {
     private readonly cls: ClsService,
     private readonly sessions: AuthSocketAuthorizationService,
     private readonly apiKeys: AuthApiKeyAuthorizeService,
+    private readonly memberAccess: MemberAccessService,
   ) {}
 
   async assertAccessible(
@@ -49,7 +51,11 @@ export class PaymentLinkAccessService {
       // Switches the request to the company of the key when it is valid.
       return (
         (await this.apiKeys.authorize(token)) &&
-        this.cls.get('organizationId') === organizationId
+        this.cls.get('organizationId') === organizationId &&
+        !(await this.memberAccess.isInactiveIn(
+          this.cls.get('userId'),
+          organizationId,
+        ))
       );
     }
     try {

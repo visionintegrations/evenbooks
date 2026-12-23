@@ -16,11 +16,15 @@ export interface RawWorkspace {
   isDeleting?: boolean;
   isActive?: boolean;
   isSuspended?: boolean;
+  isAccessDeactivated?: boolean;
   buildJobId?: string | number | null;
   metadata?: { name?: string | null; baseCurrency?: string | null } | null;
 }
 
-/** Companies the user can open now: built, not being deleted, active and not suspended. The engine's order is kept. */
+/**
+ * Companies the user can open now: built, not being deleted, active and not suspended. The engine's order is kept.
+ * One that deactivated the user stays in the list, marked as not available.
+ */
 export function mapWorkspaces(rows: RawWorkspace[]): Organization[] {
   return rows
     .filter(
@@ -36,6 +40,7 @@ export function mapWorkspaces(rows: RawWorkspace[]): Organization[] {
       id: String(w.organizationId),
       name: w.metadata?.name?.trim() || `Company ${w.organizationId}`,
       baseCurrency: w.metadata?.baseCurrency ?? '',
+      ...(w.isAccessDeactivated ? { accessDeactivated: true } : {}),
     }));
 }
 

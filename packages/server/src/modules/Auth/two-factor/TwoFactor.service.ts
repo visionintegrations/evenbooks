@@ -30,6 +30,11 @@ import {
   OB_SECURITY_ERRORS,
 } from '@/modules/ob/Security/Security.constants';
 import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
+import {
+  assertLoginUnchanged,
+  lockCheckedLogin,
+  type CheckedLogin,
+} from '@/modules/ob/Security/checkedLogin';
 import { revokeUserApiKeys } from '@/modules/ob/Security/apiKeyAccess';
 import {
   AppNameService,
@@ -175,6 +180,8 @@ export class TwoFactorService {
     userId: number,
     code: string,
     options?: {
+      /** The login as it was when the request was allowed. */
+      login?: CheckedLogin;
       verifyExistingFactor?: () => Promise<void>;
       verifyPasswordlessPrimary?: () => Promise<void>;
     },
@@ -197,10 +204,14 @@ export class TwoFactorService {
     userId: number,
     code: string,
     options?: {
+      /** The login as it was when the request was allowed. */
+      login?: CheckedLogin;
       verifyExistingFactor?: () => Promise<void>;
       verifyPasswordlessPrimary?: () => Promise<void>;
     },
   ): Promise<string[] | null> {
+    const login =
+      options?.login ?? (await this.systemUserModel.query().findById(userId));
     const state = await this.getState(userId);
 
     if (state?.isEnabled) {
@@ -255,12 +266,13 @@ export class TwoFactorService {
 
     // Serialize activation against concurrent WebAuthn enrollment under the
     // per-user row lock so a newly registered key cannot be bypassed.
-    await this.userTwoFactorModel.transaction(async (trx) => {
+    const activate = async (trx: TransactionOrKnex) => {
       const lockedUser = await this.systemUserModel
         .query(trx)
         .where('id', userId)
         .forUpdate()
         .first();
+      assertLoginUnchanged(lockedUser, login);
 
       if (!existingFactorVerified && this.webAuthnCredentialModel) {
         const hasWebAuthnNow = Boolean(
@@ -314,8 +326,9 @@ export class TwoFactorService {
           'Start the two-factor setup first, or start it again: it has expired.',
         );
       }
-    });
-    const recoveryCodes = await this.replaceRecoveryCodes(userId);
+      return this.replaceRecoveryCodes(userId, trx);
+    };
+    const recoveryCodes = await this.userTwoFactorModel.transaction(activate);
     await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaEnabled, {
       userId,
       method: 'totp',
@@ -353,27 +366,34 @@ export class TwoFactorService {
     password: string,
     factor: TwoFactorSecondFactor,
   ): Promise<string[]> {
-    await this.assertPasswordAndSecondFactor(userId, password, factor);
-    return this.replaceRecoveryCodes(userId);
+    return this.rotateRecoveryCodes(
+      await this.assertPasswordAndSecondFactor(userId, password, factor),
+    );
   }
 
   /**
    * Turns TOTP two-factor authentication off, after checking the password and
    * a second factor. Preserves shared recovery codes if the user still has
    * WebAuthn security keys or passkeys registered.
+   * @returns the login as this left it, for the token of the current session.
    */
   public async disable(
     userId: number,
     password: string,
     factor: TwoFactorSecondFactor,
-  ): Promise<void> {
-    await this.assertPasswordAndSecondFactor(userId, password, factor);
-    await this.userTwoFactorModel.transaction(async (trx) => {
+  ): Promise<CheckedLogin> {
+    const login = await this.assertPasswordAndSecondFactor(
+      userId,
+      password,
+      factor,
+    );
+    const revokedAt = await this.userTwoFactorModel.transaction(async (trx) => {
       const lockedUser = await this.systemUserModel
         .query(trx)
         .where('id', userId)
         .forUpdate()
         .first();
+      assertLoginUnchanged(lockedUser, login);
       const hasWebAuthn = this.webAuthnCredentialModel
         ? Boolean(
             await this.webAuthnCredentialModel
@@ -407,16 +427,18 @@ export class TwoFactorService {
           .delete();
       }
       // Evenbooks M8a: end the sessions issued before the change.
-      await revokeUserTokens(this.systemUserModel, userId, trx);
+      const at = await revokeUserTokens(this.systemUserModel, userId, trx);
       // Evenbooks M8c: turning two-step off also revokes the user's API keys.
       if (this.apiKeyModel) {
         await revokeUserApiKeys(this.apiKeyModel, userId, trx);
       }
+      return at;
     });
     await this.eventEmitter?.emitAsync(OB_AUTH_EVENTS.mfaDisabled, {
       userId,
       method: 'totp',
     });
+    return { id: userId, tokensValidAfter: revokedAt };
   }
 
   /**
@@ -430,8 +452,11 @@ export class TwoFactorService {
    * Replaces recovery codes without re-checking TOTP (callers such as
    * WebAuthnService verify password + WebAuthn assertion first).
    */
-  public async rotateRecoveryCodes(userId: number): Promise<string[]> {
-    return this.replaceRecoveryCodes(userId);
+  public async rotateRecoveryCodes(login: CheckedLogin): Promise<string[]> {
+    return this.recoveryCodeModel.transaction(async (trx) => {
+      await lockCheckedLogin(this.systemUserModel, login, trx);
+      return this.replaceRecoveryCodes(login.id, trx);
+    });
   }
 
   /**
@@ -463,7 +488,7 @@ export class TwoFactorService {
    */
   public async ensureRecoveryCodes(
     userId: number,
-    trx?: TransactionOrKnex,
+    trx: TransactionOrKnex,
   ): Promise<string[] | undefined> {
     if (await this.hasRecoveryCodes(userId, trx)) {
       return undefined;
@@ -620,23 +645,15 @@ export class TwoFactorService {
 
   private async replaceRecoveryCodes(
     userId: number,
-    trx?: TransactionOrKnex,
+    trx: TransactionOrKnex,
   ): Promise<string[]> {
     const codes = generateRecoveryCodes();
-    const run = async (t: TransactionOrKnex) => {
-      await this.recoveryCodeModel.query(t).where('userId', userId).delete();
+    await this.recoveryCodeModel.query(trx).where('userId', userId).delete();
 
-      for (const code of codes) {
-        await this.recoveryCodeModel
-          .query(t)
-          .insert({ userId, codeHash: hashRecoveryCode(code) });
-      }
-    };
-
-    if (trx) {
-      await run(trx);
-    } else {
-      await this.recoveryCodeModel.transaction(run);
+    for (const code of codes) {
+      await this.recoveryCodeModel
+        .query(trx)
+        .insert({ userId, codeHash: hashRecoveryCode(code) });
     }
     return codes;
   }
@@ -645,7 +662,7 @@ export class TwoFactorService {
     userId: number,
     password: string,
     factor: TwoFactorSecondFactor,
-  ): Promise<void> {
+  ): Promise<SystemUser> {
     if (!(await this.isEnabled(userId))) {
       throw new ServiceError(
         TWO_FACTOR_ERRORS.NOT_ENABLED,
@@ -667,5 +684,6 @@ export class TwoFactorService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    return user;
   }
 }

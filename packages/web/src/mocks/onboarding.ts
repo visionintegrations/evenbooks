@@ -67,6 +67,8 @@ export const mockOnboarding = {
   inviteCheck: {
     invite_token: { email: 'sam.reed@example.test', token: 'inv-1', created_at: '2026-12-14T10:00:00Z' },
     org_name: 'Willow Creek Pottery',
+    requires_signin: false,
+    accept_mode: 'new_account',
   },
   /** A service error body, as `ServiceErrorFilter` sends it. */
   error: (type: string) => ({ errors: [{ type, message: null, statusCode: 400 }] }),
