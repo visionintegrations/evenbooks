@@ -22,7 +22,7 @@ const row = (id: number) => ({
   created_at: '2026-12-10T10:00:00.000Z',
 });
 
-function engine(opts: { forbidden?: boolean } = {}) {
+function engine(opts: { forbidden?: boolean; rows?: object[]; total?: number } = {}) {
   return stubEngine((req) => {
     const p = path(req);
     const url = new URL(req.url);
@@ -35,6 +35,13 @@ function engine(opts: { forbidden?: boolean } = {}) {
         body: {
           subjects: [{ key: 'SaleInvoice', label: 'Invoice' }],
           actions: [{ key: 'created', label: 'Created' }],
+        },
+      };
+    if (p === '/api/audit-logs' && opts.rows)
+      return {
+        body: {
+          data: opts.rows,
+          pagination: { total: opts.total ?? opts.rows.length, page: 1, page_size: 20 },
         },
       };
     if (p === '/api/audit-logs') {
@@ -89,6 +96,45 @@ describe('Audit log report', () => {
     engine({ forbidden: true });
     renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
     expect(await screen.findByTestId('audit-forbidden')).toHaveTextContent('can’t view the audit log');
+  });
+
+  it('keeps a change and a sign-in with the same id apart, and shows the address', async () => {
+    const error = vi.spyOn(console, 'error');
+    engine({
+      rows: [
+        { ...row(7), source: 'books', user_id: 3, ip: '203.0.113.7' },
+        {
+          ...row(7),
+          source: 'security',
+          user_id: 4,
+          user_name: null,
+          user_email: null,
+          subject: 'SignIn',
+          action: 'succeeded',
+          summary: '',
+          metadata: { method: 'password' },
+          ip: null,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
+    const table = await screen.findByRole('table', { name: 'Audit log' });
+    expect(within(table).getByRole('columnheader', { name: 'IP address' })).toBeInTheDocument();
+    expect(within(table).getByText('203.0.113.7')).toBeInTheDocument();
+    expect(within(table).getByText('Former or removed user')).toBeInTheDocument();
+
+    await user.click(within(table).getByRole('button', { name: 'Details of SignIn' }));
+    expect(within(table).getByText('Method')).toBeInTheDocument();
+    expect(within(table).queryByText('Invoice number')).not.toBeInTheDocument();
+    expect(error.mock.calls.flat().join(' ')).not.toContain('same key');
+    error.mockRestore();
+  });
+
+  it('says when older events need narrower dates', async () => {
+    engine({ rows: [row(1)], total: 12_000 });
+    renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
+    expect(await screen.findByTestId('audit-depth')).toHaveTextContent('newest 10,000 events');
   });
 
   it('summarises a page', () => {

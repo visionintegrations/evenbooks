@@ -94,6 +94,7 @@ export function takeSigninNotice(): string | null {
 export const NOTICES = {
   expired: 'Your sign-in timed out before the code was entered. Sign in again.',
   setupRequired: 'Your company now asks everyone to use two-step verification. Sign in again to set it up.',
+  sessionExpired: 'Your sign-in expired. Sign in again to continue.',
   revoked: 'You were signed out. Sign in again to continue.',
   signedOutEverywhere: 'You are signed out on every device, this one included.',
 } as const;

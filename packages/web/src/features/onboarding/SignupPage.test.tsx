@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configure, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockOnboarding as M } from '@/mocks/api';
@@ -23,6 +23,7 @@ async function fill(user: ReturnType<typeof userEvent.setup>, password = 'long-e
 }
 
 describe('<SignupPage />', () => {
+  beforeEach(() => setSession(null)); // a signed-out page
   afterEach(() => {
     vi.unstubAllGlobals();
     setSession(null);

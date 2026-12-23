@@ -15,7 +15,7 @@ describe('Audit log actor', () => {
     expect(row.userEmail).toBeNull();
   });
 
-  it('keeps the user who linked the bank and does not relabel deleted users', () => {
+  it('keeps the user who linked the bank and labels a removed user as such, not as system', () => {
     const [linked, deleted] = transformer.work([
       {
         createdAt,
@@ -26,6 +26,7 @@ describe('Audit log actor', () => {
       { createdAt, userId: 2, subject: 'PlaidItem', tenantUser: null },
     ]);
     expect(linked.userName).toBe('Alex Lee');
-    expect(deleted.userName).toBeNull();
+    expect(deleted.userName).toBe('audit_log.actor.removed');
+    expect(deleted.userEmail).toBeNull();
   });
 });

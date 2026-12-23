@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/lib/api/client';
-import { setSession } from '@/lib/auth/session';
+import { DEMO_SESSION, setSession } from '@/lib/auth/session';
 import { stubEngine } from '@/test/stub-engine';
 import {
   attachmentsBody,
@@ -190,7 +190,7 @@ describe('attachments wire shape (M8 P7)', () => {
   });
 
   it('unlinkRemoved unlinks only the keys taken off the form', async () => {
-    setSession(null); // sample store
+    setSession(DEMO_SESSION); // sample store
     const a = await sampleAttachments.upload(new File(['a'], 'a.txt'));
     const b = await sampleAttachments.upload(new File(['b'], 'b.txt'));
     await sampleAttachments.link(a.key, 'Expense', '1');

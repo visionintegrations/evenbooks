@@ -21,8 +21,11 @@ export interface AuditLogQuery {
 }
 
 export interface AuditLogRow {
+  /** `source-id`: entry ids repeat between the books and the security events. */
   id: string;
   createdAt: string;
+  /** Null when the system did it. */
+  userId: number | null;
   userName: string;
   userEmail: string;
   action: string;
@@ -30,6 +33,8 @@ export interface AuditLogRow {
   subjectId: number | null;
   summary: string;
   metadata: Record<string, unknown> | null;
+  /** Address of the caller; empty when none was recorded. */
+  ip: string;
 }
 
 export interface AuditLogPage {
