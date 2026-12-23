@@ -132,7 +132,7 @@ describe('the list of companies', () => {
 });
 
 describe('live dashboards', () => {
-  const authorize = (tenantId: number) => {
+  const authorize = (tenantId: number, inactive = false) => {
     const members: any = {
       query: () => members,
       joinRelated: () => members,
@@ -146,12 +146,19 @@ describe('live dashboards', () => {
       {} as any,
       { query: () => ({ findById: async () => ({ id: 9 }) }) } as any,
       suspensions,
+      { isInactive: async () => inactive } as any,
     ).authorize('token', 'org');
   };
 
   it('cannot connect to a suspended company', async () => {
     await expect(authorize(1)).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(authorize(2)).resolves.toMatchObject({ tenantId: 2 });
+  });
+
+  it('cannot connect to a company that deactivated the user', async () => {
+    await expect(authorize(2, true)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('are dropped when the company is suspended', () => {

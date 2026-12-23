@@ -7,6 +7,7 @@ import type { JwtPayload } from '../Auth.interfaces';
 import { TwoFactorPolicyService } from '../two-factor/TwoFactorPolicy.service';
 import { MfaMethodRegistry } from '../two-factor/methods/MfaMethodRegistry.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 
 @Injectable()
 export class AuthSocketAuthorizationService {
@@ -19,6 +20,7 @@ export class AuthSocketAuthorizationService {
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
     private readonly suspensions: TenantSuspensionService,
+    private readonly memberAccess: MemberAccessService,
   ) {}
 
   /** Evenbooks: whether the operator suspended the company. */
@@ -58,6 +60,10 @@ export class AuthSocketAuthorizationService {
     }
     // Evenbooks: no live updates for a suspended company.
     if (await this.isSuspended(membership.tenantId)) {
+      throw new UnauthorizedException();
+    }
+    // Evenbooks: nor for somebody this company deactivated.
+    if (await this.memberAccess.isInactive(userId, membership.tenant)) {
       throw new UnauthorizedException();
     }
     // Evenbooks M8a: the same session revocation as the HTTP API.

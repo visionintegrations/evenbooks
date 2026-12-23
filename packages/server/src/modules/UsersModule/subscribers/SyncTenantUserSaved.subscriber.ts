@@ -42,6 +42,26 @@ export class SyncTenantUserMutateSubscriber {
   }
 
   /**
+   * Changes the account while this company is its only one. The database checks
+   * that again, as the person may be joining another company right now.
+   */
+  private async patchOwnAccount(
+    tenantId: number,
+    systemUserId: number,
+    values: Partial<SystemUser>,
+  ): Promise<void> {
+    await this.systemUserModel
+      .query()
+      .where('id', systemUserId)
+      .whereNotExists(
+        UserTenant.query()
+          .whereColumn('user_tenants.userId', 'users.id')
+          .whereNot('user_tenants.tenantId', tenantId),
+      )
+      .patch(values);
+  }
+
+  /**
    * @param {ITenantUserEditedPayload} payload
    */
   @OnEvent(events.tenantUser.onEdited)
@@ -66,14 +86,11 @@ export class SyncTenantUserMutateSubscriber {
     if (companies.length > 1) {
       return;
     }
-    await this.systemUserModel
-      .query()
-      .where('id', tenantUser.systemUserId)
-      .patch({
-        firstName: tenantUser.firstName,
-        lastName: tenantUser.lastName,
-        email: tenantUser.email,
-      });
+    await this.patchOwnAccount(tenantId, tenantUser.systemUserId, {
+      firstName: tenantUser.firstName,
+      lastName: tenantUser.lastName,
+      email: tenantUser.email,
+    });
   }
 
   /**
@@ -89,15 +106,14 @@ export class SyncTenantUserMutateSubscriber {
       tenantId,
       tenantUser.systemUserId,
     );
-    if (!companies.length) {
+    // Each company decides about its own access (`MemberAccessGuard`), and about
+    // the account only while no other company shares it.
+    if (companies.length !== 1) {
       return;
     }
-    await this.systemUserModel
-      .query()
-      .where('id', tenantUser.systemUserId)
-      .patch({
-        active: true,
-      });
+    await this.patchOwnAccount(tenantId, tenantUser.systemUserId, {
+      active: true,
+    });
   }
 
   /**
@@ -117,11 +133,11 @@ export class SyncTenantUserMutateSubscriber {
       await this.inviteAccounts.revoke(tenantId, tenantUser);
       return;
     }
-    await this.systemUserModel
-      .query()
-      .where('id', tenantUser.systemUserId)
-      .patch({
-        active: false,
-      });
+    if (companies.length > 1) {
+      return;
+    }
+    await this.patchOwnAccount(tenantId, tenantUser.systemUserId, {
+      active: false,
+    });
   }
 }

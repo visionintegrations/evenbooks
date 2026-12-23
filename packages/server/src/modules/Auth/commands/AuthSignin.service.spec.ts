@@ -14,6 +14,7 @@ describe('AuthSigninService', () => {
     foundUser: any = user,
     memberships: any[] = [],
     suspendedIds: number[] = [],
+    inactiveIds: number[] = [],
   ) => {
     const findOne = jest.fn(() => ({
       modify: jest.fn().mockReturnThis(),
@@ -46,6 +47,7 @@ describe('AuthSigninService', () => {
       clsService,
       eventEmitter,
       { findSuspendedIds: async () => new Set(suspendedIds) } as any,
+      { findInactiveIds: async () => new Set(inactiveIds) } as any,
     );
     return { service, findOne, clsService, jwtService, eventEmitter };
   };
@@ -89,6 +91,15 @@ describe('AuthSigninService', () => {
       const { service } = createService(user, memberships, suspended);
       const tenant = await service.resolveSigninTenant({ ...user, ...fields });
       expect(tenant?.id).toBe(expected);
+    });
+
+    it('passes over a company that deactivated the user', async () => {
+      const { service } = createService(user, all, [2], [1]);
+      const tenant = await service.resolveSigninTenant({
+        ...user,
+        tenantId: 1,
+      });
+      expect(tenant?.id).toBe(3);
     });
   });
 

@@ -7,9 +7,11 @@ import { TenancyContext } from './TenancyContext.service';
 import { TenancyInitializeModelsGuard } from './TenancyInitializeModels.guard';
 import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
 import { TenantSuspensionGuard } from '@/modules/ob/TenantSuspension/TenantSuspension.guard';
+import { ObMemberAccessModule } from '@/modules/ob/MemberAccess/MemberAccess.module';
+import { MemberAccessGuard } from '@/modules/ob/MemberAccess/MemberAccess.guard';
 
 @Module({
-  imports: [ObTenantSuspensionModule],
+  imports: [ObTenantSuspensionModule, ObMemberAccessModule],
   exports: [TenancyContext],
   providers: [
     TenancyContext,
@@ -21,6 +23,10 @@ import { TenantSuspensionGuard } from '@/modules/ob/TenantSuspension/TenantSuspe
     {
       provide: APP_GUARD,
       useClass: TenantSuspensionGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: MemberAccessGuard,
     },
     {
       provide: APP_GUARD,

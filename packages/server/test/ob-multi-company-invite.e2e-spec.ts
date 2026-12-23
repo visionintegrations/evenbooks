@@ -110,6 +110,12 @@ const member = async (role: Permission = 'items') => {
   };
 };
 
+const setActive = (company: Company, id: number, active: boolean) =>
+  asOwner(
+    company,
+    http().put(`/users/${id}/${active ? 'activate' : 'inactivate'}`),
+  ).expect(200);
+
 /** What the person may read in the company shows which role they have. */
 const expectRole = async (
   session: string,
@@ -445,5 +451,90 @@ describe('Two companies and one person (e2e)', () => {
     await expectRole(person.session, second, 'accounts');
     await expectRole(person.session, first, 'items');
     expect(await usersOf(person.email)).toHaveLength(1);
+  });
+});
+
+describe('One company changing a member of two (e2e)', () => {
+  const inBoth = async () => {
+    const person = await member('items');
+    const { token, id } = await invite(second, person.email, 'accounts');
+    await join(token, person.session).expect(200);
+    return { ...person, secondId: id };
+  };
+
+  it('deactivating ends the access to that company only', async () => {
+    const person = await inBoth();
+    const [before] = await usersOf(person.email);
+    const made = await asOwner(first, http().post('/api-keys/generate'))
+      .send({ name: 'Deactivated member key' })
+      .expect(201);
+    // Members of this role can't make keys, so the owner's becomes theirs.
+    await knex()('api_keys')
+      .where({ id: made.body.id })
+      .update({ userId: person.userId });
+    const withKey = () =>
+      http().get('/items').set('Authorization', `Bearer ${made.body.key}`);
+    await withKey().expect(200);
+    // This caches what they may do.
+    await expectRole(person.session, first, 'items');
+
+    await setActive(first, person.tenantUserId, false);
+    const refused = await as(person.session, first, http().get('/items'));
+    expect(refused.status).toBe(403);
+    expect(errorType(refused)).toBe('MEMBER_INACTIVE');
+    expect(errorType(await withKey())).toBe('MEMBER_INACTIVE');
+    await expectRole(person.session, second, 'accounts');
+    expect((await usersOf(person.email))[0].active).toBe(before.active);
+
+    // Signing in leads to the company that is left.
+    const signedIn = await http()
+      .post('/auth/signin')
+      .send({ email: person.email, password: PASSWORD })
+      .expect(201);
+    expect(signedIn.body.organization_id).toBe(second.organizationId);
+
+    await setActive(first, person.tenantUserId, true);
+    await expectRole(person.session, first, 'items');
+    await withKey().expect(200);
+  });
+
+  it('a company can not undo what another one decided', async () => {
+    const person = await inBoth();
+    await setActive(first, person.tenantUserId, false);
+    await setActive(second, person.secondId, false);
+    await setActive(second, person.secondId, true);
+
+    await expectRole(person.session, second, 'accounts');
+    const refused = await as(person.session, first, http().get('/items'));
+    expect(errorType(refused)).toBe('MEMBER_INACTIVE');
+  });
+
+  it('the only company of a member still closes the account', async () => {
+    const person = await member();
+    await setActive(first, person.tenantUserId, false);
+    await http()
+      .post('/auth/signin')
+      .send({ email: person.email, password: PASSWORD })
+      .expect(401);
+    await setActive(first, person.tenantUserId, true);
+    await expectRole(await signin(person.email), first, 'items');
+  });
+
+  it('a new name stays in the company, and a new email is refused', async () => {
+    const person = await inBoth();
+    const before = await usersOf(person.email);
+    const edit = (email: string) =>
+      asOwner(second, http().put(`/users/${person.secondId}`)).send({
+        firstName: 'Renamed',
+        lastName: 'Here',
+        email,
+        roleId: second.roles.accounts,
+      });
+    await edit(person.email).expect(200);
+    expect(await listed(second, person.secondId)).toMatchObject({
+      first_name: 'Renamed',
+    });
+    expect(errorType(await edit(newEmail()))).toBe('EMAIL_READ_ONLY');
+    expect(await usersOf(person.email)).toEqual(before);
   });
 });

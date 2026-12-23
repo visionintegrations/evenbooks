@@ -28,6 +28,7 @@ import {
   ObSigninFailedPayload,
 } from '@/modules/ob/Security/Security.constants';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 
 @Injectable()
 export class AuthSigninService {
@@ -45,6 +46,7 @@ export class AuthSigninService {
     private readonly clsService: ClsService,
     private readonly eventEmitter: EventEmitter2,
     private readonly suspensions: TenantSuspensionService,
+    private readonly memberAccess: MemberAccessService,
   ) {}
 
   /**
@@ -131,8 +133,8 @@ export class AuthSigninService {
    *  1. Their explicit default workspace (`defaultTenantId`).
    *  2. Their initial/legacy workspace (`tenantId`).
    *  3. The first active workspace they have a membership in.
-   * Evenbooks: a company that isn't suspended goes first. When all are, the
-   * user still gets in and is told so by each request.
+   * Evenbooks: a company that isn't suspended, and didn't deactivate the user,
+   * goes first. When there is none, the user still gets in and is told so by each request.
    * Returns null when the user has no active workspace available.
    */
   async resolveSigninTenant(user: SystemUser): Promise<TenantModel | null> {
@@ -154,9 +156,12 @@ export class AuthSigninService {
     const suspended = await this.suspensions.findSuspendedIds(
       active.map((tenant) => Number(tenant.id)),
     );
+    const usable = active.filter(({ id }) => !suspended.has(Number(id)));
+    const inactive = await this.memberAccess.findInactiveIds(user.id, usable);
     return (
-      candidates.find((tenant) => !suspended.has(Number(tenant.id))) ??
-      candidates[0]
+      candidates.find(
+        ({ id }) => !suspended.has(Number(id)) && !inactive.has(Number(id)),
+      ) ?? candidates[0]
     );
   }
 

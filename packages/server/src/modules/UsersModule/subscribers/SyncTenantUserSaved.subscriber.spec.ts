@@ -7,6 +7,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
   const build = (companies: number[]) => {
     const systemUserQuery = {
       where: jest.fn().mockReturnThis(),
+      whereNotExists: jest.fn().mockReturnThis(),
       patch: jest.fn().mockResolvedValue(1),
     };
     const membershipQuery = {
@@ -117,6 +118,19 @@ describe('SyncTenantUserMutateSubscriber', () => {
         ['id', systemUserId],
         ['id', systemUserId],
       ]);
+      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+    });
+
+    it('leaves an account that other companies share alone', async () => {
+      const { subscriber, systemUserQuery, inviteAccounts } = build([
+        tenantId,
+        8,
+      ]);
+      const payload = { userId: 3, tenantUser: user() } as any;
+
+      await subscriber.syncSystemUserOnceInactivated(payload);
+      await subscriber.syncSystemUserOnceActivated(payload);
+      expect(systemUserQuery.patch).not.toHaveBeenCalled();
       expect(inviteAccounts.revoke).not.toHaveBeenCalled();
     });
 
