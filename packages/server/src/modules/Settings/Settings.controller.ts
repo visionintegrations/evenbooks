@@ -26,7 +26,10 @@ import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { PermissionCheckedInHandler } from '@/modules/ob/Permissions/PermissionCheckedInHandler.decorator';
-import { assertCanSaveSettings } from '@/modules/ob/Permissions/SettingsPermissions';
+import {
+  assertCanSaveSettings,
+  withoutSettingSecrets,
+} from '@/modules/ob/Permissions/SettingsPermissions';
 import { SettingItemDto } from './dtos/SettingsResponse.dto';
 import {
   EditSmsNotificationBodyDto,
@@ -71,8 +74,12 @@ export class SettingsController {
       items: { $ref: getSchemaPath(SettingItemDto) },
     },
   })
-  async getSettings() {
-    return this.settingsApplicationService.getSettings();
+  async getSettings(@Req() req: { ability?: Ability }) {
+    // Evenbooks: secrets only for whoever may change them.
+    return withoutSettingSecrets(
+      req.ability,
+      await this.settingsApplicationService.getSettings(),
+    );
   }
 
   @Get('sms-notifications')
