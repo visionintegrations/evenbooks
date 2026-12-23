@@ -25166,6 +25166,11 @@ export interface components {
              */
             active: boolean;
             /**
+             * @description Whether the invitation is still unaccepted and its link no longer works
+             * @example false
+             */
+            isInviteExpired: boolean;
+            /**
              * @description The system user ID
              * @example 10
              */

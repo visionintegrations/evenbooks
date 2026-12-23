@@ -73599,6 +73599,11 @@
             "description": "Whether the user is active",
             "example": true
           },
+          "isInviteExpired": {
+            "type": "boolean",
+            "description": "Whether the invitation is still unaccepted and its link no longer works",
+            "example": false
+          },
           "systemUserId": {
             "type": "number",
             "description": "The system user ID",
@@ -73626,6 +73631,7 @@
           "lastName",
           "email",
           "active",
+          "isInviteExpired",
           "systemUserId",
           "roleName",
           "roleDescription",
