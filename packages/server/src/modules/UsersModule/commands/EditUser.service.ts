@@ -9,6 +9,7 @@ import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Users.constants';
 import { ModelObject } from 'objection';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { AdminLockService } from '@/modules/ob/MemberAccess/AdminLock.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 
 @Injectable()
@@ -18,6 +19,7 @@ export class EditUserService {
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
     private readonly eventEmitter: EventEmitter2,
     private readonly tenancyContext: TenancyContext,
+    private readonly adminLock: AdminLockService,
   ) {}
 
   /**
@@ -49,14 +51,22 @@ export class EditUserService {
     await this.validateUserEmailUniquiness(email, userId);
 
     // Updates the tenant user.
-    const tenantUser = await this.tenantUserModel()
-      .query()
-      .updateAndFetchById(userId, {
+    const update = async () =>
+      this.tenantUserModel().query().updateAndFetchById(userId, {
         firstName: editUserDTO.firstName,
         lastName: editUserDTO.lastName,
         email: editUserDTO.email,
         roleId: editUserDTO.roleId,
       });
+    // Evenbooks: another role may take the Admin role away.
+    const roleId = editUserDTO.roleId ?? oldTenantUser.roleId;
+    const keepsRole = Number(roleId) === Number(oldTenantUser.roleId);
+    const tenantUser = await (keepsRole
+      ? update()
+      : this.adminLock.whileAnotherAdminStays(
+          oldTenantUser.systemUserId,
+          update,
+        ));
     // Triggers `onTenantUserEdited` event.
     await this.eventEmitter.emitAsync(events.tenantUser.onEdited, {
       userId,

@@ -11,6 +11,7 @@ import { ITenantUserDeletedPayload } from '../Users.types';
 import { events } from '@/common/events/events';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Users.constants';
+import { AdminLockService } from '@/modules/ob/MemberAccess/AdminLock.service';
 import { retryOnDeadlock } from '@/modules/ob/PendingInvites/retryOnDeadlock';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class DeleteUserService {
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
     private readonly eventEmitter: EventEmitter2,
     private readonly uow: UnitOfWork,
+    private readonly adminLock: AdminLockService,
 
     @Inject(CreditNote.name)
     private readonly creditNoteModel: TenantModelProxy<typeof CreditNote>,
@@ -39,26 +41,36 @@ export class DeleteUserService {
     // Evenbooks: read and deactivated under one lock. An invitation can't be
     // accepted after this, and the event below tells whether it was before. The
     // lock ends here: the next step locks accounts, and those go first.
-    const tenantUser = await retryOnDeadlock(() =>
-      this.uow.withTransaction(async (trx) => {
-        // Retrieve user details or throw not found service error.
-        const user = await this.tenantUserModel()
-          .query(trx)
-          .findById(userId)
-          .forUpdate()
-          .throwIfNotFound();
+    const deactivate = () =>
+      retryOnDeadlock(() =>
+        this.uow.withTransaction(async (trx) => {
+          // Retrieve user details or throw not found service error.
+          const user = await this.tenantUserModel()
+            .query(trx)
+            .findById(userId)
+            .forUpdate()
+            .throwIfNotFound();
 
-        // Validate the delete user should not be the last active user.
-        if (user.isInviteAccepted) {
-          await this.validateNotLastUserDelete();
-        }
-        await this.validateHasNoCredits(userId, trx);
-        await this.tenantUserModel()
-          .query(trx)
-          .findById(userId)
-          .patch({ active: false });
-        return user;
-      }),
+          // Validate the delete user should not be the last active user.
+          if (user.isInviteAccepted) {
+            await this.validateNotLastUserDelete();
+          }
+          await this.validateHasNoCredits(userId, trx);
+          await this.tenantUserModel()
+            .query(trx)
+            .findById(userId)
+            .patch({ active: false });
+          return user;
+        }),
+      );
+    const accepted = await this.tenantUserModel()
+      .query()
+      .findById(userId)
+      .whereNotNull('inviteAcceptedAt');
+    // Only for a member: accepting an invitation has locks of its own.
+    const tenantUser = await this.adminLock.whileAnotherAdminStays(
+      accepted?.systemUserId,
+      deactivate,
     );
     // Triggers `onTenantUserDeleted` event. It throws if the system database
     // could not be changed.

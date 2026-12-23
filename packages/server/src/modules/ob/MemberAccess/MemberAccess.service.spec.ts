@@ -5,6 +5,7 @@ describe('MemberAccessService.readAccess', () => {
     let organizationId: string;
     const cls = {
       run: (work: () => unknown) => work(),
+      resolveProxyProviders: async () => undefined,
       set: (_key: string, value: string) => (organizationId = value),
     };
     const users = () => {

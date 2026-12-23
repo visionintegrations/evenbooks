@@ -46,6 +46,8 @@ export class MemberAccessService {
     // In a context of its own: the caller may be in another company, or none.
     return this.cls.run(async () => {
       this.cls.set('organizationId', company.organizationId);
+      // A dashboard connects outside a request, where nothing did this yet.
+      await this.cls.resolveProxyProviders();
       const user = await this.tenantUserModel()
         .query()
         .select('id')
