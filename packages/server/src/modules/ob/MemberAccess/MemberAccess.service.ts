@@ -46,19 +46,6 @@ export class MemberAccessService {
     return !!tenant && (await this.isInactive(userId, tenant));
   }
 
-  /** The ids of the companies that deactivated the user. */
-  async findInactiveIds(
-    userId: number,
-    companies: Company[],
-  ): Promise<Set<number>> {
-    const inactive = await Promise.all(
-      companies.map((company) => this.isInactive(userId, company)),
-    );
-    return new Set(
-      companies.filter((_, i) => inactive[i]).map(({ id }) => Number(id)),
-    );
-  }
-
   /**
    * For a list of companies: one that can't be read is in neither set, so that
    * it doesn't hide the others and nothing of it is shown.

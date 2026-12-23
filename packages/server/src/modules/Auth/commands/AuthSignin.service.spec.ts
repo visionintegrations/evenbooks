@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { events } from '@/common/events/events';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 import { AuthSigninService } from './AuthSignin.service';
 import { ERRORS, JWT_ISSUER, JWT_AUDIENCE } from '../Auth.constants';
 import { InvalidEmailPasswordException } from '../exceptions/InvalidEmailPassword.exception';
@@ -15,7 +16,21 @@ describe('AuthSigninService', () => {
     memberships: any[] = [],
     suspendedIds: number[] = [],
     inactiveIds: number[] = [],
+    unreadableIds: number[] = [],
   ) => {
+    // Unreadable companies fail each on their own, as they do for real.
+    const memberAccess = new MemberAccessService(
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    jest.spyOn((memberAccess as any).logger, 'error').mockImplementation();
+    jest
+      .spyOn(memberAccess, 'isInactive')
+      .mockImplementation(async (_userId, { id }) => {
+        if (unreadableIds.includes(id)) throw new Error('no database');
+        return inactiveIds.includes(id);
+      });
     const findOne = jest.fn(() => ({
       modify: jest.fn().mockReturnThis(),
       throwIfNotFound: async () => {
@@ -48,7 +63,7 @@ describe('AuthSigninService', () => {
       clsService,
       eventEmitter,
       { findSuspendedIds: async () => new Set(suspendedIds) } as any,
-      { findInactiveIds: async () => new Set(inactiveIds) } as any,
+      memberAccess,
     );
     return { service, findOne, clsService, jwtService, eventEmitter };
   };
@@ -102,6 +117,29 @@ describe('AuthSigninService', () => {
       });
       expect(tenant?.id).toBe(3);
     });
+
+    it.each([
+      ['passes over one that cannot be read', [], [1], 2],
+      ['nor takes it for one that lets the user in', [2], [1], 3],
+      ['picks the usual one when none can be read', [], [1, 2, 3], 1],
+    ])('%s', async (_name, inactive, unreadable, expected) => {
+      const { service } = createService(user, all, [], inactive, unreadable);
+      const tenant = await service.resolveSigninTenant({
+        ...user,
+        tenantId: 1,
+      });
+      expect(tenant?.id).toBe(expected);
+    });
+
+    it.each(['password', 'google', 'two_factor', 'mfa', 'passkey'] as const)(
+      'signs in by %s when a company cannot be read',
+      async (method) => {
+        const { service } = createService(user, all, [], [], [1]);
+        await expect(
+          service.issueSigninResponse({ ...user, tenantId: 1 }, false, method),
+        ).resolves.toMatchObject({ tenantId: 2 });
+      },
+    );
   });
 
   describe('signin', () => {

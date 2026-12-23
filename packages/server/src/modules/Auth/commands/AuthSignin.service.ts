@@ -143,7 +143,7 @@ export class AuthSigninService {
    *  1. Their explicit default workspace (`defaultTenantId`).
    *  2. Their initial/legacy workspace (`tenantId`).
    *  3. The first active workspace they have a membership in.
-   * Evenbooks: a company that isn't suspended, and didn't deactivate the user,
+   * Evenbooks: a company that isn't suspended, and is known to let the user in,
    * goes first. When there is none, the user still gets in and is told so by each request.
    * Returns null when the user has no active workspace available.
    */
@@ -167,11 +167,10 @@ export class AuthSigninService {
       active.map((tenant) => Number(tenant.id)),
     );
     const usable = active.filter(({ id }) => !suspended.has(Number(id)));
-    const inactive = await this.memberAccess.findInactiveIds(user.id, usable);
+    const access = await this.memberAccess.readAccess(user.id, usable);
     return (
-      candidates.find(
-        ({ id }) => !suspended.has(Number(id)) && !inactive.has(Number(id)),
-      ) ?? candidates[0]
+      candidates.find(({ id }) => access.active.has(Number(id))) ??
+      candidates[0]
     );
   }
 
