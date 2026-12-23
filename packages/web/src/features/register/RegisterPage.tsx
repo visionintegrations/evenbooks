@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
+import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronLeft, Search } from 'lucide-react';
+import { DataTable } from '@/components/ui/data-table';
 import { Input, Select } from '@/components/ui/input';
 import { Loading, LoadError } from '@/components/ui/query-state';
 import { q } from '@/data/queries';
@@ -10,7 +12,6 @@ import { InternalLink } from '@/features/attachments/InternalLink';
 import { accountTypeLabel } from '@/lib/accounts';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, type Cents } from '@/lib/money';
-import { cn } from '@/lib/cn';
 import { registerQueries } from './register-data';
 import { fxQ } from '@/data/fx-queries';
 import { isForeign } from '@/features/currencies/doc-fx';
@@ -27,9 +28,24 @@ import {
 
 const money = (c: Cents | null) => (c === null ? '' : formatMoney(c));
 
+/** The line's text, linked to its transaction when that has a screen. */
+function cell(r: RegisterRow, content: string) {
+  const href = registerHref(r.link);
+  return href ? (
+    <InternalLink href={href} className="text-primary hover:underline">
+      {content || 'Open'}
+    </InternalLink>
+  ) : (
+    content
+  );
+}
+
+const WIDE_ONLY = 'max-md:hidden';
+
 /**
  * Account register / account history (spec 4.4): one balance-sheet account's lines with the running balance,
- * filtered by dates (engine) and by type or text (here); each line opens its transaction.
+ * filtered by dates (engine) and by type or text (here); each line opens its transaction. The running balance shows
+ * only in date order over every line: not while a column is sorted or anything narrows the lines.
  */
 export function RegisterPage() {
   const { accountId } = useParams({ strict: false }) as { accountId: string };
@@ -47,7 +63,7 @@ export function RegisterPage() {
   // M8-FX slice 4: the engine's register lines are in home currency only (no foreign amounts per line yet).
   const fx = useQuery(fxQ.settings()).data;
   const foreignAccount = isForeign(fx, account?.currency) ? account!.currency!.toUpperCase() : null;
-  const cols = registerColumns(account?.accountType ?? '');
+  const cols = useMemo(() => registerColumns(account?.accountType ?? ''), [account?.accountType]);
   const money1 = cols.first === 'decrease' ? 'decrease' : 'increase';
   const money2 = cols.first === 'decrease' ? 'increase' : 'decrease';
   const rows = useMemo(
@@ -56,16 +72,72 @@ export function RegisterPage() {
   );
   const types = useMemo(() => registerTypes(register.data?.rows ?? []), [register.data]);
 
-  const cell = (r: RegisterRow, content: string, className?: string) => {
-    const href = registerHref(r.link);
-    return href ? (
-      <InternalLink href={href} className={cn('text-primary hover:underline', className)}>
-        {content || 'Open'}
-      </InternalLink>
-    ) : (
-      content
-    );
-  };
+  const narrowed = Boolean(type) || Boolean(search.trim());
+  const [viewChanged, setViewChanged] = useState(false);
+  const hideBalance = narrowed || viewChanged;
+  // Away from date order over every line the beginning balance row means nothing either.
+  const data = useMemo(() => (hideBalance ? rows.filter((r) => !r.opening) : rows), [rows, hideBalance]);
+
+  const columns = useMemo<ColumnDef<RegisterRow, unknown>[]>(() => {
+    const text = (
+      id: 'refNo' | 'payee' | 'account' | 'memo',
+      header: string,
+    ): ColumnDef<RegisterRow, unknown> => ({
+      id,
+      header,
+      accessorFn: (r) => r[id],
+      meta: { filter: 'text', className: WIDE_ONLY },
+    });
+    const amount = (id: 'increase' | 'decrease', header: string): ColumnDef<RegisterRow, unknown> => ({
+      id,
+      header,
+      accessorFn: (r) => r[id] ?? undefined,
+      sortUndefined: 'last',
+      meta: { align: 'right', filter: 'money' },
+      cell: ({ row: { original: r } }) => <span className="num">{money(r[id])}</span>,
+    });
+    return [
+      {
+        id: 'date',
+        header: 'Date',
+        accessorFn: (r) => r.date,
+        meta: { filter: 'date', className: 'md:w-28' },
+        cell: ({ row: { original: r } }) => (
+          <>
+            {r.date ? cell(r, formatDate(r.date)) : ''}
+            <span className="block max-w-32 truncate text-xs text-muted md:hidden">
+              {r.opening ? r.memo : [r.type, r.payee].filter(Boolean).join(', ')}
+            </span>
+          </>
+        ),
+      },
+      text('refNo', 'Ref no.'),
+      {
+        id: 'type',
+        header: 'Type',
+        accessorFn: (r) => r.type,
+        meta: { filter: 'choice', className: WIDE_ONLY },
+        cell: ({ row: { original: r } }) => (r.opening ? '' : cell(r, r.type)),
+      },
+      text('payee', 'Payee'),
+      text('account', 'Account'),
+      text('memo', 'Memo'),
+      amount(money1, cols[money1]),
+      amount(money2, cols[money2]),
+      {
+        id: 'balance',
+        header: 'Balance',
+        meta: { align: 'right' },
+        cell: ({ row, table }) => {
+          // Read from the table as well, so a sorted or filtered line never shows a balance, even for one render.
+          const { sorting, columnFilters } = table.getState();
+          return narrowed || sorting.length || columnFilters.length ? null : (
+            <span className="num">{money(row.original.balance)}</span>
+          );
+        },
+      },
+    ];
+  }, [cols, money1, money2, narrowed]);
 
   return (
     <div className="mx-auto max-w-[1400px] px-6 py-5">
@@ -178,60 +250,32 @@ export function RegisterPage() {
             <>
               {register.data.notice ? (
                 <p className="mt-3 text-sm text-muted" role="note">
-                  {register.data.notice}
+                  {register.data.notice} Sorting and filters cover only the lines shown here.
                 </p>
               ) : null}
-              <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
-                <table
-                  className="w-full border-collapse text-sm max-md:text-xs max-md:[&_td]:px-1.5 max-md:[&_th]:px-1.5 md:min-w-[1100px]"
-                  aria-label="Register"
-                >
-                  <thead>
-                    <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                      <th className="h-9 px-3 md:w-28">Date</th>
-                      <th className="px-3 max-md:hidden">Ref no.</th>
-                      <th className="px-3 max-md:hidden">Type</th>
-                      <th className="px-3 max-md:hidden">Payee</th>
-                      <th className="px-3 max-md:hidden">Account</th>
-                      <th className="px-3 max-md:hidden">Memo</th>
-                      <th className="px-3 text-right">{cols[money1]}</th>
-                      <th className="px-3 text-right">{cols[money2]}</th>
-                      <th className="px-3 text-right">Balance</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-3 py-8 text-center text-muted">
-                          No transactions in this period.
-                        </td>
-                      </tr>
-                    ) : (
-                      rows.map((r) => (
-                        <tr
-                          key={r.id}
-                          className={cn('border-b border-border last:border-b-0', r.opening && 'text-muted')}
-                          data-testid="register-row"
-                        >
-                          <td className="px-3 py-2">
-                            {r.date ? cell(r, formatDate(r.date)) : ''}
-                            <span className="block max-w-32 truncate text-xs text-muted md:hidden">
-                              {r.opening ? r.memo : [r.type, r.payee].filter(Boolean).join(', ')}
-                            </span>
-                          </td>
-                          <td className="px-3 max-md:hidden">{r.refNo}</td>
-                          <td className="px-3 max-md:hidden">{r.opening ? '' : cell(r, r.type)}</td>
-                          <td className="px-3 max-md:hidden">{r.payee}</td>
-                          <td className="px-3 max-md:hidden">{r.account}</td>
-                          <td className="px-3 max-md:hidden">{r.memo}</td>
-                          <td className="num px-3 text-right">{money(r[money1])}</td>
-                          <td className="num px-3 text-right">{money(r[money2])}</td>
-                          <td className="num px-3 text-right">{money(r.balance)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+              {hideBalance ? (
+                <p className="mt-3 text-sm text-muted" role="status">
+                  The running balance is hidden: it only adds up in date order over every line. Clear the
+                  column sort, filters and search to see it.
+                </p>
+              ) : null}
+              <div className="mt-3">
+                <DataTable
+                  ariaLabel="Register"
+                  tableClassName="max-md:text-xs max-md:[&_td]:px-1.5 max-md:[&_th]:px-1.5 md:min-w-[1100px]"
+                  data={data}
+                  columns={columns}
+                  getRowId={(r) => r.id}
+                  rowProps={(r) => ({
+                    className: r.opening ? 'text-muted' : undefined,
+                    'data-testid': 'register-row',
+                  })}
+                  pager={false}
+                  onViewChange={setViewChanged}
+                  emptyMessage={
+                    narrowed ? 'No transactions match this view.' : 'No transactions in this period.'
+                  }
+                />
               </div>
             </>
           )}
