@@ -38,8 +38,9 @@ const googleProfile = (
 
 const userRow = (id: number) => knex()('users').where({ id }).first();
 const resetRows = (email: string) => knex()('password_resets').where({ email });
+/** The latest one: `inviteElsewhere` is of a company without a database. */
 const inviteOf = (userId: number) =>
-  knex()('user_invites').where({ userId }).first();
+  knex()('user_invites').where({ userId }).orderBy('id', 'desc').first();
 const ageInvite = (userId: number, hours: number) =>
   knex()('user_invites')
     .where({ userId })
