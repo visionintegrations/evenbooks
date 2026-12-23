@@ -64,6 +64,7 @@ export class ObMemberEventsSubscriber {
 
   @OnEvent(events.tenantUser.onEdited)
   async onEdited({
+    editUserDTO,
     tenantUser,
     oldTenantUser,
     userId,
@@ -71,7 +72,9 @@ export class ObMemberEventsSubscriber {
     if (
       !oldTenantUser ||
       !tenantUser ||
-      Number(oldTenantUser.roleId) === Number(tenantUser.roleId)
+      Number(oldTenantUser.roleId) === Number(tenantUser.roleId) ||
+      // Somebody else changed the role while this edit kept it.
+      Number(oldTenantUser.roleId) === Number(editUserDTO.roleId)
     ) {
       return;
     }

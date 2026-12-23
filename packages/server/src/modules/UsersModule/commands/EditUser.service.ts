@@ -50,17 +50,21 @@ export class EditUserService {
     // Validate user email should be unique.
     await this.validateUserEmailUniquiness(email, userId);
 
-    // Updates the tenant user.
-    const update = async () =>
-      this.tenantUserModel().query().updateAndFetchById(userId, {
-        firstName: editUserDTO.firstName,
-        lastName: editUserDTO.lastName,
-        email: editUserDTO.email,
-        roleId: editUserDTO.roleId,
-      });
     // Evenbooks: another role may take the Admin role away.
     const roleId = editUserDTO.roleId ?? oldTenantUser.roleId;
     const keepsRole = Number(roleId) === Number(oldTenantUser.roleId);
+
+    // Updates the tenant user. An unchanged role is left out: it may be another
+    // one by now, and saving a name must not bring the old one back.
+    const update = async () =>
+      this.tenantUserModel()
+        .query()
+        .updateAndFetchById(userId, {
+          firstName: editUserDTO.firstName,
+          lastName: editUserDTO.lastName,
+          email: editUserDTO.email,
+          ...(keepsRole ? {} : { roleId }),
+        });
     const tenantUser = await (keepsRole
       ? update()
       : this.adminLock.whileAnotherAdminStays(

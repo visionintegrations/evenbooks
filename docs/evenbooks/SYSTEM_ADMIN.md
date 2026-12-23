@@ -185,7 +185,9 @@ Every change takes an optional `reason`, answers `{ "person": ... }`, is recorde
 - `PUT /api/ob/system/people/:id/companies/:companyId` with `{ "role_id": 1 }` changes their role. It counts from their next
   request.
 - `PUT /api/ob/system/people/:id/companies/:companyId/remove` with `{ "confirm": "their email" }` ends their access to that
-  company and deletes their API keys for it. The login is kept, also when it is in no company any more.
+  company and deletes their API keys for it. The login is kept, also when it is in no company any more. A login in no company
+  cannot sign in, so it cannot accept a new invitation from a company: add the person to the company yourself, with the
+  `POST` above.
 
 A login that you deactivated can be removed from a company, but not added to one or given another role (`PERSON_INACTIVE`).
 The owner of a company stays its Admin and cannot be removed, the last Admin who can sign in cannot be removed or given

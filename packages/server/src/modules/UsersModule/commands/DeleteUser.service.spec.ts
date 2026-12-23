@@ -35,7 +35,12 @@ describe('DeleteUserService', () => {
     const query = () => {
       const byId = (id: number) => {
         const found = rows.find((row) => row.id === id);
+        let only: Partial<Row> = {};
         const one: any = {
+          where: (values: Partial<Row>) => {
+            only = values;
+            return one;
+          },
           forUpdate: () => one,
           withGraphFetched: () => one,
           then: (ok: any, fail: any) =>
@@ -50,7 +55,13 @@ describe('DeleteUserService', () => {
           delete: async () => {
             await deleting();
             const before = rows.length;
-            rows = rows.filter((row) => row !== found);
+            rows = rows.filter(
+              (row) =>
+                row !== found ||
+                Object.entries(only).some(
+                  ([key, value]) => row[key as keyof Row] !== value,
+                ),
+            );
             return before - rows.length;
           },
         };
@@ -149,6 +160,29 @@ describe('DeleteUserService', () => {
     expect(seen).toEqual([expect.objectContaining({ id: 2, active: false })]);
     expect(row(2)).toBeUndefined();
     expect(row(1)).toMatchObject({ active: true });
+  });
+
+  it.each([
+    ['active', { active: true }],
+    ['deactivated', { active: false }],
+    ['invited', { active: true, isInviteAccepted: false }],
+    ['invited and deactivated', { active: false, isInviteAccepted: false }],
+  ])('deletes a user who was %s', async (_name, fields) => {
+    const { service, emitted, row } = build();
+    Object.assign(row(2)!, fields);
+    await service.deleteUser(2);
+    expect(row(2)).toBeUndefined();
+    expect(emitted()).toEqual([onDeleted, onRemoved]);
+  });
+
+  it('keeps the user when they were added again meanwhile', async () => {
+    const { service, emitted, emitAsync, row } = build();
+    emitAsync.mockImplementationOnce(async () => {
+      row(2)!.active = true;
+    });
+    await service.deleteUser(2);
+    expect(row(2)).toMatchObject({ active: true });
+    expect(emitted()).toEqual([onDeleted]);
   });
 
   it('can be repeated when a step after the first one failed', async () => {

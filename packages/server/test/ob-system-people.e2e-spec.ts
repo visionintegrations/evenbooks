@@ -7,10 +7,12 @@ import { AuthSocketAuthorizationService } from '../src/modules/Auth/commands/Aut
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { SocketGateway } from '../src/modules/Socket/Socket.gateway';
+import { InviteAccountsService } from '../src/modules/ob/PendingInvites/InviteAccounts.service';
 import { AuthEventsService } from '../src/modules/ob/Security/AuthEvents.service';
 import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
 import { CompanyUserWritesService } from '../src/modules/ob/SystemPeople/CompanyUserWrites.service';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
+import { EditUserService } from '../src/modules/UsersModule/commands/EditUser.service';
 
 /**
  * Evenbooks system admin, people across companies (docs/evenbooks/SYSTEM_ADMIN.md),
@@ -1032,6 +1034,88 @@ describe('System admin: members of a company (e2e)', () => {
       ]),
     );
     expect(await usersIn(second, someone)).toHaveLength(1);
+  });
+
+  describe('while the company changes the same person', () => {
+    it('keeps the new role when the company saves only a name', async () => {
+      const someone = await person([first, second], 'admin');
+      const service = app.get(EditUserService, { strict: false });
+      const validate = service.validateUserEmailUniquiness.bind(service);
+      // The company has read the person as an Admin by then.
+      const spy = jest
+        .spyOn(service, 'validateUserEmailUniquiness')
+        .mockImplementationOnce(async (email, userId) => {
+          await changeRole(someone, second, second.roles.staff).expect(200);
+          return validate(email, userId);
+        });
+      await as(owner, second, http().put(`/api/users/${someone.memberIds[1]}`))
+        .send({
+          firstName: 'Renamed',
+          lastName: 'Person',
+          email: someone.email,
+          roleId: second.roles.admin,
+        })
+        .expect(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+
+      expect(await usersIn(second, someone)).toMatchObject([
+        { firstName: 'Renamed', roleId: second.roles.staff },
+      ]);
+      // The company changed no role, so its list has only the admin's change.
+      const events = await knex('ob_auth_events').where({
+        userId: someone.id,
+        tenantId: second.tenantId,
+        event: 'user_role_changed',
+      });
+      expect(events.map((row: any) => Number(row.actorUserId))).toEqual([
+        admin.id,
+      ]);
+    });
+
+    it('keeps a person who is added again before the company deletes the user', async () => {
+      const someone = await person([first, second]);
+      const id = someone.memberIds[1];
+      const { remove: removeAccess } = InviteAccountsService.prototype;
+      // Several modules have an instance of their own. The membership has ended by then, the company's user is still there.
+      const spy = jest
+        .spyOn(InviteAccountsService.prototype, 'remove')
+        .mockImplementationOnce(async function (
+          this: InviteAccountsService,
+          ...args
+        ) {
+          await removeAccess.apply(this, args);
+          expect(await membershipIn(second, someone)).toBeUndefined();
+          await add(someone, second, {
+            role_id: second.roles.admin,
+          }).expect(200);
+        });
+      await as(owner, second, http().delete(`/api/users/${id}`)).expect(200);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockRestore();
+
+      expect(await usersIn(second, someone)).toMatchObject([
+        { id, active: true, accepted: true, roleId: second.roles.admin },
+      ]);
+      expect(await membershipIn(second, someone)).toBeDefined();
+      const created = await createCustomer(await session(someone), second);
+      expect([200, 201]).toContain(created.status);
+
+      // Without that, the user is gone.
+      await as(owner, second, http().delete(`/api/users/${id}`)).expect(200);
+      expect(await usersIn(second, someone)).toEqual([]);
+      expect(await membershipIn(second, someone)).toBeUndefined();
+    });
+
+    it('deletes a user whom the company had deactivated', async () => {
+      const someone = await person([first, second]);
+      const id = someone.memberIds[1];
+      await as(owner, second, http().put(`/api/users/${id}/inactivate`)).expect(
+        200,
+      );
+      await as(owner, second, http().delete(`/api/users/${id}`)).expect(200);
+      expect(await usersIn(second, someone)).toEqual([]);
+    });
   });
 
   it('answers anybody else like an unknown route, and changes nothing', async () => {

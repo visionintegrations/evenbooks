@@ -96,9 +96,15 @@ export class DeleteUserService {
       tenantUser,
     } as ITenantUserDeletedPayload);
 
-    // Delete user from the storage.
+    // Delete user from the storage. Only while still deactivated, which the
+    // first step did for everybody: the system admin may have added the person
+    // to the company again since, and they use this row then.
     const deleted = await retryOnDeadlock(async () =>
-      this.tenantUserModel().query().findById(userId).delete(),
+      this.tenantUserModel()
+        .query()
+        .findById(userId)
+        .where({ active: false })
+        .delete(),
     );
     // Another request may have deleted them meanwhile, and told so.
     if (deleted) {
