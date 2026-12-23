@@ -38,10 +38,19 @@ export class DeleteUserService {
    * @param {number} userId - User id.
    */
   async deleteUser(userId: number): Promise<void> {
+    const member = await this.tenantUserModel()
+      .query()
+      .findById(userId)
+      .withGraphFetched('role');
+    // Only for an Admin: anybody else may still be accepting the invitation,
+    // which holds the company's row until it is done.
+    let login = this.adminLogin(member);
+
     // Evenbooks: read and deactivated under one lock. An invitation can't be
     // accepted after this, and the event below tells whether it was before. The
     // lock ends here: the next step locks accounts, and those go first.
-    const deactivate = () =>
+    // Null, with nothing changed, when it turns out to need the company's lock.
+    const deactivate = (locked: boolean) =>
       retryOnDeadlock(() =>
         this.uow.withTransaction(async (trx) => {
           // Retrieve user details or throw not found service error.
@@ -49,7 +58,14 @@ export class DeleteUserService {
             .query(trx)
             .findById(userId)
             .forUpdate()
+            .withGraphFetched('role')
             .throwIfNotFound();
+
+          // They may have become an Admin since the read without a lock.
+          if (!locked) {
+            login = this.adminLogin(user);
+            if (login) return null;
+          }
 
           // Validate the delete user should not be the last active user.
           if (user.isInviteAccepted) {
@@ -63,17 +79,16 @@ export class DeleteUserService {
           return user;
         }),
       );
-    const member = await this.tenantUserModel()
-      .query()
-      .findById(userId)
-      .withGraphFetched('role');
-    // Only for an Admin: anybody else may still be accepting the invitation,
-    // which holds the company's row until it is done.
-    const isAdmin = !!member?.inviteAcceptedAt && member.role?.slug === 'admin';
-    const tenantUser = await this.adminLock.whileAnotherAdminStays(
-      isAdmin ? member.systemUserId : null,
-      deactivate,
-    );
+    const deactivateAsNeeded = () => {
+      const locked = !!login;
+      return this.adminLock.whileAnotherAdminStays(login, () =>
+        deactivate(locked),
+      );
+    };
+    // The second time it has the lock, so it is never null.
+    const tenantUser =
+      (await deactivateAsNeeded()) ?? (await deactivateAsNeeded());
+
     // Triggers `onTenantUserDeleted` event. It throws if the system database
     // could not be changed.
     await this.eventEmitter.emitAsync(events.tenantUser.onDeleted, {
@@ -92,6 +107,12 @@ export class DeleteUserService {
         tenantUser,
       } as ITenantUserDeletedPayload);
     }
+  }
+
+  /** The login of somebody who joined and is an Admin; null for anybody else. */
+  private adminLogin(user?: TenantUser): number | null {
+    const isAdmin = !!user?.inviteAcceptedAt && user.role?.slug === 'admin';
+    return (isAdmin && user.systemUserId) || null;
   }
 
   /**
