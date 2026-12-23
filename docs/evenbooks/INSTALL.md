@@ -165,34 +165,40 @@ a way to accept. Their login has two-step sign-in or a passkey, and Evenbooks ha
 theirs. Whoever runs the server can solve it.
 
 1. Look the login up. This lists every login whose email is not proven yet, with its id, email, companies, whether it
-   is active, and whether it has two-step sign-in or a passkey. Invitations that nobody accepted yet are only counted:
+   is active, whether it has two-step sign-in or a passkey, whether a Google account is linked, and how many API keys
+   it has. Invitations that nobody accepted yet are only counted:
 
    ```bash
    docker compose exec server node packages/server/dist/cli.js users:email-proof
    ```
 
-2. Check with the person, by phone or face to face, that the email and the login are theirs and that they set up the
-   two-step sign-in or passkey on it. Don't rely on the invitation or on a message from an address you don't know.
+2. Check with the person, by phone or face to face, that the email and the login are theirs, and that they set up
+   everything on it: the two-step sign-in or passkey, the linked Google account and the API keys. Don't rely on the
+   invitation or on a message from an address you don't know.
 3. Then do one of these:
 
-   - **They can sign in.** Mark the email as proven. Try it without `--apply` first: it shows what would change and
-     saves nothing. After that they sign in as usual and accept the invitation.
+   - **They can sign in, and all of it is theirs.** Mark the email as proven. Try it without `--apply` first: it shows what would change and
+     saves nothing. After that they sign in as usual and accept the invitation. Their password, sessions and two-step
+     sign-in stay as they are; password reset links they haven't used stop working.
 
      ```bash
      docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com
      docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com --apply
      ```
 
-   - **They can't sign in any more, or the two-step sign-in or passkey isn't theirs.** Remove it. This also removes
-     their passkeys and recovery codes, signs them out everywhere and ends their API keys. After that the invitation
-     link lets them choose a new password.
+     A login with a linked Google account or API keys is refused. Once the person has confirmed that those are theirs,
+     add `--keep-access` to mark it and keep them.
+
+   - **They can't sign in any more, or something on the login isn't theirs.** Turn two-step sign-in off. This also
+     removes the passkeys and recovery codes, signs the login out everywhere and ends its API keys. After that the
+     invitation link lets them choose a new password, which also removes the linked Google account.
 
      ```bash
      docker compose exec server node packages/server/dist/cli.js users:two-factor:disable --email ann@example.com
      ```
 
 An invitation is valid for 24 hours, so send a new one if it has expired. Repeat `--email` to mark more logins at
-once. An email that has no login, or only an invitation, is reported and skipped, and the command then ends with an
+once. An email that has no login, only an invitation, or an inactive login is reported and skipped, and the command then ends with an
 error. Running it again changes nothing for logins that are already proven.
 
 ## 5. Set up file storage (once)

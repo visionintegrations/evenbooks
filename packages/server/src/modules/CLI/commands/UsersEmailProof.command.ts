@@ -4,6 +4,9 @@ import { ConfigService } from '@nestjs/config';
 import { Knex } from 'knex';
 import { BaseCommand } from './BaseCommand';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
+import { PasswordReset } from '@/modules/Auth/models/PasswordReset';
+import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
 import {
   onlyPendingInvites,
@@ -13,11 +16,15 @@ import {
 interface UsersEmailProofOptions {
   email?: string[];
   apply?: boolean;
+  keepAccess?: boolean;
 }
-type Login = Pick<SystemUser, 'id' | 'email' | 'active' | 'emailProvenAt'>;
+type Login = Pick<
+  SystemUser,
+  'id' | 'email' | 'active' | 'emailProvenAt' | 'googleId'
+>;
 
 /** Never the whole row: it has the password hash and the confirmation token. */
-const COLUMNS = ['id', 'email', 'active', 'emailProvenAt'];
+const COLUMNS = ['id', 'email', 'active', 'emailProvenAt', 'googleId'];
 
 /** People choose these texts, so they must not control the terminal. */
 const printable = (text: unknown) =>
@@ -28,6 +35,9 @@ const printable = (text: unknown) =>
  * and marks chosen ones as proven, for an operator who checked with the person.
  * It only shows what it would do unless `--apply` is given, and is safe to run
  * again. Run on the server only.
+ *
+ * The person keeps using the login as before: the password and the sessions
+ * stay. A Google link or API keys stay only if the operator says so.
  */
 @Injectable()
 @Command({
@@ -56,6 +66,15 @@ export class UsersEmailProofCommand extends BaseCommand {
     return true;
   }
 
+  @Option({
+    flags: '--keep-access',
+    description:
+      'Also mark logins with a linked Google account or API keys, which stay.',
+  })
+  parseKeepAccess(): boolean {
+    return true;
+  }
+
   async run(
     _passedParams: string[],
     options: UsersEmailProofOptions,
@@ -73,7 +92,7 @@ export class UsersEmailProofCommand extends BaseCommand {
 
     try {
       if (emails.length) {
-        const result = await this.mark(knex, emails, !!options.apply);
+        const result = await this.mark(knex, emails, options);
         skipped = result.skipped;
         summary = options.apply
           ? `${result.marked} login(s) marked as proven.`
@@ -111,43 +130,99 @@ export class UsersEmailProofCommand extends BaseCommand {
   private async mark(
     knex: Knex,
     emails: string[],
-    apply: boolean,
+    { apply, keepAccess }: UsersEmailProofOptions,
   ): Promise<{ marked: number; skipped: number }> {
     const chosen = new Map<number, Login>();
     let skipped = 0;
+    const skip = (email: string, reason: string) => {
+      this.log(`${printable(email)}: ${reason}, skipped.`);
+      skipped++;
+    };
 
     for (const email of emails) {
       const found = await this.find(knex, email);
 
       if (typeof found === 'string') {
-        this.log(`${printable(email)}: ${found}, skipped.`);
-        skipped++;
+        skip(email, found);
       } else if (found.emailProvenAt) {
         this.log(`${printable(email)}: already proven, nothing to do.`);
       } else {
         chosen.set(Number(found.id), found);
       }
     }
+    // Also those refused below, so the operator sees what they have.
     await this.print(knex, [...chosen.values()]);
-    if (!apply) return { marked: chosen.size, skipped };
 
     let marked = 0;
-    for (const { id, email } of chosen.values()) {
-      // Only if the login still has the email that the operator chose.
-      const saved = await SystemUser.query(knex)
-        .patch(emailProven())
-        .where('users.id', id)
-        .where('users.email', email)
-        .whereNull('users.emailProvenAt');
+    for (const login of chosen.values()) {
+      const refusal = apply
+        ? await this.save(knex, login, !!keepAccess)
+        : await this.refusal(knex, login, !!keepAccess);
 
-      if (saved) {
-        marked++;
-      } else {
-        this.log(`${printable(email)}: changed meanwhile, skipped.`);
-        skipped++;
-      }
+      if (refusal) skip(login.email, refusal);
+      else marked++;
     }
     return { marked, skipped };
+  }
+
+  /** Marks the login, or returns why not. Decides again under a lock. */
+  private save(
+    knex: Knex,
+    { id, email }: Login,
+    keepAccess: boolean,
+  ): Promise<string | null> {
+    return knex.transaction(
+      async (trx) => {
+        const login: Login | undefined = await SystemUser.query(trx)
+          .select(COLUMNS)
+          .findById(id)
+          .forUpdate();
+
+        if (!login || login.email !== email || login.emailProvenAt) {
+          return 'changed meanwhile';
+        }
+        const refusal = await this.refusal(trx, login, keepAccess);
+        if (refusal) return refusal;
+
+        await PasswordReset.query(trx).where({ email }).delete();
+        await SystemUser.query(trx).findById(id).patch(emailProven());
+        return null;
+      },
+      { isolationLevel: IsolationLevel.READ_COMMITTED },
+    );
+  }
+
+  /** Why this login must not be marked, if there is a reason. */
+  private async refusal(
+    knex: Knex,
+    login: Login,
+    keepAccess: boolean,
+  ): Promise<string | null> {
+    if (!login.active) return 'the login is inactive';
+    if (keepAccess) return null;
+
+    const keys = (await this.apiKeys(knex, [login.id])).length;
+    const extras = [
+      login.googleId && 'a linked Google account',
+      keys && `${keys} API key(s)`,
+    ].filter(Boolean);
+    return extras.length
+      ? `has ${extras.join(' and ')}, add --keep-access to keep that`
+      : null;
+  }
+
+  /** The API keys that still work; only whose they are. */
+  private async apiKeys(
+    knex: Knex,
+    userIds: number[],
+  ): Promise<Array<{ userId: number }>> {
+    return ApiKeyModel.query(knex)
+      .select('userId')
+      .whereIn('userId', userIds)
+      .whereNull('revokedAt')
+      .where((open) => {
+        open.whereNull('expiresAt').orWhere('expiresAt', '>', new Date());
+      });
   }
 
   /** The one login with exactly this email, or why there is none. */
@@ -199,7 +274,11 @@ export class UsersEmailProofCommand extends BaseCommand {
         .select('userId'),
     );
 
-    this.log('id | email | active | companies | second factor');
+    const keys = await this.apiKeys(knex, ids);
+
+    this.log(
+      'id | email | active | companies | second factor | Google | API keys',
+    );
     for (const login of logins) {
       const id = Number(login.id);
       const names = companies
@@ -220,6 +299,8 @@ export class UsersEmailProofCommand extends BaseCommand {
           login.active ? 'active' : 'inactive',
           names.join(', ') || 'no company',
           factors.join(', ') || 'no second factor',
+          login.googleId ? 'Google linked' : 'no Google link',
+          `${keys.filter(({ userId }) => Number(userId) === id).length} API key(s)`,
         ].join(' | '),
       );
     }
