@@ -81,6 +81,9 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
       'PUT /ob/system/people/:id/deactivate',
       'PUT /ob/system/people/:id/activate',
       'PUT /ob/system/people/:id/default-company',
+      'POST /ob/system/people/:id/companies',
+      'PUT /ob/system/people/:id/companies/:companyId',
+      'PUT /ob/system/people/:id/companies/:companyId/remove',
     ],
   ),
   // Company configuration that every member's screens read (no amounts).
@@ -278,6 +281,9 @@ export const REVIEWED_FOR_READ_ONLY: Record<string, string[]> = {
     'PUT /ob/system/people/:id/deactivate',
     'PUT /ob/system/people/:id/activate',
     'PUT /ob/system/people/:id/default-company',
+    'POST /ob/system/people/:id/companies',
+    'PUT /ob/system/people/:id/companies/:companyId',
+    'PUT /ob/system/people/:id/companies/:companyId/remove',
   ],
   'Own feedback and own assistant conversations; the tools only read': [
     'POST /ob/feedback',

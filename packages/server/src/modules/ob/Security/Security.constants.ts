@@ -35,6 +35,8 @@ export type ObAuthEventType =
   // management and the change of your own password. See
   // docs/evenbooks/design/m8-p5-users-profile.md §Audit events.
   | 'user_invited'
+  // Put in the company by the system admin, without an invitation.
+  | 'user_added'
   | 'user_invite_resent'
   | 'user_invite_cancelled'
   | 'user_role_changed'

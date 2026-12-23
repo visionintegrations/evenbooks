@@ -24,7 +24,7 @@ export interface SystemPersonAnswer {
 
 /** As it was sent: checked here, not by a DTO, so a refusal is recorded. */
 type Body = Record<string, unknown>;
-const fieldsOf = (body: unknown): Body => (body ?? {}) as Body;
+export const fieldsOf = (body: unknown): Body => (body ?? {}) as Body;
 
 /** Only for a change that writes to the system database alone. */
 const SYSTEM_ONLY = {

@@ -31,7 +31,45 @@ const REFUSALS = {
   ],
   COMPANY_NOT_READABLE: [
     HttpStatus.SERVICE_UNAVAILABLE,
-    'The database of a company cannot be read right now. Try again later.',
+    'The database of a company cannot be reached right now. Try again later.',
+  ],
+  COMPANY_SUSPENDED: [HttpStatus.CONFLICT, 'This company is suspended.'],
+  ROLE_NOT_FOUND: [
+    HttpStatus.NOT_FOUND,
+    'This company has no role with this id.',
+  ],
+  ALREADY_MEMBER: [
+    HttpStatus.CONFLICT,
+    'This person already belongs to this company.',
+  ],
+  NOT_A_MEMBER: [
+    HttpStatus.NOT_FOUND,
+    'This person does not belong to this company.',
+  ],
+  EMAIL_NOT_CONFIRMED: [
+    HttpStatus.CONFLICT,
+    'This person has not confirmed their email.',
+  ],
+  OWNER_CANNOT_BE_REMOVED: [
+    HttpStatus.CONFLICT,
+    'The company owner cannot be removed.',
+  ],
+  OWNER_MUST_STAY_ADMIN: [
+    HttpStatus.CONFLICT,
+    'The company owner is always an Admin.',
+  ],
+  CANNOT_DELETE_SELF: [HttpStatus.CONFLICT, 'You cannot remove yourself.'],
+  CANNOT_AUTHORIZED_USER_MUTATE_ROLE: [
+    HttpStatus.CONFLICT,
+    'You cannot change your own role.',
+  ],
+  USER_HAS_ASSOCIATED_TRANSACTIONS: [
+    HttpStatus.CONFLICT,
+    'Credit notes or vendor credits of the company refer to this person.',
+  ],
+  REMOVAL_NOT_FINISHED: [
+    HttpStatus.SERVICE_UNAVAILABLE,
+    'The person has no access any more, but is still in the user list of the company. Try again.',
   ],
   COMPANY_NOT_USABLE: [
     HttpStatus.CONFLICT,

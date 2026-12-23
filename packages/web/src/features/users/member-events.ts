@@ -5,6 +5,7 @@
  */
 export const MEMBER_EVENT_LABELS: Record<string, string> = {
   user_invited: 'Invited a user',
+  user_added: 'Added a user',
   user_invite_resent: 'Sent an invitation again',
   user_invite_cancelled: 'Cancelled an invitation',
   user_role_changed: 'Changed a user’s role',

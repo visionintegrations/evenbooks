@@ -71,6 +71,7 @@
   "action.changed": "Changed",
   "action.signed_out_everywhere": "Signed out everywhere",
   "action.invited": "Invited",
+  "action.added": "Added",
   "action.invite_resent": "Invite sent again",
   "action.invite_cancelled": "Invite cancelled",
   "action.role_changed": "Role changed",

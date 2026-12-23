@@ -1,6 +1,6 @@
 const ATTEMPTS = 4;
 
-const isDeadlock = (error: any): boolean =>
+export const isDeadlock = (error: any): boolean =>
   [error?.code, error?.nativeError?.code].includes('ER_LOCK_DEADLOCK');
 
 /**
