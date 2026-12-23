@@ -5,9 +5,11 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
+  useRouterState,
   redirect,
   useRouter,
 } from '@tanstack/react-router';
+import { WriteLockProvider } from '@/lib/write-lock';
 import { getSession, sameUser, useSession } from '@/lib/auth/session';
 import { accountStatus, requireReadyAccount } from '@/lib/auth/account-gate';
 import { safeGoogleErrorCode } from '@/lib/auth/google';
@@ -53,11 +55,21 @@ const rootRoute = createRootRoute({
   component: () => (
     <ShellStateProvider>
       <CompanyScope>
-        <Outlet />
+        <ScreenWriteLock />
       </CompanyScope>
     </ShellStateProvider>
   ),
 });
+
+/** The pages, with the actions the role can't take on this one switched off. */
+function ScreenWriteLock() {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  return (
+    <WriteLockProvider pathname={pathname}>
+      <Outlet />
+    </WriteLockProvider>
+  );
+}
 
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,

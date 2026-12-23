@@ -2,6 +2,7 @@
  * Settings → Expenses → Billable expenses (M7-3b): the on/off switch, the default markup and the income accounts
  * the invoice lines credit.
  */
+import { useSettingsAccess } from '@/lib/permissions';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -23,6 +24,7 @@ const incomeChoices = (accounts: Account[], keep: (string | null)[]) =>
 export function BillableSettingsSection() {
   const settings = useQuery(q.billableSettings());
   const accounts = useQuery(q.accounts());
+  const { accounting } = useSettingsAccess();
   if (settings.isError) return <LoadError error={settings.error} onRetry={() => void settings.refetch()} />;
   if (!settings.data) return <Loading label="Loading billable expense settings…" />;
   const s = settings.data;
@@ -48,7 +50,11 @@ export function BillableSettingsSection() {
         </>
       }
       editor={
-        accounts.data ? (close) => <BillableEditor s={s} accounts={accounts.data} close={close} /> : undefined
+        accounting
+          ? accounts.data
+            ? (close) => <BillableEditor s={s} accounts={accounts.data} close={close} />
+            : undefined
+          : undefined
       }
     />
   );

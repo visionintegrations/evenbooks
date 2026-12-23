@@ -12,6 +12,7 @@ import type { TeamRole, TeamUser } from '@/data/members/types';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { confirmDiscard, useSettingsDirty } from '@/features/settings/SettingsChrome';
 import { FieldError } from './parts';
+import { roleDescription } from './user-rules';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -101,8 +102,8 @@ export function InviteUserDialog({
                 </option>
               ))}
             </Select>
-            {chosenRole?.description ? (
-              <p className="mt-1 text-xs text-muted">{chosenRole.description}</p>
+            {chosenRole && roleDescription(chosenRole) ? (
+              <p className="mt-1 text-xs text-muted">{roleDescription(chosenRole)}</p>
             ) : null}
           </div>
           <p className="text-xs text-muted">
@@ -163,6 +164,7 @@ function EditUserForm({
   const [lastName, setLastName] = useState(user.lastName);
   const [roleId, setRoleId] = useState(user.roleId ?? roles[0]?.id ?? 0);
   const [touched, setTouched] = useState(false);
+  const chosenRole = roles.find((r) => r.id === roleId);
   const save = useMutation({
     mutationFn: () => membersDs().editUser(user.id, { firstName, lastName, email: user.email, roleId }),
     onSuccess: () => {
@@ -229,6 +231,9 @@ function EditUserForm({
             </option>
           ))}
         </Select>
+        {!roleLocked && chosenRole && roleDescription(chosenRole) ? (
+          <p className="mt-1 text-xs text-muted">{roleDescription(chosenRole)}</p>
+        ) : null}
         {roleLocked ? (
           <p className="mt-1 text-xs text-muted">The company owner always keeps the Admin role.</p>
         ) : null}

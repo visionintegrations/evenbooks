@@ -4,6 +4,7 @@
  * `preferred_inventory_account`); the item form reads them through `emptyProduct` (see
  * docs/evenbooks/design/m8-g39-item-default-accounts.md).
  */
+import { useSettingsAccess } from '@/lib/permissions';
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Label, Select } from '@/components/ui/input';
@@ -45,6 +46,7 @@ export const itemDefaultChoices = (accounts: Account[], types: string[], keep: s
 
 export function ProductsSettingsSection({ p }: { p: Preferences }) {
   const accounts = useQuery(q.accounts());
+  const { accounting } = useSettingsAccess();
   const name = (id: string | null) =>
     id ? (accounts.data?.find((a) => a.id === id)?.name ?? '') : 'Chosen automatically';
   return (
@@ -64,7 +66,7 @@ export function ProductsSettingsSection({ p }: { p: Preferences }) {
         </>
       }
       editor={
-        accounts.data
+        accounting && accounts.data
           ? (close) => <ItemDefaultsEditor p={p} accounts={accounts.data} close={close} />
           : undefined
       }

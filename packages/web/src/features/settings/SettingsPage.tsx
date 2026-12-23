@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCan, useSettingsAccess } from '@/lib/permissions';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -218,6 +219,7 @@ function CompanyTab() {
 }
 
 function CompanySections({ c }: { c: CompanySettings }) {
+  const { company: canEdit } = useSettingsAccess();
   return (
     <>
       <SettingsSection
@@ -230,13 +232,13 @@ function CompanySections({ c }: { c: CompanySettings }) {
             <SettingRow label="EIN / Tax ID">{c.taxNumber}</SettingRow>
           </>
         }
-        editor={(close) => <CompanyNameEditor c={c} close={close} />}
+        editor={canEdit ? (close) => <CompanyNameEditor c={c} close={close} /> : undefined}
       />
       <SettingsSection
         id="company-type"
         title="Company type"
         read={<SettingRow label="Industry">{c.industry}</SettingRow>}
-        editor={(close) => <IndustryEditor c={c} close={close} />}
+        editor={canEdit ? (close) => <IndustryEditor c={c} close={close} /> : undefined}
       />
       <SettingsSection
         id="company-contact"
@@ -248,7 +250,7 @@ function CompanySections({ c }: { c: CompanySettings }) {
             <UnavailableRow label="Website" />
           </>
         }
-        editor={(close) => <PhoneEditor c={c} close={close} />}
+        editor={canEdit ? (close) => <PhoneEditor c={c} close={close} /> : undefined}
       />
       <SettingsSection
         id="company-address"
@@ -259,7 +261,7 @@ function CompanySections({ c }: { c: CompanySettings }) {
             <SettingRow label="Country">{c.location}</SettingRow>
           </>
         }
-        editor={(close) => <AddressEditor c={c} close={close} />}
+        editor={canEdit ? (close) => <AddressEditor c={c} close={close} /> : undefined}
       />
     </>
   );
@@ -414,6 +416,7 @@ function SalesTab() {
 }
 
 function SalesSections({ p }: { p: Preferences }) {
+  const can = useCan();
   const caps = useQuery(q.capabilities());
   const terms = useQuery(q.paymentTerms());
   const termsOn = Boolean(caps.data?.customerProfiles);
@@ -428,7 +431,7 @@ function SalesSections({ p }: { p: Preferences }) {
             {termsOn ? (preferred?.name ?? 'None') : ''}
           </SettingRow>
         }
-        editor={termsOn ? (close) => <TermsEditor close={close} /> : undefined}
+        editor={termsOn && can('Customer', 'Edit') ? (close) => <TermsEditor close={close} /> : undefined}
         disabledNote={termsOn ? undefined : 'Needs payment terms on the server.'}
       />
       <SalesNumberingSection p={p} />
@@ -521,6 +524,7 @@ const accountChoices = (accounts: Account[], types: string[], keep: string | nul
     .sort((a, b) => a.name.localeCompare(b.name));
 
 function ExpensesSections({ p }: { p: Preferences }) {
+  const { accounting } = useSettingsAccess();
   const accounts = useQuery(q.accounts());
   const purchaseOrders = useQuery(q.purchaseOrdersEnabled()).data === true;
   const name = (id: string | null) =>
@@ -549,7 +553,7 @@ function ExpensesSections({ p }: { p: Preferences }) {
           </>
         }
         editor={
-          accounts.data
+          accounting && accounts.data
             ? (close) => <PaymentAccountsEditor p={p} accounts={accounts.data} close={close} />
             : undefined
         }
@@ -652,6 +656,7 @@ function AdvancedTab() {
 }
 
 function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
+  const access = useSettingsAccess();
   const dims = useQuery(q.dimensionSettings());
   const d = dims.data ?? null;
   const summary = d ? categoriesSummary(d) : null;
@@ -667,7 +672,7 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
             <SettingRow label="Accounting method">{accountingMethodLabel(p.accountingBasis)}</SettingRow>
           </>
         }
-        editor={(close) => <AccountingEditor p={p} close={close} />}
+        editor={access.accounting ? (close) => <AccountingEditor p={p} close={close} /> : undefined}
       />
       {/* B4: first month of fiscal year (audited, closing-date aware) and Close the books. */}
       <div className="border-b border-border px-5 [&>section:first-child]:border-t-0">
@@ -681,7 +686,7 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
             <SettingRow label="Enable account numbers">{accountNumbersLabel(p)}</SettingRow>
           </>
         }
-        editor={(close) => <AccountNumbersEditor p={p} close={close} />}
+        editor={access.accounting ? (close) => <AccountNumbersEditor p={p} close={close} /> : undefined}
       />
       <SettingsSection
         id="adv-categories"
@@ -692,7 +697,7 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
             <SettingRow label="Track locations">{summary?.locations ?? ''}</SettingRow>
           </>
         }
-        editor={d ? (close) => <CategoriesEditor d={d} close={close} /> : undefined}
+        editor={d && access.accounting ? (close) => <CategoriesEditor d={d} close={close} /> : undefined}
         disabledNote={
           dims.isPending ? undefined : d ? undefined : 'Needs class and location tracking on the server.'
         }
@@ -711,7 +716,7 @@ function AdvancedSections({ c, p }: { c: CompanySettings; p: Preferences }) {
             <UnavailableRow label="Sign me out if inactive for" />
           </>
         }
-        editor={(close) => <OtherPrefsEditor c={c} close={close} />}
+        editor={access.company ? (close) => <OtherPrefsEditor c={c} close={close} /> : undefined}
       />
       {/* M8b: require two-step, members' two-step status and reset, sign-in activity (administrators). */}
       <SecuritySettingsSections />

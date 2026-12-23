@@ -37,7 +37,7 @@ export interface TeamRole {
   slug: string;
   name: string;
   description: string;
-  /** Built-in (Admin, Staff): read-only. */
+  /** Built-in (Admin, Staff, Accountant, Read-only): can’t be changed. */
   predefined: boolean;
   permissions: RolePermission[];
 }
