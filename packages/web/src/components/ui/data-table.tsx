@@ -43,6 +43,8 @@ declare module '@tanstack/react-table' {
   interface ColumnMeta<TData, TValue> {
     align?: 'left' | 'right' | 'center';
     width?: string;
+    /** Classes for the column's header, filter and body cells (e.g. hiding it on a phone). */
+    className?: string;
     /** The column's filter control. Left out, it is chosen from the data (`inferFilterKind`). */
     filter?: FilterKind | false;
     /** The options of a choice filter when `data` is only one page: the values the server matches. */
@@ -115,6 +117,11 @@ export interface DataTableProps<T> {
    * that a page can total what is shown. Pass a stable function.
    */
   onFilteredIds?: (ids: string[] | null) => void;
+  /** Extra classes and test id of a body row. */
+  rowProps?: (row: T) => { className?: string; 'data-testid'?: string };
+  tableClassName?: string;
+  /** Told whether a column sort or column filter is in use. Pass a stable function. */
+  onViewChange?: (changed: boolean) => void;
   /** The capped lists `data` comes from. A notice says when sorting and filters cover only part of one. */
   caps?: ListCap[];
 }
@@ -146,6 +153,9 @@ export function DataTable<T>({
   columnFilters = true,
   onFilteredIds,
   caps,
+  rowProps,
+  tableClassName,
+  onViewChange,
 }: DataTableProps<T>) {
   const view = serverPage?.view;
   const [localSorting, setLocalSorting] = useState<SortingState>([]);
@@ -317,6 +327,10 @@ export function DataTable<T>({
   useEffect(() => {
     onFilteredIds?.(JSON.parse(matchIds) as string[] | null);
   }, [matchIds, onFilteredIds]);
+  const viewChanged = filtering || sorting.length > 0;
+  useEffect(() => {
+    onViewChange?.(viewChanged);
+  }, [viewChanged, onViewChange]);
   const clearFilters = () => {
     setFilters({});
     setUnselected(0);
@@ -496,7 +510,7 @@ export function DataTable<T>({
         </div>
       ) : null}
       <div ref={scrollRef} className="relative overflow-x-auto rounded-md border border-border bg-surface">
-        <table className="w-full border-collapse text-sm" aria-label={ariaLabel}>
+        <table className={cn('w-full border-collapse text-sm', tableClassName)} aria-label={ariaLabel}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id} className="border-b border-border bg-surface-2">
@@ -519,6 +533,7 @@ export function DataTable<T>({
                           : meta?.align === 'center'
                             ? 'text-center'
                             : 'text-left',
+                        meta?.className,
                       )}
                     >
                       {header.isPlaceholder ? null : canSort ? (
@@ -553,7 +568,7 @@ export function DataTable<T>({
                 )}
               >
                 {controls.map(([id, control]) => (
-                  <td key={id} className="px-2 py-1">
+                  <td key={id} className={cn('px-2 py-1', table.getColumn(id)?.columnDef.meta?.className)}>
                     {control}
                   </td>
                 ))}
@@ -571,6 +586,7 @@ export function DataTable<T>({
               table.getRowModel().rows.map((row) => (
                 <Fragment key={row.id}>
                   <tr
+                    data-testid={rowProps?.(row.original)['data-testid']}
                     data-state={row.getIsSelected() ? 'selected' : undefined}
                     onClick={
                       onRowClick
@@ -592,6 +608,7 @@ export function DataTable<T>({
                       'border-b border-border last:border-b-0 hover:bg-surface-hover data-[state=selected]:bg-primary-soft/60',
                       (onRowClick || renderExpanded) && 'cursor-pointer',
                       row.getIsExpanded() && 'bg-surface-2',
+                      rowProps?.(row.original).className,
                     )}
                   >
                     {row.getVisibleCells().map((cell) => {
@@ -607,6 +624,7 @@ export function DataTable<T>({
                               : meta?.align === 'center'
                                 ? 'text-center'
                                 : '',
+                            meta?.className,
                           )}
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
