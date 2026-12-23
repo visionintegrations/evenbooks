@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
@@ -15,6 +15,8 @@ type Company = Pick<TenantModel, 'id' | 'organizationId' | 'isReady'>;
  */
 @Injectable()
 export class MemberAccessService {
+  private readonly logger = new Logger(MemberAccessService.name);
+
   constructor(
     private readonly cls: ClsService,
     @Inject(TenantUser.name)
@@ -39,6 +41,11 @@ export class MemberAccessService {
     });
   }
 
+  async isInactiveIn(userId: number, organizationId: string): Promise<boolean> {
+    const tenant = await this.tenantModel.query().findOne({ organizationId });
+    return !!tenant && (await this.isInactive(userId, tenant));
+  }
+
   /** The ids of the companies that deactivated the user. */
   async findInactiveIds(
     userId: number,
@@ -52,9 +59,32 @@ export class MemberAccessService {
     );
   }
 
+  /**
+   * For a list of companies: one that can't be read is in neither set, so that
+   * it doesn't hide the others and nothing of it is shown.
+   */
+  async readAccess(
+    userId: number,
+    companies: Company[],
+  ): Promise<{ active: Set<number>; inactive: Set<number> }> {
+    const access = { active: new Set<number>(), inactive: new Set<number>() };
+    await Promise.all(
+      companies.map(async (company) => {
+        try {
+          const inactive = await this.isInactive(userId, company);
+          access[inactive ? 'inactive' : 'active'].add(Number(company.id));
+        } catch (error) {
+          this.logger.error(
+            `Could not read the access to company ${company.id}: ${(error as Error)?.message}`,
+          );
+        }
+      }),
+    );
+    return access;
+  }
+
   async assertActive(userId: number, organizationId: string): Promise<void> {
-    const tenant = await this.tenantModel.query().findOne({ organizationId });
-    if (tenant && (await this.isInactive(userId, tenant))) {
+    if (await this.isInactiveIn(userId, organizationId)) {
       throw new ServiceError(
         MEMBER_INACTIVE,
         'Your access to this company was deactivated. Contact its administrator.',

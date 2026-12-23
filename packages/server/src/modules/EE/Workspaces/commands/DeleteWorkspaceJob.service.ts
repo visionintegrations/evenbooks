@@ -15,6 +15,7 @@ import { WorkspacesError } from '../Workspaces.constants';
 import { CompanyDeletionService } from '@/modules/ob/CompanyDeletion/CompanyDeletion.service';
 import { withTimeout } from '@/modules/ob/CompanyDeletion/withTimeout';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 
 /** Evenbooks: the last attempt is about 2.5 minutes after the first. */
 export const DELETE_WORKSPACE_JOB_OPTIONS: JobsOptions = {
@@ -47,6 +48,8 @@ export class DeleteWorkspaceJobService {
     private readonly companyDeletion: CompanyDeletionService,
 
     private readonly tenantDBManager: TenantDBManager,
+
+    private readonly memberAccess: MemberAccessService,
   ) {}
 
   /**
@@ -89,8 +92,9 @@ export class DeleteWorkspaceJobService {
     if (!membership || membership.role !== 'owner') {
       throw new ServiceError(WorkspacesError.NOT_WORKSPACE_OWNER);
     }
-    // Evenbooks: the guard checks the company in the header, not this one.
+    // Evenbooks: the guards check the company in the header, not this one.
     await this.suspensions.assertTenantNotSuspended(tenant.id);
+    await this.memberAccess.assertActive(userId, organizationId);
 
     // Check if workspace is already being deleted.
     if (tenant.isDeleting) {

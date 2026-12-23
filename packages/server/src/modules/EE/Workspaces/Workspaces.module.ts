@@ -31,6 +31,7 @@ import { CompanyDeletionSweep } from '@/modules/ob/CompanyDeletion/CompanyDeleti
 import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
+import { ObMemberAccessModule } from '@/modules/ob/MemberAccess/MemberAccess.module';
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSu
     S3Module,
     AnalyticsCoreModule,
     ObTenantSuspensionModule,
+    ObMemberAccessModule,
   ],
   controllers: [WorkspacesController],
   providers: [

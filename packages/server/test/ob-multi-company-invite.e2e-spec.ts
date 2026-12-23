@@ -499,6 +499,41 @@ describe('One company changing a member of two (e2e)', () => {
     await withKey().expect(200);
   });
 
+  it('nor does another selected company open the way to it', async () => {
+    const person = await inBoth();
+    // An owner may do these to a company other than the selected one.
+    await knex()('user_tenants')
+      .where({ userId: person.userId, tenantId: first.tenantId })
+      .update({ role: 'owner' });
+    await setActive(first, person.tenantUserId, false);
+
+    const path = `/workspaces/${first.organizationId}`;
+    for (const send of [
+      () => http().put(`${path}/inactivate`),
+      () => http().put(`${path}/activate`),
+      () => http().delete(path),
+    ]) {
+      const res = await as(person.session, second, send());
+      expect([res.status, errorType(res)]).toEqual([403, 'MEMBER_INACTIVE']);
+    }
+    const tenant = await knex()('tenants').where({ id: first.tenantId });
+    expect(tenant[0].isInactive).toBeFalsy();
+    expect(tenant[0].isDeleting).toBeFalsy();
+
+    // It is listed, but nothing of its books is shown.
+    const list = await http()
+      .get('/workspaces')
+      .set('Authorization', `Bearer ${person.session}`)
+      .expect(200);
+    const row = (company: Company) =>
+      list.body.find((r: any) => r.organization_id === company.organizationId);
+    expect(row(first).is_access_deactivated).toBe(true);
+    expect(row(first).total_assets).toBeUndefined();
+    expect(row(first).formatted_total_assets).toBe('-');
+    expect(row(second).is_access_deactivated).toBe(false);
+    expect(row(second).formatted_total_assets).not.toBe('-');
+  });
+
   it('a company can not undo what another one decided', async () => {
     const person = await inBoth();
     await setActive(first, person.tenantUserId, false);

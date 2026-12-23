@@ -16,7 +16,12 @@ const suspensions = {
 
 describe('the company in the path', () => {
   const trx = {};
-  const build = (id: number, role = 'owner') => {
+  const build = (id: number, role = 'owner', deactivated = false) => {
+    const memberAccess = {
+      assertActive: async () => {
+        if (deactivated) throw new Error('MEMBER_INACTIVE');
+      },
+    } as any;
     const patch = jest.fn(async () => 1);
     const tenants = {
       query: () => ({
@@ -35,6 +40,7 @@ describe('the company in the path', () => {
       members,
       tenants,
       suspensions,
+      memberAccess,
     );
     const deletion = new DeleteWorkspaceJobService(
       members,
@@ -44,6 +50,7 @@ describe('the company in the path', () => {
       suspensions,
       { assertNoPaidSubscription: async () => {} } as any,
       { getDatabaseName: () => 'db' } as any,
+      memberAccess,
     );
     const actions = {
       inactivate: () => workspace.inactivateWorkspace(9, 'org'),
@@ -61,6 +68,17 @@ describe('the company in the path', () => {
     expect(queue.add).not.toHaveBeenCalled();
     expect(emitter.emitAsync).not.toHaveBeenCalled();
   });
+
+  it.each(ACTIONS)(
+    'refuses to %s one that deactivated them',
+    async (action) => {
+      const { actions, patch, queue, emitter } = build(2, 'owner', true);
+      await expect(actions[action]()).rejects.toThrow('MEMBER_INACTIVE');
+      expect(patch).not.toHaveBeenCalled();
+      expect(queue.add).not.toHaveBeenCalled();
+      expect(emitter.emitAsync).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(ACTIONS)('can %s another company', async (action) => {
     const { actions, patch } = build(2);
@@ -85,8 +103,8 @@ describe('the company in the path', () => {
 });
 
 describe('the list of companies', () => {
-  it('reads no totals and no logo of a suspended company', async () => {
-    const rows = [1, 2].map((id) => ({
+  it('reads nothing of a company that is closed to the user', async () => {
+    const rows = [1, 2, 3, 4].map((id) => ({
       tenantId: id,
       role: 'owner',
       tenant: {
@@ -116,15 +134,30 @@ describe('the list of companies', () => {
       {} as any,
       financials as any,
       suspensions,
+      // Company 3 deactivated them, and 4 can't be read.
+      {
+        readAccess: async (_id: number, companies: any[]) => {
+          expect(companies.map(({ id }) => id)).toEqual([2, 3, 4]);
+          return { active: new Set([2]), inactive: new Set([3]) };
+        },
+      } as any,
     );
     const presign = jest
       .spyOn(service as any, 'getPresignedUrl')
       .mockResolvedValue('https://example.com/logo');
 
     const list = await service.getWorkspaces(9);
-    expect(list.map((row) => [row.organizationId, row.isSuspended])).toEqual([
-      ['org-1', true],
-      ['org-2', false],
+    expect(
+      list.map((row) => [
+        row.organizationId,
+        row.isSuspended,
+        row.isAccessDeactivated,
+      ]),
+    ).toEqual([
+      ['org-1', true, false],
+      ['org-2', false, false],
+      ['org-3', false, true],
+      ['org-4', false, false],
     ]);
     expect(presign.mock.calls).toEqual([['logo-2']]);
     expect(financials.getTotals.mock.calls).toEqual([[['org-2']]]);
