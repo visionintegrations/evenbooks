@@ -8,6 +8,9 @@ import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { RegisterTenancyModel } from '@/modules/Tenancy/TenancyModels/Tenancy.module';
 import { AuditLog } from './models/AuditLog.model';
+import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
+import { ObAuthEvent } from '@/modules/ob/Security/models/ObAuthEvent.model';
+import { SecurityAuditEventsService } from '@/modules/ob/AuditTrail/SecurityAuditEvents.service';
 import { TenancyModule } from '@/modules/Tenancy/Tenancy.module';
 
 const models = [RegisterTenancyModel(AuditLog)];
@@ -18,6 +21,8 @@ const models = [RegisterTenancyModel(AuditLog)];
     AuditLogService,
     GetAuditLogsService,
     GetAuditLogFilterOptionsService,
+    InjectSystemModel(ObAuthEvent),
+    SecurityAuditEventsService,
     FinancialAuditLogSubscriber,
     AuthorizationGuard,
     PermissionGuard,

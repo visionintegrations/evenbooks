@@ -27,6 +27,8 @@ interface RawOption {
 
 interface RawAuditRow {
   id: number;
+  source?: 'books' | 'security';
+  userId?: number | null;
   userName?: string | null;
   userEmail?: string | null;
   action: string;
@@ -34,6 +36,7 @@ interface RawAuditRow {
   subjectId?: number | null;
   summary?: string | null;
   metadata?: Record<string, unknown> | null;
+  ip?: string | null;
   createdAt: string;
 }
 
@@ -69,8 +72,9 @@ export const mapOption = (o: RawOption): DimensionRow => ({
 });
 
 export const mapAuditRow = (r: RawAuditRow): AuditLogRow => ({
-  id: String(r.id),
+  id: `${r.source ?? 'books'}-${r.id}`,
   createdAt: r.createdAt,
+  userId: r.userId ?? null,
   userName: r.userName ?? '',
   userEmail: r.userEmail ?? '',
   action: r.action,
@@ -78,6 +82,7 @@ export const mapAuditRow = (r: RawAuditRow): AuditLogRow => ({
   subjectId: r.subjectId ?? null,
   summary: r.summary ?? '',
   metadata: r.metadata ?? null,
+  ip: r.ip ?? '',
 });
 
 const ACCEPT: Record<ExportFormat, string> = { csv: 'application/csv', xlsx: 'application/xlsx' };

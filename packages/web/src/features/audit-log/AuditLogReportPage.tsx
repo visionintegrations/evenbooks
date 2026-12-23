@@ -9,7 +9,15 @@ import { listsQ } from '@/data/lists/queries';
 import type { AuditLogQuery } from '@/data/lists/types';
 import { membersQ } from '@/data/members/queries';
 import { ApiError } from '@/lib/api/errors';
-import { defaultAuditQuery, formatWhen, optionLabel, pageCount, pageSummary } from './audit-log-model';
+import {
+  MAX_AUDIT_DEPTH,
+  defaultAuditQuery,
+  formatWhen,
+  optionLabel,
+  pageCount,
+  pageSummary,
+  userLabel,
+} from './audit-log-model';
 
 /**
  * Audit Log report (G28, design/m8-p9-small-items.md section 1): who did what to which record, newest first,
@@ -32,7 +40,8 @@ export function AuditLogReportPage() {
       </Link>
       <h1 className="mt-1 text-2xl font-semibold tracking-tight">Audit Log</h1>
       <p className="mt-1 text-sm text-muted">
-        Every change to your books, with who made it and when. Entries can’t be edited or removed.
+        Every change to your books, with who made it and when. Admins also see sign-ins and security events.
+        Entries can’t be edited or removed.
       </p>
 
       <div className="mt-4 flex flex-wrap items-end gap-3" role="search" aria-label="Audit log filters">
@@ -129,12 +138,13 @@ export function AuditLogReportPage() {
                 <th className="py-2 font-semibold">User</th>
                 <th className="py-2 font-semibold">Event</th>
                 <th className="py-2 font-semibold">Name</th>
+                <th className="py-2 font-semibold">IP address</th>
               </tr>
             </thead>
             <tbody>
               {logs.data.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-muted">
+                  <td colSpan={6} className="py-6 text-center text-muted">
                     No events match these filters.
                   </td>
                 </tr>
@@ -160,17 +170,18 @@ export function AuditLogReportPage() {
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap py-2">{formatWhen(r.createdAt)}</td>
-                      <td className="py-2">{r.userName || r.userEmail || 'System'}</td>
+                      <td className="py-2">{userLabel(r)}</td>
                       <td className="py-2">
                         {optionLabel(options.data?.subjects, r.subject)}{' '}
                         {optionLabel(options.data?.actions, r.action).toLowerCase()}
                       </td>
                       <td className="py-2">{r.summary}</td>
+                      <td className="break-all py-2 text-muted">{r.ip || '—'}</td>
                     </tr>
                     {open === r.id && r.metadata ? (
                       <tr className="border-b border-border bg-surface-hover/40">
                         <td />
-                        <td colSpan={4} className="py-2">
+                        <td colSpan={5} className="py-2">
                           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
                             {Object.entries(r.metadata).map(([k, v]) => (
                               <Fragment key={k}>
@@ -187,6 +198,12 @@ export function AuditLogReportPage() {
               )}
             </tbody>
           </table>
+          {logs.data.total > MAX_AUDIT_DEPTH ? (
+            <p className="mt-3 text-sm text-muted" data-testid="audit-depth">
+              Only the newest {MAX_AUDIT_DEPTH.toLocaleString('en-US')} events can be paged through. Narrow
+              the dates to see older ones.
+            </p>
+          ) : null}
           <div className="mt-3 flex items-center gap-3 text-sm">
             <span className="text-muted" data-testid="audit-summary">
               {pageSummary(logs.data.page, logs.data.pageSize, logs.data.total)}

@@ -78,6 +78,9 @@ describe('P9a engine calls (wire shape)', () => {
               data: [
                 {
                   id: 9,
+                  source: 'security',
+                  user_id: 40,
+                  ip: '203.0.113.7',
                   user_name: 'Robin Ash',
                   user_email: 'robin@example.test',
                   action: 'created',
@@ -103,7 +106,9 @@ describe('P9a engine calls (wire shape)', () => {
     });
     expect(page).toMatchObject({ total: 41, page: 2, pageSize: 20 });
     expect(page.rows[0]).toMatchObject({
-      id: '9',
+      id: 'security-9',
+      userId: 40,
+      ip: '203.0.113.7',
       userName: 'Robin Ash',
       subject: 'SaleInvoice',
       subjectId: 4,

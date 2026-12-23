@@ -53,7 +53,8 @@ export class ActivateAccount {
       }
 
       // Triggers `onAccountActivated` event.
-      this.eventEmitter.emitAsync(events.accounts.onActivated, {
+      // Evenbooks: awaited, so the audit row is written in this transaction.
+      await this.eventEmitter.emitAsync(events.accounts.onActivated, {
         accountId,
         activate,
         account: oldAccount,
