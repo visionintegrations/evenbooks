@@ -14,7 +14,7 @@ import { Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { memberKeys, membersQ } from '@/data/members/queries';
 import { membersDs } from '@/data/members/source';
-import type { TeamUser } from '@/data/members/types';
+import { isInvitePending, type TeamUser } from '@/data/members/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
 import { listMemberSecurity } from '@/lib/auth/two-step-api';
@@ -29,7 +29,12 @@ import {
   type Viewer,
 } from './user-rules';
 
-const STATUS_TONE = { active: 'positive', invited: 'info', inactive: 'neutral' } as const;
+const STATUS_TONE = {
+  active: 'positive',
+  invited: 'info',
+  'invite-expired': 'warning',
+  inactive: 'neutral',
+} as const;
 
 type Pending = { kind: MenuKind; user: TeamUser };
 
@@ -147,7 +152,7 @@ export function UsersTab({ viewer }: { viewer: Viewer }) {
               return (
                 <tr key={u.id} data-testid={`user-row-${u.email}`}>
                   <td className="px-4 py-2.5">
-                    <span className={u.status === 'invited' ? 'text-muted' : 'font-medium'}>
+                    <span className={isInvitePending(u.status) ? 'text-muted' : 'font-medium'}>
                       {displayName(u)}
                     </span>
                     {u.isOwner ? (
@@ -156,8 +161,10 @@ export function UsersTab({ viewer }: { viewer: Viewer }) {
                       </Badge>
                     ) : null}
                     {a.self ? <span className="ml-2 text-xs text-muted">(you)</span> : null}
-                    {u.status === 'invited' ? (
-                      <span className="block text-xs text-muted">Invitation sent</span>
+                    {isInvitePending(u.status) ? (
+                      <span className="block text-xs text-muted">
+                        {u.status === 'invited' ? 'Invitation sent' : 'The invitation link no longer works'}
+                      </span>
                     ) : null}
                   </td>
                   <td className="px-4 py-2.5">{u.email}</td>
@@ -166,7 +173,7 @@ export function UsersTab({ viewer }: { viewer: Viewer }) {
                     <Badge tone={STATUS_TONE[u.status]}>{STATUS_LABELS[u.status]}</Badge>
                   </td>
                   {twoStep ? (
-                    <td className="px-4 py-2.5">{u.status === 'invited' ? '' : on ? 'On' : 'Off'}</td>
+                    <td className="px-4 py-2.5">{isInvitePending(u.status) ? '' : on ? 'On' : 'Off'}</td>
                   ) : null}
                   <td className="px-4 py-2.5">
                     <div className="flex items-center justify-end gap-1">

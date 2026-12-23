@@ -122,6 +122,8 @@ export class GoogleAuthGuard extends AuthGuard('google') {
           ? (body as { errors?: Array<{ type?: string }> }).errors?.[0]?.type
           : undefined;
 
+      if (errorType === ERRORS.INVITATION_PENDING) return 'invitation_pending';
+
       return errorType === ERRORS.USER_INACTIVE
         ? 'account_inactive'
         : 'google_auth_failed';

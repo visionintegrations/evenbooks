@@ -31,13 +31,13 @@ import { RecurringInvoicesBootstrap } from './services/RecurringInvoicesBootstra
 import { ScanRecurringInvoices } from './services/ScanRecurringInvoices.service';
 import { RecurringInvoicesProcessor } from './processors/RecurringInvoices.processor';
 import { RECURRING_INVOICES_QUEUE } from './RecurringInvoice.types';
-import { InjectSystemModel } from '../System/SystemModels/SystemModels.module';
-import { UserTenant } from '../System/models/UserTenant.model';
+import { ObActingUserModule } from '@/modules/ob/ActingUser/ActingUser.module';
 
 @Module({
   imports: [
     TenancyModule,
     TenancyDatabaseModule,
+    ObActingUserModule,
     DynamicListModule,
     SaleInvoicesModule,
     PdfTemplatesModule,
@@ -50,7 +50,6 @@ import { UserTenant } from '../System/models/UserTenant.model';
   ],
   controllers: [RecurringInvoicesController],
   providers: [
-    InjectSystemModel(UserTenant),
     ItemsEntriesService,
     WarehousesSettings,
     BranchesSettingsService,

@@ -15,12 +15,14 @@ import { SaleInvoicesModule } from '../SaleInvoices/SaleInvoices.module';
 import { PaymentsReceivedModule } from '../PaymentReceived/PaymentsReceived.module';
 import { TenancyModule } from '../Tenancy/Tenancy.module';
 import { ObTenantSuspensionModule } from '@/modules/ob/TenantSuspension/TenantSuspension.module';
+import { ObActingUserModule } from '@/modules/ob/ActingUser/ActingUser.module';
 import { StripeInvoicePaymentReceiptRepository } from './repositories/StripeInvoicePaymentReceipt.repository';
 
 @Module({
   imports: [
     TenancyModule,
     ObTenantSuspensionModule,
+    ObActingUserModule,
     AccountsModule,
     PaymentsReceivedModule,
     forwardRef(() => SaleInvoicesModule),

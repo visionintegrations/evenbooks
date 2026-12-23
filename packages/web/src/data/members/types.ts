@@ -3,7 +3,11 @@
  * `data/types.ts` like the money seam, so parallel work on the shared data files doesn't conflict.
  */
 
-export type TeamUserStatus = 'active' | 'invited' | 'inactive';
+export type TeamUserStatus = 'active' | 'invited' | 'invite-expired' | 'inactive';
+
+/** The invitation was never accepted, whether or not its link still works. */
+export const isInvitePending = (status: TeamUserStatus) =>
+  status === 'invited' || status === 'invite-expired';
 
 /** One member of this company (`GET /api/users` row). `id` is the company's user id, `systemUserId` the sign-in account's. */
 export interface TeamUser {

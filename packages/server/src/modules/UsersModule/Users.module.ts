@@ -1,3 +1,4 @@
+import { InviteExpiryService } from '@/modules/ob/PendingInvites/InviteExpiry.service';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { BullBoardModule } from '@bull-board/nestjs';
@@ -47,6 +48,7 @@ const models = [InjectSystemModel(UserInvite), InjectSystemModel(UserTenant)];
   ],
   exports: [...models],
   providers: [
+    InviteExpiryService,
     ...models,
     InjectSystemModel(ApiKeyModel),
     ActivateUserService,

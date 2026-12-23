@@ -109,7 +109,7 @@ const refundStub = (
 
 const build = (opts: {
   route?: unknown;
-  owner?: unknown;
+  actAs?: jest.Mock;
   tenantQuery?: () => unknown;
   createPayment?: () => Promise<unknown>;
   /** M7c: the verified event (null = verified but not acted on). */
@@ -132,6 +132,7 @@ const build = (opts: {
   const intentCalls: Call[] = [];
   const trxs: number[] = [];
   const cls = { set: jest.fn() };
+  const actAs = opts.actAs ?? jest.fn(() => Promise.resolve());
   const uow = {
     withTransaction: jest.fn(async (work: (t: unknown) => unknown) => {
       trxs.push(trxs.length + 1);
@@ -260,14 +261,12 @@ const build = (opts: {
         opts.tenantQuery ??
         (() => chain({ id: 1, organizationId: 'org-1' }, [])),
     } as any,
-    {
-      query: () => chain('owner' in opts ? opts.owner : { id: 11 }, []),
-    } as any,
+    { actAs } as any,
     { hold: () => Promise.resolve(false) } as any,
   );
   return {
     s,
-    cls,
+    actAs,
     uow,
     voids,
     eventCalls,
@@ -321,16 +320,17 @@ describe('PaymentSettlementService review fixes', () => {
   });
 
   it('refuses to act when the organization has no active user', async () => {
-    const { s, uow } = build({ owner: undefined });
+    const { s, uow } = build({
+      actAs: jest.fn().mockRejectedValue(new Error('no active user')),
+    });
     await expect(webhook(s)).rejects.toThrow(/no active user/i);
     expect(uow.withTransaction).not.toHaveBeenCalled();
   });
 
-  it('switches CLS to the tenant and its owner', async () => {
-    const { s, cls } = build({});
+  it('acts as a user of the company of the checkout', async () => {
+    const { s, actAs } = build({});
     await webhook(s);
-    expect(cls.set).toHaveBeenCalledWith('organizationId', 'org-1');
-    expect(cls.set).toHaveBeenCalledWith('userId', 11);
+    expect(actAs).toHaveBeenCalledWith({ id: 1, organizationId: 'org-1' });
   });
 
   it('an engine refusal to post records a flagged event and a needs-review intent, and answers 2xx', async () => {
