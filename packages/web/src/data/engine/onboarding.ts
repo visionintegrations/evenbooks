@@ -10,6 +10,7 @@ import type {
   BuildJobState,
   BuildJobStatus,
   BuildOrganizationInput,
+  InviteAcceptMode,
   InviteCheck,
   OrganizationStatus,
   SignupInput,
@@ -76,11 +77,32 @@ export async function resetPassword(token: string, password: string): Promise<vo
 }
 
 export async function checkInvite(token: string): Promise<InviteCheck> {
-  const raw = await publicRequest<{ inviteToken?: { email?: string }; orgName?: string | null }>(
-    'GET',
-    `/api/invite/check/${seg(token)}`,
-  );
-  return { email: raw?.inviteToken?.email ?? '', organizationName: raw?.orgName ?? '' };
+  const raw = await publicRequest<{
+    inviteToken?: { email?: string };
+    orgName?: string | null;
+    acceptMode?: InviteAcceptMode;
+  }>('GET', `/api/invite/check/${seg(token)}`);
+  return {
+    email: raw?.inviteToken?.email ?? '',
+    organizationName: raw?.orgName ?? '',
+    acceptMode: raw?.acceptMode ?? 'new_account',
+  };
+}
+
+/** Joins the company as the signed-in user. Returns the company to switch to. */
+export async function joinInvite(token: string): Promise<string> {
+  const raw = await request<{ organizationId: string }>('POST', '/api/invite/join/{token}', {
+    path: { token },
+  });
+  return String(raw.organizationId);
+}
+
+/** Joins with an existing account after setting a new password for it. Returns the company. */
+export async function claimInvite(token: string, password: string): Promise<string> {
+  const raw = await publicRequest<{ organizationId: string }>('POST', `/api/invite/claim/${seg(token)}`, {
+    password,
+  });
+  return String(raw.organizationId);
 }
 
 export async function acceptInvite(token: string, input: AcceptInviteInput): Promise<void> {

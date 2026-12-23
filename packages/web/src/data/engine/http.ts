@@ -15,6 +15,7 @@ import { camelize } from '@/lib/api/normalize';
 import { withClassicDefaults } from './classic-features';
 
 export type ObPath =
+  | '/api/invite/join/{token}'
   | '/api/ob/payment-terms'
   | '/api/ob/payment-terms/{id}'
   | '/api/ob/customers/{id}/profile'

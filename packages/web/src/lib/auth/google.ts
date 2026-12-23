@@ -7,6 +7,7 @@
  * (`#challenge_token=&purpose=&expires_in=&methods=a,b&default_method=`) in the URL fragment, or to
  * `GOOGLE_AUTH_FAILURE_REDIRECT_URL?error=<code>` when sign-in fails.
  */
+import { inviteReturnPath } from './return-path';
 import type { Session } from './session';
 import type { SigninChallenge } from './two-step';
 
@@ -77,14 +78,28 @@ const PENDING_KEY = 'evenbooks.google-signin';
 export const PENDING_MAX_AGE_MS = 10 * 60 * 1000;
 export const NOT_STARTED_ERROR = 'google_signin_not_started';
 
-export function markGoogleSigninStarted(now = Date.now()): void {
+export function markGoogleSigninStarted(now = Date.now(), returnTo?: string): void {
   const bytes = new Uint8Array(16);
   globalThis.crypto.getRandomValues(bytes);
   const id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   try {
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ id, at: now }));
+    sessionStorage.setItem(
+      PENDING_KEY,
+      JSON.stringify({ id, at: now, returnTo: inviteReturnPath(returnTo) }),
+    );
   } catch {
     /* ignore */
+  }
+}
+
+/** The invitation page the pending Google sign-in was started from, if any. Read before it is taken. */
+export function googleReturnPath(): string | undefined {
+  try {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    const marker = raw ? (JSON.parse(raw) as { returnTo?: unknown }) : null;
+    return inviteReturnPath(marker?.returnTo) ?? undefined;
+  } catch {
+    return undefined;
   }
 }
 

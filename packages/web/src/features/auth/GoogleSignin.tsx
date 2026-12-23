@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
 export const GOOGLE_START_PATH = '/api/auth/google';
 
 /** "Sign in with Google": only when the engine reports Google on; hidden while that loads or if it fails. */
-export function GoogleSigninButton({ className }: { className?: string }) {
+export function GoogleSigninButton({ className, returnTo }: { className?: string; returnTo?: string }) {
   // Same query key as the sign-in and sign-up pages, so the answer is shared.
   const meta = useQuery({ queryKey: ['auth-meta'], queryFn: authMeta, staleTime: 60_000 });
   if (!meta.data?.googleEnabled) return null;
@@ -20,7 +20,7 @@ export function GoogleSigninButton({ className }: { className?: string }) {
     <a
       href={GOOGLE_START_PATH}
       // The callback page finishes only a sign-in this tab started.
-      onClick={() => markGoogleSigninStarted()}
+      onClick={() => markGoogleSigninStarted(Date.now(), returnTo)}
       className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full', className)}
     >
       Sign in with Google

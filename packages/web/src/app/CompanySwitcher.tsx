@@ -50,7 +50,7 @@ export function useCompanies() {
   const settings = useQuery({ ...q.companySettings(), enabled: !sample && !current });
   const currentName = current?.name || settings.data?.name || 'Your company';
   const open = (id: string) => {
-    if (id === currentId) return;
+    if (id === currentId || companies.find((c) => c.id === id)?.accessDeactivated) return;
     if (sample) setSampleCurrent(id);
     else if (!switchCompany(id)) return;
     void navigate({ to: '/dashboard' });
@@ -86,11 +86,13 @@ export function CompanySwitcher() {
         {companies.map((o) => (
           <DropdownMenuItem
             key={o.id}
+            disabled={o.accessDeactivated}
             onSelect={() => open(o.id)}
             aria-current={o.id === currentId || undefined}
           >
             <Building2 />
             <span className="flex-1">{o.name}</span>
+            {o.accessDeactivated ? <span className="text-xs text-subtle">Not available</span> : null}
             {o.id === currentId ? <Check className="!text-primary" aria-label="Open now" /> : null}
           </DropdownMenuItem>
         ))}
