@@ -4,6 +4,7 @@
  * (`sales_invoices`, `sales_estimates`, `sales_receipts`, `credit_note`); the new-form screens read them through
  * `nextDocNumber` and `defaultDocMessage`.
  */
+import { useSettingsAccess } from '@/lib/permissions';
 import { Fragment, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -62,6 +63,7 @@ function Field({
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function SalesNumberingSection({ p }: { p: Preferences }) {
+  const { accounting } = useSettingsAccess();
   return (
     <SettingsSection
       id="sales-numbers"
@@ -75,7 +77,7 @@ export function SalesNumberingSection({ p }: { p: Preferences }) {
           ))}
         </>
       }
-      editor={(close) => <NumberingEditor p={p} close={close} />}
+      editor={accounting ? (close) => <NumberingEditor p={p} close={close} /> : undefined}
     />
   );
 }
@@ -160,6 +162,7 @@ function NumberingEditor({ p, close }: { p: Preferences; close: () => void }) {
 }
 
 export function SalesMessagesSection({ p }: { p: Preferences }) {
+  const { accounting } = useSettingsAccess();
   return (
     <SettingsSection
       id="sales-messages"
@@ -177,7 +180,7 @@ export function SalesMessagesSection({ p }: { p: Preferences }) {
           })}
         </>
       }
-      editor={(close) => <MessagesEditor p={p} close={close} />}
+      editor={accounting ? (close) => <MessagesEditor p={p} close={close} /> : undefined}
     />
   );
 }

@@ -1,7 +1,7 @@
 /**
  * Settings → Expenses → Mileage: the standard mileage rate table (each rate in force from a date, up to four
  * decimals, kept exact) and the billable rate per mile with its income account. Rates need Mileage Manage to
- * edit; the billable settings need Preferences Mutate, as the engine checks.
+ * edit; the billable settings need the accounting settings permission, as the engine checks.
  */
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';

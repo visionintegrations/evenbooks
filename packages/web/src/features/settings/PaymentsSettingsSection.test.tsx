@@ -32,6 +32,7 @@ const SETTINGS: PaymentSettings = {
 vi.mock('@/data/use-sample-data', () => ({ useIsSampleData: () => sample }));
 vi.mock('@/data/queries', () => ({
   q: {
+    abilities: () => queryOptions({ queryKey: ['abilities'], queryFn: async () => null }),
     accounts: () =>
       queryOptions({
         queryKey: ['accounts'],

@@ -33,7 +33,7 @@ describe('<AccountingSettingsSection /> on sample data', () => {
     const user = userEvent.setup();
     renderSection();
     expect(await screen.findByText('January')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit First month of fiscal year' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit First month of fiscal year' }));
     await user.selectOptions(screen.getByRole('combobox', { name: 'First month of fiscal year' }), 'April');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(async () => expect((await mockSource.fiscalYear()).startMonth).toBe(4));
@@ -45,7 +45,7 @@ describe('<AccountingSettingsSection /> on sample data', () => {
     await mockSource.saveClosingDate({ closingDate: '2025-12-31', mode: 'warn' });
     renderSection();
     expect(await screen.findByText(/Closed through/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit First month of fiscal year' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit First month of fiscal year' }));
     expect(screen.queryByText(/books are closed through/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'First month of fiscal year' }), 'April');
     expect(screen.getByRole('alert')).toHaveTextContent(
@@ -59,7 +59,7 @@ describe('<AccountingSettingsSection /> on sample data', () => {
     const user = userEvent.setup();
     renderSection();
     expect(await screen.findByText('Off')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Edit Close the books' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Close the books' }));
     await user.click(screen.getByRole('checkbox', { name: 'Close the books' }));
     await user.type(screen.getByLabelText('Closing date'), '2025-12-31');
     await user.click(screen.getByLabelText(/ask for the closing-date password/));
@@ -118,7 +118,7 @@ describe('unsaved edits in the Close-the-books editor', () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await renderInChrome();
-    await user.click(screen.getByRole('button', { name: 'Edit Close the books' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Close the books' }));
     const box = screen.getByRole('checkbox', { name: 'Close the books' });
     await user.click(box);
     await user.click(box);
@@ -131,7 +131,7 @@ describe('unsaved edits in the Close-the-books editor', () => {
     const user = userEvent.setup();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await renderInChrome();
-    await user.click(screen.getByRole('button', { name: 'Edit Close the books' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit Close the books' }));
     await user.click(screen.getByRole('checkbox', { name: 'Close the books' }));
     await user.click(screen.getByRole('button', { name: 'Close settings' }));
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));

@@ -14,7 +14,7 @@ import type { DimensionKind, DimensionRow } from '@/data/lists/types';
 import { q } from '@/data/queries';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
-import { useCan } from '@/lib/permissions';
+import { settingsAccess, useCan, useSettingsAccess } from '@/lib/permissions';
 import { dimensionTabs, type DimensionTab } from './dimension-model';
 
 /**
@@ -64,7 +64,7 @@ function TrackingOff({ tab }: { tab: DimensionTab }) {
         {tab.kind === 'class' ? 'Class' : `${tab.singular}`} tracking is off for this company, so there is no
         list to manage yet.
       </p>
-      {can('Preferences', 'Mutate') ? (
+      {settingsAccess(can).accounting ? (
         <Link
           to="/settings"
           search={{ tab: 'advanced' }}
@@ -86,7 +86,7 @@ function OptionList({ tab }: { tab: DimensionTab }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [error, setError] = useState<string | null>(null);
   const list = useQuery(listsQ.dimensionOptions(tab.kind, showInactive));
-  const canEdit = useCan()('Preferences', 'Mutate');
+  const canEdit = useSettingsAccess().accounting;
   const qc = useQueryClient();
   const toast = useToast();
 

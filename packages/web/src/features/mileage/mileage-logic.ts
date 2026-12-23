@@ -4,7 +4,7 @@
  * integers (lib/scaled.ts); nothing here does float maths on them.
  */
 import { ApiError } from '@/lib/api/errors';
-import type { Can } from '@/lib/permissions';
+import { settingsAccess, type Can } from '@/lib/permissions';
 import { deductionCents, formatScaled, milesInputText, parseScaled } from '@/lib/scaled';
 import type {
   MileageRate,
@@ -26,12 +26,12 @@ export const PURPOSE_LABEL: Record<TripPurposeType, string> = {
 /** Trips shown per page (the engine allows up to 500). */
 export const TRIPS_PAGE_SIZE = 50;
 
-/** What the role may do (engine subject `Mileage`; settings edits need Preferences Mutate). */
+/** What the role may do (engine subject `Mileage`; settings edits need the accounting settings permission). */
 export function mileageAbilities(can: Can) {
   return {
     view: can('Mileage', 'View'),
     manage: can('Mileage', 'Manage'),
-    editSettings: can('Preferences', 'Mutate'),
+    editSettings: settingsAccess(can).accounting,
   };
 }
 

@@ -3,6 +3,7 @@
  * methods new invoices offer, partial payments and how long shared links work. Needs the engine; sample sessions
  * see a note instead.
  */
+import { useSettingsAccess } from '@/lib/permissions';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,7 @@ function PaymentsSettingsLoader() {
 }
 
 function PaymentsSettingsForm({ s }: { s: PaymentSettings }) {
+  const { company: canEdit } = useSettingsAccess();
   const accounts = useQuery(q.accounts());
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -189,9 +191,13 @@ function PaymentsSettingsForm({ s }: { s: PaymentSettings }) {
       </section>
 
       <FormAlert>{error}</FormAlert>
-      <Button variant="primary" disabled={busy} onClick={() => void save()}>
-        Save
-      </Button>
+      {canEdit ? (
+        <Button variant="primary" disabled={busy} onClick={() => void save()}>
+          Save
+        </Button>
+      ) : (
+        <p className="text-sm text-muted">Your role can see these settings but not change them.</p>
+      )}
     </div>
   );
 }
