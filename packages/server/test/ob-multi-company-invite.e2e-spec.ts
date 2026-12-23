@@ -756,11 +756,15 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
 
   /** The acceptance ends with an error after every step was done. */
   const failAtTheEnd = (saved: boolean) => {
-    const accounts = app.get(InviteAccountsService, { strict: false });
-    const transaction = accounts.transaction.bind(accounts);
+    // More than one module provides the service, so mock all its instances.
+    const accounts = InviteAccountsService.prototype;
+    const transaction = accounts.transaction;
     const lost = () => new Error('The connection was lost.');
-    jest.spyOn(accounts, 'transaction').mockImplementationOnce(async (work) => {
-      await transaction(async (trx: Knex.Transaction) => {
+    jest.spyOn(accounts, 'transaction').mockImplementationOnce(async function (
+      this: InviteAccountsService,
+      work,
+    ) {
+      await transaction.call(this, async (trx: Knex.Transaction) => {
         await work(trx);
         if (!saved) throw lost();
       });
@@ -836,7 +840,7 @@ describe('Removing somebody when a step fails (e2e)', () => {
       await join(token, person.session).expect(200);
     }
     jest
-      .spyOn(app.get(InviteAccountsService, { strict: false }), 'remove')
+      .spyOn(InviteAccountsService.prototype, 'remove')
       .mockRejectedValueOnce(new Error('The database cannot be reached.'));
 
     const failed = await asOwner(
