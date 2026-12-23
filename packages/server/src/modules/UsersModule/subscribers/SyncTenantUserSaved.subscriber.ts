@@ -77,7 +77,7 @@ export class SyncTenantUserMutateSubscriber {
     if (!companies.length) {
       // The link sent to the old email must not let its reader in.
       if (oldTenantUser.email !== tenantUser.email) {
-        await this.inviteAccounts.revoke(tenantId, oldTenantUser);
+        await this.inviteAccounts.remove(tenantId, oldTenantUser);
       }
       return;
     }
@@ -130,7 +130,7 @@ export class SyncTenantUserMutateSubscriber {
       tenantUser.systemUserId,
     );
     if (!companies.length) {
-      await this.inviteAccounts.revoke(tenantId, tenantUser);
+      await this.inviteAccounts.remove(tenantId, tenantUser);
       return;
     }
     if (companies.length > 1) {

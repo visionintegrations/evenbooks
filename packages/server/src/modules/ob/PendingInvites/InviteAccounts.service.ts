@@ -1,8 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Knex } from 'knex';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
+import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
+import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { UserInvite } from '@/modules/UsersModule/models/InviteUser.model';
+import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
+import { insertPendingAccount, moveOtherInvites } from './pendingAccounts';
 import {
   InvitedPerson,
   invitesOf,
@@ -11,9 +17,16 @@ import {
 } from './pendingInvites';
 
 /**
- * Evenbooks: which account an invitation leads to. An email has one account,
- * whichever companies invite it: an invitation points at the account that
- * exists, or at one unaccepted row that every inviting company shares.
+ * Evenbooks: which account an invitation leads to, and what happens to it when
+ * a company takes the invitation back or removes the person.
+ *
+ * An email has one account, whichever companies invite it: an invitation points
+ * at the account that exists, or at one unaccepted row that every inviting
+ * company shares.
+ *
+ * Inviting, accepting and removing the same person wait for each other on the
+ * rows of their accounts. Every path locks those first, in the order of their
+ * id, and touches invitations and memberships only after that.
  */
 @Injectable()
 export class InviteAccountsService {
@@ -24,9 +37,28 @@ export class InviteAccountsService {
     @Inject(UserInvite.name)
     private readonly inviteModel: typeof UserInvite,
 
+    @Inject(UserTenant.name)
+    private readonly userTenantModel: typeof UserTenant,
+
+    @Inject(ApiKeyModel.name)
+    private readonly apiKeyModel: typeof ApiKeyModel,
+
+    @Inject(TenantUser.name)
+    private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
+
     @Inject(SystemKnexConnection)
     private readonly systemKnex: Knex,
   ) {}
+
+  /**
+   * Each read sees what others have saved by then, so what is read after
+   * waiting for a lock is current. It also locks no gaps between rows.
+   */
+  transaction<T>(work: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
+    return this.systemKnex.transaction(work, {
+      isolationLevel: IsolationLevel.READ_COMMITTED,
+    });
+  }
 
   /** Replaces the company's invitation of this person with a new one. */
   async issue(
@@ -34,22 +66,9 @@ export class InviteAccountsService {
     person: InvitedPerson,
     token: string,
   ): Promise<UserInvite> {
-    return this.systemKnex.transaction(async (trx) => {
-      // Deleted by id: a delete that finds nothing would lock the gap, and two
-      // companies inviting at the same moment could then block each other.
-      const old = await this.inviteModel
-        .query(trx)
-        .modify(invitesOf, tenantId, person);
-      if (old.length) {
-        await this.inviteModel
-          .query(trx)
-          .whereIn(
-            'id',
-            old.map(({ id }) => id),
-          )
-          .delete();
-      }
+    return this.transaction(async (trx) => {
       const userId = await this.accountToInvite(tenantId, person.email, trx);
+      await this.deleteInvites(tenantId, person, trx);
 
       return this.inviteModel
         .query(trx)
@@ -57,19 +76,35 @@ export class InviteAccountsService {
     });
   }
 
-  /**
-   * The account an invitation leads to, if there is one. Locks every row with
-   * the invited email, so two invitations can't both become its account.
-   */
+  /** Locks every account with the email, and the given ones. */
+  async lockAccounts(
+    email: string,
+    userIds: Array<number | null | undefined>,
+    trx: Knex.Transaction,
+  ): Promise<SystemUser[]> {
+    // Found without a lock and locked by id, so the order is always the same.
+    const found = await this.systemUserModel
+      .query(trx)
+      .select('id')
+      .where({ email })
+      .orWhereIn('id', userIds.filter(Boolean));
+    if (!found.length) return [];
+
+    return this.systemUserModel
+      .query(trx)
+      .whereIn(
+        'id',
+        found.map(({ id }) => id),
+      )
+      .orderBy('id')
+      .forUpdate();
+  }
+
+  /** The account an invitation leads to, if there is one. */
   async findLogin(
     invite: Pick<UserInvite, 'userId' | 'email'>,
     trx?: Knex.Transaction,
   ): Promise<SystemUser | undefined> {
-    if (trx) {
-      const lock = () => this.systemUserModel.query(trx).forUpdate();
-      await lock().where({ email: invite.email }).orderBy('id');
-      await lock().findById(invite.userId);
-    }
     const logins = () =>
       this.systemUserModel.query(trx).modify(withoutPendingInvites);
 
@@ -80,54 +115,154 @@ export class InviteAccountsService {
     );
   }
 
+  /** Deletes the company's invitations of this person; returns how many. */
+  async deleteInvites(
+    tenantId: number,
+    person: InvitedPerson,
+    trx: Knex.Transaction,
+  ): Promise<number> {
+    const invites = await this.inviteModel
+      .query(trx)
+      .select('id')
+      .modify(invitesOf, tenantId, person);
+    if (!invites.length) return 0;
+
+    // By id, so that no row of anybody else is locked on the way.
+    return this.inviteModel
+      .query(trx)
+      .whereIn(
+        'id',
+        invites.map(({ id }) => id),
+      )
+      .delete();
+  }
+
   /**
-   * Takes back the company's invitation of this person. The account stays; only
-   * a row that nobody ever used, and no other company invited, goes with it.
+   * Takes back the company's invitation of this person, and ends their
+   * membership unless the company still has a user for them. Runs in the context
+   * of the company, after it changed its own users table.
+   *
+   * The account stays as long as it is in a company. One that is in none any
+   * more, or that nobody ever used, goes; what other companies sent it stays.
    */
-  async revoke(tenantId: number, person: InvitedPerson): Promise<void> {
-    await this.systemKnex.transaction(async (trx) => {
+  async remove(tenantId: number, person: InvitedPerson): Promise<void> {
+    await this.transaction(async (trx) => {
       const invites = await this.inviteModel
         .query(trx)
-        .modify(invitesOf, tenantId, person)
-        .forUpdate();
-      const userIds = invites.map(({ userId }) => userId);
-      if (person.systemUserId) userIds.push(person.systemUserId);
-      if (!userIds.length) return;
+        .modify(invitesOf, tenantId, person);
+      // Somebody who is accepting right now is done after this, or refused.
+      const accounts = await this.lockAccounts(
+        person.email,
+        [...invites.map(({ userId }) => userId), person.systemUserId],
+        trx,
+      );
+      await this.deleteInvites(tenantId, person, trx);
+      const left = await this.endMemberships(tenantId, accounts, trx);
+      const unused = await this.findUnused(accounts, trx);
 
-      // Another company that invites them now waits for this, or is seen below.
-      await this.systemUserModel
-        .query(trx)
-        .select('id')
-        .whereIn('id', userIds)
-        .orderBy('id')
-        .forUpdate();
-      await this.inviteModel
-        .query(trx)
-        .modify(invitesOf, tenantId, person)
-        .delete();
-      const invitedElsewhere = await this.inviteModel
-        .query(trx)
-        .whereIn('userId', userIds)
-        .forUpdate();
-      const unused = await this.systemUserModel
-        .query(trx)
-        .select('id')
-        .whereIn('id', userIds)
-        .whereNotIn(
-          'id',
-          invitedElsewhere.map(({ userId }) => userId),
-        )
-        .whereNull('password')
-        .whereNull('googleId')
-        .modify(onlyPendingInvites);
-      await this.systemUserModel
-        .query(trx)
-        .whereIn(
-          'id',
-          unused.map(({ id }) => id),
-        )
-        .delete();
+      await this.deleteAccounts([...left, ...unused], tenantId, trx);
     });
+  }
+
+  /** Returns the ids of the accounts that are in no company after this. */
+  private async endMemberships(
+    tenantId: number,
+    accounts: SystemUser[],
+    trx: Knex.Transaction,
+  ): Promise<number[]> {
+    const memberships = await this.userTenantModel
+      .query(trx)
+      .where({ tenantId })
+      .whereIn(
+        'userId',
+        accounts.map(({ id }) => id),
+      );
+    if (!memberships.length) return [];
+
+    const joined = new Set(memberships.map(({ userId }) => Number(userId)));
+    const staying = await this.findStaying(accounts);
+    const leaving = accounts
+      .map(({ id }) => Number(id))
+      .filter((id) => joined.has(id) && !staying.has(id));
+    if (!leaving.length) return [];
+
+    await this.apiKeyModel
+      .query(trx)
+      .where({ tenantId })
+      .whereIn('userId', leaving)
+      .delete();
+    await this.userTenantModel
+      .query(trx)
+      .where({ tenantId })
+      .whereIn('userId', leaving)
+      .delete();
+    const elsewhere = await this.userTenantModel
+      .query(trx)
+      .whereIn('userId', leaving);
+    const kept = new Set(elsewhere.map(({ userId }) => Number(userId)));
+    return leaving.filter((id) => !kept.has(id));
+  }
+
+  /** The accounts that the current company has an accepted user for. */
+  private async findStaying(accounts: SystemUser[]): Promise<Set<number>> {
+    const members = await this.tenantUserModel()
+      .query()
+      .whereNotNull('inviteAcceptedAt')
+      .where((either) => {
+        either
+          .whereIn(
+            'systemUserId',
+            accounts.map(({ id }) => id),
+          )
+          // Without a link, the email is all there is to go by.
+          .orWhere((unlinked) => {
+            unlinked.whereNull('systemUserId').whereIn(
+              'email',
+              accounts.map(({ email }) => email),
+            );
+          });
+      });
+    const isOf = (account: SystemUser) => (member: TenantUser) =>
+      member.systemUserId
+        ? Number(member.systemUserId) === Number(account.id)
+        : member.email.toLowerCase() === account.email.toLowerCase();
+    return new Set(
+      accounts
+        .filter((account) => members.some(isOf(account)))
+        .map(({ id }) => Number(id)),
+    );
+  }
+
+  /** The accounts nobody ever used, and no company invites any more. */
+  private async findUnused(
+    accounts: SystemUser[],
+    trx: Knex.Transaction,
+  ): Promise<number[]> {
+    const ids = accounts.map(({ id }) => id);
+    const invited = await this.inviteModel.query(trx).whereIn('userId', ids);
+    const unused = await this.systemUserModel
+      .query(trx)
+      .select('id')
+      .whereIn('id', ids)
+      .whereNotIn(
+        'id',
+        invited.map(({ userId }) => userId),
+      )
+      .whereNull('password')
+      .whereNull('googleId')
+      .modify(onlyPendingInvites);
+    return unused.map(({ id }) => Number(id));
+  }
+
+  private async deleteAccounts(
+    userIds: number[],
+    tenantId: number,
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    if (!userIds.length) return;
+    await moveOtherInvites(userIds, tenantId, trx);
+    await this.apiKeyModel.query(trx).whereIn('userId', userIds).delete();
+    await this.systemUserModel.query(trx).whereIn('id', userIds).delete();
   }
 
   private async accountToInvite(
@@ -140,19 +275,13 @@ export class InviteAccountsService {
     const found =
       (await rows().modify(withoutPendingInvites)) ??
       (await rows().modify('active').modify(onlyPendingInvites));
-    // Another company may be deleting the unused row right now.
+    // Another company may be deleting the row right now.
     const kept =
       found &&
       (await this.systemUserModel.query(trx).findById(found.id).forUpdate());
     if (kept) return Number(kept.id);
 
-    const created = await this.systemUserModel.query(trx).insert({
-      email,
-      active: true,
-      tenantId,
-      // The invitation reaches them through this email.
-      verified: true,
-    });
+    const created = await insertPendingAccount(email, tenantId, trx);
     return Number(created.id);
   }
 }

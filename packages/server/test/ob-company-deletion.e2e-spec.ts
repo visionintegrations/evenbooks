@@ -386,6 +386,23 @@ describe('Deleting a company (e2e)', () => {
       }
     });
 
+    it('leave the invitations of other companies behind', async () => {
+      const owner = await signup();
+      const company = await addCompany(owner.userId);
+      const member = await addMember(company);
+      const token = await inviteToSeeded(member.email);
+      await ask(owner, company).expect(200);
+      expect(await runJob(owner, company)).toBeNull();
+      expect(await userRow(member.userId)).toBeUndefined();
+
+      await http()
+        .post(`/invite/accept/${token}`)
+        .send({ firstName: 'D', lastName: 'T', password: PASSWORD })
+        .expect(201);
+      const { status, body } = await signin(member.email);
+      expect([status, body.organization_id]).toEqual([201, orgainzationId]);
+    });
+
     it('include the owner, when it is their last company too', async () => {
       const { owner, company } = await askForLast();
       expect(await runJob(owner, company)).toBeNull();

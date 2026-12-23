@@ -16,7 +16,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
         .fn()
         .mockResolvedValue(companies.map((id) => ({ tenantId: String(id) }))),
     };
-    const inviteAccounts = { revoke: jest.fn().mockResolvedValue(undefined) };
+    const inviteAccounts = { remove: jest.fn().mockResolvedValue(undefined) };
     const subscriber = new SyncTenantUserMutateSubscriber(
       { query: () => systemUserQuery } as any,
       { query: () => membershipQuery } as any,
@@ -64,7 +64,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
         lastName: 'Name',
         email: 'new@example.com',
       });
-      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+      expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });
 
     it('leaves an account that other companies share alone', async () => {
@@ -75,7 +75,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
       await subscriber.syncSystemUserOnceEdited(edited());
 
       expect(systemUserQuery.patch).not.toHaveBeenCalled();
-      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+      expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });
 
     it.each(notJoined)(
@@ -87,8 +87,8 @@ describe('SyncTenantUserMutateSubscriber', () => {
         await subscriber.syncSystemUserOnceEdited(payload);
 
         expect(systemUserQuery.patch).not.toHaveBeenCalled();
-        expect(inviteAccounts.revoke).toHaveBeenCalledTimes(1);
-        expect(inviteAccounts.revoke).toHaveBeenCalledWith(
+        expect(inviteAccounts.remove).toHaveBeenCalledTimes(1);
+        expect(inviteAccounts.remove).toHaveBeenCalledWith(
           tenantId,
           payload.oldTenantUser,
         );
@@ -101,7 +101,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
         edited({ systemUserId: null }, { email: 'new@example.com' }),
       );
       expect(systemUserQuery.patch).not.toHaveBeenCalled();
-      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+      expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });
   });
 
@@ -118,7 +118,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
         ['id', systemUserId],
         ['id', systemUserId],
       ]);
-      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+      expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });
 
     it('leaves an account that other companies share alone', async () => {
@@ -131,7 +131,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
       await subscriber.syncSystemUserOnceInactivated(payload);
       await subscriber.syncSystemUserOnceActivated(payload);
       expect(systemUserQuery.patch).not.toHaveBeenCalled();
-      expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+      expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });
 
     it.each(notJoined)(
@@ -145,13 +145,13 @@ describe('SyncTenantUserMutateSubscriber', () => {
           userId: 3,
           tenantUser,
         } as any);
-        expect(inviteAccounts.revoke).not.toHaveBeenCalled();
+        expect(inviteAccounts.remove).not.toHaveBeenCalled();
 
         await subscriber.syncSystemUserOnceInactivated({
           userId: 3,
           tenantUser,
         } as any);
-        expect(inviteAccounts.revoke).toHaveBeenCalledWith(
+        expect(inviteAccounts.remove).toHaveBeenCalledWith(
           tenantId,
           tenantUser,
         );

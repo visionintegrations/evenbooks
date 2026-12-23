@@ -6,6 +6,7 @@ import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { allow } from './_utils/restricted-user';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 import { TenantUser } from '../src/modules/Tenancy/TenancyModels/models/TenantUser.model';
+import { SyncTenantAcceptInviteSubscriber } from '../src/modules/UsersModule/subscribers/SyncTenantAcceptInvite.subscriber';
 
 /**
  * Evenbooks: an email has one account, whichever companies invite it. Its
@@ -536,5 +537,258 @@ describe('One company changing a member of two (e2e)', () => {
     });
     expect(errorType(await edit(newEmail()))).toBe('EMAIL_READ_ONLY');
     expect(await usersOf(person.email)).toEqual(before);
+  });
+});
+
+describe('Cancelling while the invitation is accepted (e2e)', () => {
+  type Sync = SyncTenantAcceptInviteSubscriber['syncTenantAcceptInvite'];
+  afterEach(() => jest.restoreAllMocks());
+
+  /** Runs once an acceptance has reached the users table of the company. */
+  const duringAccept = (step: (sync: () => Promise<void>) => Promise<void>) => {
+    const subscriber = app.get(SyncTenantAcceptInviteSubscriber, {
+      strict: false,
+    });
+    const sync: Sync = subscriber.syncTenantAcceptInvite.bind(subscriber);
+    return jest
+      .spyOn(subscriber, 'syncTenantAcceptInvite')
+      .mockImplementationOnce((payload) => step(() => sync(payload)));
+  };
+  const untilGone = async (company: Company, id: number) => {
+    for (let i = 0; i < 100; i++) {
+      if (!(await listed(company, id))) return;
+      await sleep(50);
+    }
+    throw new Error('The user was not removed in time.');
+  };
+  /** Keeps the accounts locked while `step` runs. */
+  const whileLocked = (email: string, step: (trx: Knex) => Promise<void>) =>
+    knex().transaction(async (trx) => {
+      await trx('users').where({ email }).forUpdate();
+      await step(trx);
+    });
+  /** Sends the request now, not when it is awaited. */
+  const start = (req: request.Test) => req.then((res) => res);
+
+  const existing = async () => {
+    const person = await member();
+    const { token, id } = await invite(second, person.email);
+    return {
+      email: person.email,
+      id,
+      enter: () => join(token, person.session),
+    };
+  };
+  const unknown = async () => {
+    const email = newEmail();
+    const { token, id } = await invite(second, email);
+    return { email, id, enter: () => accept(token) };
+  };
+  const people = [
+    ['somebody with an account', existing, 1],
+    ['a new person', unknown, 0],
+  ] as const;
+
+  const expectOutside = async (email: string, accounts: number) => {
+    const users = await usersOf(email);
+    expect(users).toHaveLength(accounts);
+    for (const { id } of users)
+      expect(await membershipsOf(id)).toEqual([first.tenantId]);
+    expect(await invitesOf(second, email)).toHaveLength(0);
+  };
+
+  it.each(people)('cancelled first: %s is refused', async (_n, make, left) => {
+    const { email, id, enter } = await make();
+    let removed: Promise<request.Response>;
+    let entered: Promise<request.Response>;
+    await whileLocked(email, async () => {
+      removed = start(asOwner(second, http().delete(`/users/${id}`)));
+      await untilGone(second, id);
+      entered = start(enter());
+      await sleep(500);
+    });
+    expect((await removed).status).toBe(200);
+    const refused = await entered;
+    expect([refused.status, errorType(refused)]).toEqual([
+      400,
+      'INVITE_TOKEN_INVALID',
+    ]);
+    await expectOutside(email, left);
+  });
+
+  it.each(people)(
+    'cancelled before the company knows: %s is refused',
+    async (_n, make, left) => {
+      const { email, id, enter } = await make();
+      let removed: Promise<request.Response>;
+      duringAccept(async (sync) => {
+        removed = start(asOwner(second, http().delete(`/users/${id}`)));
+        await untilGone(second, id);
+        await sync();
+      });
+      const refused = await enter();
+      expect([refused.status, errorType(refused)]).toEqual([
+        400,
+        'INVITE_TOKEN_INVALID',
+      ]);
+      expect((await removed).status).toBe(200);
+      await expectOutside(email, left);
+    },
+  );
+
+  it.each(people)(
+    'cancelled once the company knows: %s is out again',
+    async (_n, make, left) => {
+      const { email, id, enter } = await make();
+      let removed: Promise<request.Response>;
+      duringAccept(async (sync) => {
+        await sync();
+        removed = start(asOwner(second, http().delete(`/users/${id}`)));
+        await untilGone(second, id);
+      });
+      expect((await enter()).status).toBeLessThan(300);
+      expect((await removed).status).toBe(200);
+      await expectOutside(email, left);
+    },
+  );
+
+  it('at the same moment, whoever comes first', async () => {
+    for (const [, make, left] of [...people, ...people, ...people]) {
+      const { email, id, enter } = await make();
+      const [removed, entered] = await Promise.all([
+        start(asOwner(second, http().delete(`/users/${id}`))),
+        start(enter()),
+      ]);
+      expect(removed.status).toBe(200);
+      expect([200, 201, 400]).toContain(entered.status);
+      await expectOutside(email, left);
+    }
+  });
+
+  it('deactivated before the company knows: the person is refused', async () => {
+    const { email, id, enter } = await existing();
+    let changed: Promise<request.Response>;
+    duringAccept(async (sync) => {
+      changed = start(asOwner(second, http().put(`/users/${id}/inactivate`)));
+      for (let i = 0; i < 100; i++) {
+        if (!(await listed(second, id)).active) break;
+        await sleep(50);
+      }
+      await sync();
+    });
+    expect(errorType(await enter())).toBe('INVITE_TOKEN_INVALID');
+    expect((await changed).status).toBe(200);
+    await expectOutside(email, 1);
+  });
+
+  it.each(people)(
+    'a failure in the company leaves the invitation of %s as it was',
+    async (_n, make) => {
+      const { email, enter } = await make();
+      const before = await usersOf(email);
+      const invites = await invitesOf(second, email);
+      duringAccept(async () => {
+        throw new Error('The company cannot be reached.');
+      });
+      expect((await enter()).status).toBe(500);
+      expect(await usersOf(email)).toEqual(before);
+      expect(await invitesOf(second, email)).toEqual(invites);
+      expect(await membershipsOf(before[0].id)).not.toContain(second.tenantId);
+      expect((await enter()).status).toBeLessThan(300);
+    },
+  );
+
+  it('an account closed meanwhile can not join', async () => {
+    const { email, enter } = await existing();
+    let entered: Promise<request.Response>;
+    await whileLocked(email, async (trx) => {
+      entered = start(enter());
+      await sleep(500);
+      await trx('users').where({ email }).update({ active: false });
+    });
+    const refused = await entered;
+    expect([refused.status, errorType(refused)]).toEqual([
+      403,
+      'INVITE_ACCOUNT_INACTIVE',
+    ]);
+    const [user] = await usersOf(email);
+    expect(await membershipsOf(user.id)).toEqual([first.tenantId]);
+  });
+
+  it('takes away a membership the company has no user for', async () => {
+    const { email, id } = await existing();
+    const [user] = await usersOf(email);
+    await knex()('user_tenants').insert({
+      userId: user.id,
+      tenantId: second.tenantId,
+      role: 'member',
+    });
+    await remove(second, id);
+    await expectOutside(email, 1);
+  });
+});
+
+describe('Removing somebody from their last company (e2e)', () => {
+  it('keeps the invitation of another company', async () => {
+    const person = await member();
+    const { token, id } = await invite(second, person.email, 'accounts');
+    const [before] = await invitesOf(second, person.email);
+    await remove(first, person.tenantUserId);
+
+    // The account is gone, the link is not.
+    const [row, ...others] = await usersOf(person.email);
+    expect(others).toHaveLength(0);
+    expect(Number(row.id)).not.toBe(person.userId);
+    expect(row.password).toBeNull();
+    expect(await invitesOf(second, person.email)).toEqual([
+      { ...before, userId: row.id },
+    ]);
+    expect(await listed(second, id)).toMatchObject({
+      is_invite_accepted: false,
+      is_invite_expired: false,
+    });
+    await http()
+      .post('/auth/signin')
+      .send({ email: person.email, password: PASSWORD })
+      .expect(401);
+
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body.requires_signin).toBe(false);
+    await accept(token, OTHER_PASSWORD).expect(201);
+    const session = await signin(person.email, OTHER_PASSWORD);
+    await expectRole(session, second, 'accounts');
+    await expectNoAccess(session, first);
+  });
+
+  it('while they accept the other one ends in that company alone', async () => {
+    for (let i = 0; i < 4; i++) {
+      const person = await member();
+      const { token } = await invite(second, person.email);
+      const [removed, joined] = await Promise.all([
+        asOwner(first, http().delete(`/users/${person.tenantUserId}`)).then(
+          (res) => res,
+        ),
+        join(token, person.session).then((res) => res),
+      ]);
+      expect(removed.status).toBe(200);
+      // Removed first: their account is gone, and the link makes a new one.
+      if (joined.status !== 200) await accept(token).expect(201);
+      const users = await usersOf(person.email);
+      expect(users).toHaveLength(1);
+      expect(await membershipsOf(users[0].id)).toEqual([second.tenantId]);
+      await expectRole(await signin(person.email), second, 'items');
+    }
+  });
+
+  it('by both companies at the same moment removes the account', async () => {
+    const person = await member();
+    const { token, id } = await invite(second, person.email);
+    await join(token, person.session).expect(200);
+    await Promise.all([
+      remove(first, person.tenantUserId).then((res) => res),
+      remove(second, id).then((res) => res),
+    ]);
+    expect(await usersOf(person.email)).toHaveLength(0);
+    expect(await membershipsOf(person.userId)).toEqual([]);
   });
 });

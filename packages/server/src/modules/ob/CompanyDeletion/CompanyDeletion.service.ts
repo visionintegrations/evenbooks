@@ -5,6 +5,7 @@ import { WorkspacesError } from '@/modules/EE/Workspaces/Workspaces.constants';
 import { DeleteWorkspaceQueueJobPayload } from '@/modules/EE/Workspaces/Workspaces.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { moveOtherInvites } from '@/modules/ob/PendingInvites/pendingAccounts';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -145,13 +146,17 @@ export class CompanyDeletionService {
     }
   }
 
-  /** Their invites, memberships, two-step and passkeys go with them. */
+  /**
+   * Their memberships, two-step and passkeys go with them, and the invites of
+   * this company. The invites of other companies stay open.
+   */
   private async deleteUsers(
     tenantId: number,
     userIds: number[],
     trx: Knex.Transaction,
   ): Promise<void> {
     if (!userIds.length) return;
+    await moveOtherInvites(userIds, tenantId, trx);
     await this.apiKeyModel.query(trx).whereIn('userId', userIds).delete();
     await this.systemUserModel.query(trx).whereIn('id', userIds).delete();
     this.logger.log(

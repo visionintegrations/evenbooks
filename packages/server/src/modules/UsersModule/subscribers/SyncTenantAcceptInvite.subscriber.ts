@@ -17,9 +17,12 @@ export class SyncTenantAcceptInviteSubscriber {
 
   /**
    * Syncs accept invite to tenant user.
+   *
+   * Evenbooks: this decides whether the company still wants them. It throws if
+   * not, and the membership is not saved then.
    * @param {IAcceptInviteEventPayload} payload -
    */
-  @OnEvent(events.inviteUser.acceptInvite)
+  @OnEvent(events.inviteUser.acceptInvite, { suppressErrors: false })
   async syncTenantAcceptInvite({
     inviteToken,
     user,
@@ -27,20 +30,25 @@ export class SyncTenantAcceptInviteSubscriber {
     // Evenbooks: found by email, as the tenant user isn't linked to an account
     // before this. Older invitations are, and may have had their email edited.
     const pending = () =>
-      this.tenantUserModel().query().whereNull('inviteAcceptedAt');
+      this.tenantUserModel()
+        .query()
+        .whereNull('inviteAcceptedAt')
+        .where({ active: true });
     const tenantUser =
       (await pending().findOne({ email: inviteToken.email })) ??
       (await pending().findOne({ systemUserId: inviteToken.userId }));
-    if (!tenantUser) {
-      throw new ServiceError(ERRORS.USER_NOT_FOUND);
+    // Checked again as it is saved: they may be removed at this moment.
+    const joined =
+      tenantUser &&
+      (await pending()
+        .where({ id: tenantUser.id })
+        .patch({
+          ...pick(user, ['firstName', 'lastName', 'email']),
+          systemUserId: user.id,
+          inviteAcceptedAt: new Date(),
+        }));
+    if (!joined) {
+      throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
     }
-    await this.tenantUserModel()
-      .query()
-      .findById(tenantUser.id)
-      .patch({
-        ...pick(user, ['firstName', 'lastName', 'email']),
-        systemUserId: user.id,
-        inviteAcceptedAt: new Date(),
-      });
   }
 }

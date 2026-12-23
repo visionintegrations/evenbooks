@@ -28,14 +28,11 @@ describe('AcceptInviteUserService', () => {
     foundTenant?: typeof tenant | null;
     systemUser?: { id: number } | null;
     isSuspended?: boolean;
-    login?: { id: number };
+    login?: { id: number; active: boolean };
   } = {}) => {
     const inviteQuery = {
       modify: jest.fn().mockReturnThis(),
-      forUpdate: jest.fn().mockReturnThis(),
       findOne: jest.fn().mockResolvedValue(foundInvite),
-      where: jest.fn().mockReturnThis(),
-      delete: jest.fn().mockResolvedValue(1),
     };
     const systemUserQuery = {
       updateAndFetchById: jest.fn().mockResolvedValue(systemUser),
@@ -69,8 +66,11 @@ describe('AcceptInviteUserService', () => {
       emitAsync: jest.fn().mockResolvedValue([]),
     };
     const cls = { set: jest.fn() };
-    const systemKnex = {
+    const inviteAccounts = {
       transaction: jest.fn(async (callback) => callback(trx)),
+      lockAccounts: jest.fn().mockResolvedValue([]),
+      findLogin: jest.fn().mockResolvedValue(login),
+      deleteInvites: jest.fn().mockResolvedValue(1),
     };
 
     const service = new AcceptInviteUserService(
@@ -80,13 +80,12 @@ describe('AcceptInviteUserService', () => {
       userInviteModel as any,
       eventEmitter as any,
       cls as any,
-      systemKnex as any,
       {
         assertTenantNotSuspended: async () => {
           if (isSuspended) throw new Error('COMPANY_SUSPENDED');
         },
       } as any,
-      { findLogin: jest.fn().mockResolvedValue(login) } as any,
+      inviteAccounts as any,
     );
 
     return {
@@ -96,7 +95,7 @@ describe('AcceptInviteUserService', () => {
       userTenantQuery,
       eventEmitter,
       cls,
-      systemKnex,
+      inviteAccounts,
     };
   };
 
@@ -141,13 +140,25 @@ describe('AcceptInviteUserService', () => {
       password: 'StrongPassword123!',
     };
 
-    it('locks the invite row and links the user to the tenant', async () => {
-      const { service, inviteQuery, userTenantQuery, eventEmitter } =
-        buildService();
+    it('locks the accounts, reads the invite again and links the user to the tenant', async () => {
+      const {
+        service,
+        inviteQuery,
+        inviteAccounts,
+        userTenantQuery,
+        eventEmitter,
+      } = buildService();
 
       await service.acceptInvite('invite-token', inviteUserDTO);
 
-      expect(inviteQuery.forUpdate).toHaveBeenCalledTimes(1);
+      expect(inviteAccounts.lockAccounts).toHaveBeenCalledWith(
+        invite.email,
+        [10],
+        trx,
+      );
+      const [locked] = inviteAccounts.lockAccounts.mock.invocationCallOrder;
+      const reads = inviteQuery.findOne.mock.invocationCallOrder;
+      expect(reads[reads.length - 1]).toBeGreaterThan(locked);
       expect(userTenantQuery.insert).toHaveBeenCalledWith({
         userId: 10,
         tenantId: 20,
@@ -179,7 +190,7 @@ describe('AcceptInviteUserService', () => {
 
     it('never sets a password on an account that exists', async () => {
       const { service, systemUserQuery, userTenantQuery } = buildService({
-        login: { id: 10 },
+        login: { id: 10, active: true },
       });
 
       await expect(
@@ -191,7 +202,7 @@ describe('AcceptInviteUserService', () => {
 
     it('lets only the invited account join, and leaves it unchanged', async () => {
       const { service, systemUserQuery, userTenantQuery } = buildService({
-        login: { id: 10 },
+        login: { id: 10, active: true },
       });
 
       await expect(
@@ -209,6 +220,61 @@ describe('AcceptInviteUserService', () => {
       expect(systemUserQuery.updateAndFetchById).not.toHaveBeenCalled();
     });
 
+    it('follows an invite that was moved to another account meanwhile', async () => {
+      const { service, inviteQuery, inviteAccounts, systemUserQuery } =
+        buildService();
+      inviteQuery.findOne
+        .mockResolvedValueOnce(invite)
+        .mockResolvedValueOnce(invite)
+        .mockResolvedValue({ ...invite, userId: 11 });
+
+      await service.acceptInvite('invite-token', inviteUserDTO);
+
+      expect(
+        inviteAccounts.lockAccounts.mock.calls.map(([, ids]) => ids),
+      ).toEqual([[10], [11]]);
+      expect(systemUserQuery.updateAndFetchById).toHaveBeenCalledWith(
+        11,
+        expect.anything(),
+      );
+    });
+
+    it('refuses an invite that is gone once it is used up', async () => {
+      const { service, inviteAccounts, userTenantQuery } = buildService();
+      inviteAccounts.deleteInvites.mockResolvedValue(0);
+
+      await expect(
+        service.acceptInvite('invite-token', inviteUserDTO),
+      ).rejects.toMatchObject({ errorType: ERRORS.INVITE_TOKEN_INVALID });
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses an account that is not active any more', async () => {
+      const { service, userTenantQuery } = buildService({
+        login: { id: 10, active: false },
+      });
+
+      await expect(
+        service.joinInvite('invite-token', 10),
+      ).rejects.toMatchObject({
+        errorType: ERRORS.INVITE_ACCOUNT_INACTIVE,
+        httpStatus: 403,
+      });
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    });
+
+    it('fails inside the transaction when the company refuses them', async () => {
+      const { service, inviteAccounts, eventEmitter } = buildService();
+      eventEmitter.emitAsync.mockRejectedValue(new Error('refused'));
+
+      await expect(
+        service.acceptInvite('invite-token', inviteUserDTO),
+      ).rejects.toThrow('refused');
+      await expect(
+        inviteAccounts.transaction.mock.results[0].value,
+      ).rejects.toThrow('refused');
+    });
+
     it('rejects when the system user no longer exists', async () => {
       const { service, userTenantQuery } = buildService({ systemUser: null });
 
@@ -222,7 +288,7 @@ describe('AcceptInviteUserService', () => {
   });
 
   it('refuses an invite to a suspended company and keeps it', async () => {
-    const { service, inviteQuery, userTenantQuery, eventEmitter } =
+    const { service, inviteAccounts, userTenantQuery, eventEmitter } =
       buildService({ isSuspended: true });
 
     await expect(
@@ -231,7 +297,7 @@ describe('AcceptInviteUserService', () => {
     await expect(service.checkInvite('invite-token')).rejects.toThrow(
       'COMPANY_SUSPENDED',
     );
-    expect(inviteQuery.delete).not.toHaveBeenCalled();
+    expect(inviteAccounts.deleteInvites).not.toHaveBeenCalled();
     expect(userTenantQuery.insert).not.toHaveBeenCalled();
     expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
   });
