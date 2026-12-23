@@ -58,6 +58,10 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     ],
   ),
   ...entries(
+    'Not a member yet: needs the emailed token and the login it was sent to',
+    ['POST /invite/join/:token'],
+  ),
+  ...entries(
     'Operator only, outside any company: SystemAdminMiddleware and SystemAdminGuard',
     [
       'GET /ob/system/companies',

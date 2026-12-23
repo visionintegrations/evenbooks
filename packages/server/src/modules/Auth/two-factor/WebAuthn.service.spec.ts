@@ -447,7 +447,7 @@ describe('WebAuthnService', () => {
     });
 
     it('refuses the key when the access was reset since the start', async () => {
-      const { service, credentials, twoFactorService } = createFixture();
+      const { service, credentials } = createFixture();
       mockedWebAuthn.generateRegistrationOptions.mockResolvedValue({
         challenge: 'reg-challenge-123',
         rp: { id: 'books.example.com', name: 'Acme Books' },
