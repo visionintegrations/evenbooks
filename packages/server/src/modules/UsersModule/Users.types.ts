@@ -48,7 +48,8 @@ export interface IUserInviteResendEventPayload {
 export interface IAcceptInviteEventPayload {
   inviteToken: ModelObject<UserInvite>;
   user: ModelObject<SystemUser>;
-  inviteUserDTO: InviteUserDto;
+  /** Absent when an existing account joined. */
+  inviteUserDTO?: InviteUserDto;
 }
 
 export interface ICheckInviteEventPayload {

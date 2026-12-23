@@ -22,11 +22,13 @@ describe('AcceptInviteUserService', () => {
     foundTenant = tenant,
     systemUser = { id: 10 },
     isSuspended = false,
+    login,
   }: {
     foundInvite?: typeof invite | null;
     foundTenant?: typeof tenant | null;
     systemUser?: { id: number } | null;
     isSuspended?: boolean;
+    login?: { id: number };
   } = {}) => {
     const inviteQuery = {
       modify: jest.fn().mockReturnThis(),
@@ -40,6 +42,7 @@ describe('AcceptInviteUserService', () => {
     };
     const userTenantQuery = {
       insert: jest.fn().mockResolvedValue({}),
+      findOne: jest.fn().mockResolvedValue(undefined),
     };
     const tenantQuery = {
       findById: jest.fn().mockImplementation(() => {
@@ -83,11 +86,13 @@ describe('AcceptInviteUserService', () => {
           if (isSuspended) throw new Error('COMPANY_SUSPENDED');
         },
       } as any,
+      { findLogin: jest.fn().mockResolvedValue(login) } as any,
     );
 
     return {
       service,
       inviteQuery,
+      systemUserQuery,
       userTenantQuery,
       eventEmitter,
       cls,
@@ -108,6 +113,7 @@ describe('AcceptInviteUserService', () => {
           createdAt: invite.createdAt,
         },
         orgName: 'Acme',
+        requiresSignin: false,
       });
     });
 
@@ -169,6 +175,38 @@ describe('AcceptInviteUserService', () => {
         if (previous === undefined) delete process.env.SIGNUP_DISABLED;
         else process.env.SIGNUP_DISABLED = previous;
       }
+    });
+
+    it('never sets a password on an account that exists', async () => {
+      const { service, systemUserQuery, userTenantQuery } = buildService({
+        login: { id: 10 },
+      });
+
+      await expect(
+        service.acceptInvite('invite-token', inviteUserDTO),
+      ).rejects.toMatchObject({ errorType: ERRORS.INVITE_SIGNIN_REQUIRED });
+      expect(systemUserQuery.updateAndFetchById).not.toHaveBeenCalled();
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    });
+
+    it('lets only the invited account join, and leaves it unchanged', async () => {
+      const { service, systemUserQuery, userTenantQuery } = buildService({
+        login: { id: 10 },
+      });
+
+      await expect(
+        service.joinInvite('invite-token', 11),
+      ).rejects.toMatchObject({
+        errorType: ERRORS.INVITE_OTHER_ACCOUNT,
+        httpStatus: 403,
+      });
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+
+      await expect(service.joinInvite('invite-token', 10)).resolves.toEqual({
+        organizationId: 'org-1',
+      });
+      expect(userTenantQuery.insert).toHaveBeenCalledTimes(1);
+      expect(systemUserQuery.updateAndFetchById).not.toHaveBeenCalled();
     });
 
     it('rejects when the system user no longer exists', async () => {

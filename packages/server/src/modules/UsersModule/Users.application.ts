@@ -105,9 +105,15 @@ export class UsersApplication {
    */
   async checkInvite(
     token: string,
-  ): Promise<{ inviteToken: any; orgName: string }> {
+  ): Promise<{ inviteToken: any; orgName: string; requiresSignin: boolean }> {
     return this.acceptInviteUserService.checkInvite(token);
   }
+
+  /** Accepts an invitation as the signed-in user. */
+  async joinInvite(token: string, userId: number) {
+    return this.acceptInviteUserService.joinInvite(token, userId);
+  }
+
   /**
    * Sends an invitation to a new user.
    * @param {IUserSendInviteDTO} sendInviteDTO - User invitation data.

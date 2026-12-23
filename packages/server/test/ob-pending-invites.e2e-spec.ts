@@ -342,7 +342,12 @@ describe('Accounts in use are not taken for invitations (e2e)', () => {
         .get(AuthGoogleSigninService)
         .validateGoogleProfile(googleProfile(email));
       expect(linked.id).toBe(user.systemUserId);
-      expect(await userRow(pendingId)).toEqual(pending);
+      if (first) {
+        // Both companies invited the same new person: one account.
+        expect(pendingId).toBe(user.systemUserId);
+      } else {
+        expect(await userRow(pendingId)).toEqual(pending);
+      }
     },
   );
 

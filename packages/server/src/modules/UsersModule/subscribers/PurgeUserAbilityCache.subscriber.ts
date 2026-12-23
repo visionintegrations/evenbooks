@@ -1,4 +1,5 @@
 import {
+  IAcceptInviteEventPayload,
   ITenantUserInactivatedPayload,
   ITenantUserActivatedPayload,
   ITenantUserDeletedPayload,
@@ -20,6 +21,7 @@ export class PurgeUserAbilityCacheSubscriber {
   @OnEvent(events.tenantUser.onEdited)
   @OnEvent(events.tenantUser.onActivated)
   @OnEvent(events.tenantUser.onInactivated)
+  @OnEvent(events.tenantUser.onDeleted)
   purgeAuthorizedUserAbility({
     tenantUser,
   }:
@@ -27,11 +29,24 @@ export class PurgeUserAbilityCacheSubscriber {
     | ITenantUserActivatedPayload
     | ITenantUserDeletedPayload
     | ITenantUserEditedPayload) {
+    this.purge(tenantUser.systemUserId);
+  }
+
+  /**
+   * Evenbooks: somebody invited again joins with the role of the new
+   * invitation, not the one that was cached before they left.
+   */
+  @OnEvent(events.inviteUser.acceptInvite)
+  purgeJoinedUserAbility({ user }: IAcceptInviteEventPayload) {
+    this.purge(user.id);
+  }
+
+  private purge(systemUserId?: number | null) {
     const organizationId = this.clsService.get<string>('organizationId');
 
-    if (organizationId == null || tenantUser.systemUserId == null) {
+    if (organizationId == null || systemUserId == null) {
       return;
     }
-    purgeUserAbility(organizationId, tenantUser.systemUserId);
+    purgeUserAbility(organizationId, systemUserId);
   }
 }

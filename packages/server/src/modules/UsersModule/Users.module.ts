@@ -1,3 +1,5 @@
+import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
+import { InviteJoinController } from '@/modules/ob/PendingInvites/InviteJoin.controller';
 import { InviteExpiryService } from '@/modules/ob/PendingInvites/InviteExpiry.service';
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
@@ -49,6 +51,7 @@ const models = [InjectSystemModel(UserInvite), InjectSystemModel(UserTenant)];
   exports: [...models],
   providers: [
     InviteExpiryService,
+    InviteAccountsService,
     ...models,
     InjectSystemModel(ApiKeyModel),
     ActivateUserService,
@@ -74,6 +77,7 @@ const models = [InjectSystemModel(UserInvite), InjectSystemModel(UserTenant)];
     UsersController,
     UsersInviteController,
     UsersInvitePublicController,
+    InviteJoinController,
   ],
 })
 export class UsersModule {}

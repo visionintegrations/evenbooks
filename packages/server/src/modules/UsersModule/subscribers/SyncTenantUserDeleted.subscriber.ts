@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Knex } from 'knex';
 import { ITenantUserDeletedPayload } from '../Users.types';
+import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 import { UserInvite } from '../models/InviteUser.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 
@@ -29,6 +30,7 @@ export class SyncTenantUserDeleteSubscriber {
     private readonly apiKeyModel: typeof ApiKeyModel,
 
     private readonly tenancyContext: TenancyContext,
+    private readonly inviteAccounts: InviteAccountsService,
   ) {}
 
   /**
@@ -45,14 +47,22 @@ export class SyncTenantUserDeleteSubscriber {
     tenantUser,
   }: ITenantUserDeletedPayload) {
     const systemUserId = tenantUser.systemUserId;
-
-    if (!systemUserId) {
-      return;
-    }
     const tenant = await this.tenancyContext.getTenant();
 
     if (!tenant) {
       throw new Error('Tenant not found');
+    }
+    // Evenbooks: somebody who never joined has nothing here but an invitation.
+    // The account it leads to, if any, isn't this company's to delete.
+    const membership =
+      systemUserId &&
+      (await this.userTenantModel
+        .query()
+        .findOne({ userId: systemUserId, tenantId: tenant.id }));
+
+    if (!membership) {
+      await this.inviteAccounts.revoke(tenant.id, tenantUser);
+      return;
     }
     await this.systemKnex.transaction(async (trx) => {
       // Revoke the pending invite tokens of the deleted user in this company.

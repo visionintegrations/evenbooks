@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClsService } from 'nestjs-cls';
@@ -19,10 +19,20 @@ import { UserInvite } from '../models/InviteUser.model';
 import { ModelObject } from 'objection';
 import { InviteUserDto } from '../dtos/InviteUser.dto';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
+import { invitesOf } from '@/modules/ob/PendingInvites/pendingInvites';
 
 interface InviteAcceptResponseDto {
   inviteToken: { email: string; token: string; createdAt: Date };
   orgName: string;
+  /** The email has an account: its owner signs in and joins with it. */
+  requiresSignin: boolean;
+}
+
+interface AcceptedInvite {
+  systemUser: SystemUser;
+  tenant: TenantModel;
+  inviteToken: ModelObject<UserInvite>;
 }
 
 @Injectable()
@@ -45,6 +55,7 @@ export class AcceptInviteUserService {
     @Inject(SystemKnexConnection)
     private readonly systemKnex: Knex,
     private readonly suspensions: TenantSuspensionService,
+    private readonly inviteAccounts: InviteAccountsService,
   ) {}
 
   /**
@@ -66,42 +77,113 @@ export class AcceptInviteUserService {
     const hashedPassword = await hashPassword(inviteUserDTO.password);
 
     // Accept the invite under a single system-database transaction.
-    const { systemUser, tenant, inviteToken } =
-      await this.systemKnex.transaction(async (trx) => {
-        // Retrieve the invite token or throw not found error.
-        const inviteToken = await this.getInviteTokenOrThrowError(token, trx);
+    const accepted = await this.systemKnex.transaction(async (trx) => {
+      // Retrieve the invite token or throw not found error.
+      const inviteToken = await this.getInviteTokenOrThrowError(token, trx);
 
-        // Sets the invited user details after invite accepting.
-        const systemUser = await this.systemUserModel
-          .query(trx)
-          .updateAndFetchById(inviteToken.userId, {
-            ...inviteUserDTO,
-            inviteAcceptedAt: moment().format('YYYY-MM-DD'),
-            password: hashedPassword,
-          });
-
-        if (!systemUser) {
-          throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
-        }
-        // Retrieve the tenant to get the organizationId for CLS.
-        const tenant = await this.tenantModel
-          .query(trx)
-          .findById(inviteToken.tenantId);
-
-        if (!tenant) {
-          throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
-        }
-        // Clear invite token by the given user id.
-        await this.clearInviteTokensByUserId(inviteToken.userId, trx);
-
-        // Link the invited user to the tenant as a member so they can sign in.
-        await this.userTenantModel.query(trx).insert({
-          userId: systemUser.id,
+      // Evenbooks: a link must never change an account that is in use. Its
+      // owner signs in and joins instead.
+      if (await this.inviteAccounts.findLogin(inviteToken, trx)) {
+        throw new ServiceError(
+          ERRORS.INVITE_SIGNIN_REQUIRED,
+          'This email already has an account. Sign in to accept the invitation.',
+        );
+      }
+      // Sets the invited user details after invite accepting.
+      const systemUser = await this.systemUserModel
+        .query(trx)
+        .updateAndFetchById(inviteToken.userId, {
+          firstName: inviteUserDTO.firstName,
+          lastName: inviteUserDTO.lastName,
+          email: inviteToken.email,
+          // The row may come from another company's earlier invitation.
           tenantId: inviteToken.tenantId,
-          role: 'member',
+          inviteAcceptedAt: moment().format('YYYY-MM-DD'),
+          password: hashedPassword,
         });
-        return { systemUser, tenant, inviteToken };
-      });
+
+      if (!systemUser) {
+        throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
+      }
+      return this.addMember(inviteToken, systemUser, trx);
+    });
+    await this.syncAcceptedInvite(accepted, inviteUserDTO);
+  }
+
+  /**
+   * Evenbooks: accepts the invite as the signed-in user, who must be the one
+   * it was sent to. Nothing on the account itself changes.
+   * @param {string} token
+   * @param {number} userId - The signed-in system user.
+   * @returns The company they joined.
+   */
+  public async joinInvite(
+    token: string,
+    userId: number,
+  ): Promise<{ organizationId: string }> {
+    const accepted = await this.systemKnex.transaction(async (trx) => {
+      const inviteToken = await this.getInviteTokenOrThrowError(token, trx);
+      const login = await this.inviteAccounts.findLogin(inviteToken, trx);
+
+      if (!login || Number(login.id) !== Number(userId)) {
+        throw new ServiceError(
+          ERRORS.INVITE_OTHER_ACCOUNT,
+          'This invitation was sent to another account.',
+          null,
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      const membership = await this.userTenantModel
+        .query(trx)
+        .findOne({ userId: login.id, tenantId: inviteToken.tenantId });
+      if (membership) {
+        throw new ServiceError(
+          ERRORS.INVITE_ALREADY_MEMBER,
+          'You already belong to this company.',
+        );
+      }
+      return this.addMember(inviteToken, login, trx);
+    });
+    await this.syncAcceptedInvite(accepted);
+
+    return { organizationId: accepted.tenant.organizationId };
+  }
+
+  /** Uses up the company's invites of this person and makes them a member. */
+  private async addMember(
+    inviteToken: ModelObject<UserInvite>,
+    systemUser: SystemUser,
+    trx: Knex.Transaction,
+  ): Promise<AcceptedInvite> {
+    const tenant = await this.tenantModel
+      .query(trx)
+      .findById(inviteToken.tenantId);
+
+    if (!tenant) {
+      throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
+    }
+    await this.userInviteModel
+      .query(trx)
+      .modify(invitesOf, inviteToken.tenantId, {
+        email: inviteToken.email,
+        systemUserId: inviteToken.userId,
+      })
+      .delete();
+
+    // Link the invited user to the tenant as a member so they can sign in.
+    await this.userTenantModel.query(trx).insert({
+      userId: systemUser.id,
+      tenantId: inviteToken.tenantId,
+      role: 'member',
+    });
+    return { systemUser, tenant, inviteToken };
+  }
+
+  /** Updates the company's own users table, in that company's context. */
+  private async syncAcceptedInvite(
+    { systemUser, tenant, inviteToken }: AcceptedInvite,
+    inviteUserDTO?: InviteUserDto,
+  ): Promise<void> {
     // Set CLS values for tenant context before triggering sync events.
     this.cls.set('userId', systemUser.id);
     this.cls.set('organizationId', tenant.organizationId);
@@ -145,6 +227,7 @@ export class AcceptInviteUserService {
         createdAt: inviteToken.createdAt,
       },
       orgName: tenant.metadata.name,
+      requiresSignin: !!(await this.inviteAccounts.findLogin(inviteToken)),
     };
     return result;
   }
@@ -187,16 +270,5 @@ export class AcceptInviteUserService {
     if (foundUser) {
       throw new ServiceError(ERRORS.PHONE_NUMBER_EXISTS);
     }
-  };
-
-  /**
-   * Clear invite tokens of the given user id.
-   * @param {number} userId - User id.
-   */
-  private clearInviteTokensByUserId = async (
-    userId: number,
-    trx?: Knex.Transaction,
-  ) => {
-    await this.userInviteModel.query(trx).where('user_id', userId).delete();
   };
 }

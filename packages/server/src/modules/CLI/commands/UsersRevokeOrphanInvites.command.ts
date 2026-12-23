@@ -93,18 +93,27 @@ export class UsersRevokeOrphanInvitesCommand extends BaseCommand {
     const tenantKnex = this.initTenantKnex(tenant.organizationId);
 
     try {
+      // Matched by email. Only invites sent before the account link was left
+      // out until acceptance have a system user id to match as well.
       const pendingTenantUsers = await tenantKnex('users')
-        .whereNotNull('system_user_id')
         .whereNull('invite_accepted_at')
-        .select('system_user_id');
+        .select('email', 'system_user_id');
 
-      const pendingSystemUserIds = pendingTenantUsers.map(
-        (user: any) => user.systemUserId,
-      );
+      const pendingEmails = pendingTenantUsers
+        .map((user: any) => user.email)
+        .filter(Boolean);
+      const pendingSystemUserIds = pendingTenantUsers
+        .map((user: any) => user.systemUserId)
+        .filter(Boolean);
       const query = systemKnex('user_invites').where('tenant_id', tenant.id);
 
       // When the tenant has no pending users, every invite of that tenant is
       // orphaned and the tenant filter alone deletes them.
+      if (pendingEmails.length > 0) {
+        query.where((builder) =>
+          builder.whereNull('email').orWhereNotIn('email', pendingEmails),
+        );
+      }
       if (pendingSystemUserIds.length > 0) {
         query.where((builder) =>
           builder

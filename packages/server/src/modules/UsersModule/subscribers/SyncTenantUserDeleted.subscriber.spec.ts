@@ -14,14 +14,20 @@ describe('SyncTenantUserDeleteSubscriber', () => {
   const buildSubscriber = ({
     systemUserId: tenantUserSystemUserId = systemUserId,
     remainingMemberships = 0,
+    isMember = true,
   }: {
     systemUserId?: number | null;
     remainingMemberships?: number;
+    isMember?: boolean;
   } = {}) => {
     const inviteQuery = mockQuery();
     const systemUserQuery = mockQuery();
     const apiKeyQuery = mockQuery();
-    const userTenantQuery = mockQuery(remainingMemberships);
+    const userTenantQuery = {
+      ...mockQuery(remainingMemberships),
+      findOne: jest.fn().mockResolvedValue(isMember ? { id: 1 } : undefined),
+    };
+    const inviteAccounts = { revoke: jest.fn().mockResolvedValue(undefined) };
     const userInviteModel = { query: jest.fn().mockReturnValue(inviteQuery) };
     const systemUserModel = {
       query: jest.fn().mockReturnValue(systemUserQuery),
@@ -43,6 +49,7 @@ describe('SyncTenantUserDeleteSubscriber', () => {
       userTenantModel as any,
       apiKeyModel as any,
       tenancyContext as any,
+      inviteAccounts as any,
     );
     const payload = {
       userId: 1,
@@ -50,6 +57,7 @@ describe('SyncTenantUserDeleteSubscriber', () => {
     };
     return {
       subscriber,
+      inviteAccounts,
       payload,
       inviteQuery,
       systemUserQuery,
@@ -116,13 +124,19 @@ describe('SyncTenantUserDeleteSubscriber', () => {
     expect(systemUserQuery.delete).not.toHaveBeenCalled();
   });
 
-  it('does nothing when the tenant user has no linked system user', async () => {
-    const { subscriber, payload, systemKnex } = buildSubscriber({
-      systemUserId: null,
-    });
+  it.each([
+    ['has no linked account', { systemUserId: null }],
+    ['never joined this company', { isMember: false }],
+  ])('only takes back the invitation when the user %s', async (_n, given) => {
+    const { subscriber, payload, systemKnex, inviteAccounts } =
+      buildSubscriber(given);
 
     await subscriber.syncSystemUserOnceUserDeleted(payload as any);
 
     expect(systemKnex.transaction).not.toHaveBeenCalled();
+    expect(inviteAccounts.revoke).toHaveBeenCalledWith(
+      tenantId,
+      payload.tenantUser,
+    );
   });
 });
