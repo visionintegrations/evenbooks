@@ -8,7 +8,6 @@ import {
   IAuthSignUpVerifingEventPayload,
 } from '../Auth.interfaces';
 import { events } from '@/common/events/events';
-import { emailProven } from '@/modules/ob/Security/emailProof';
 
 @Injectable()
 export class AuthSignupConfirmService {
@@ -47,11 +46,13 @@ export class AuthSignupConfirmService {
       userId,
     } as IAuthSignUpVerifingEventPayload);
 
-    // Evenbooks: only while the token still belongs to this email.
+    // Evenbooks: only while the token still belongs to this email. This doesn't
+    // prove the email (`emailProvenAt`): whoever follows the link need not be
+    // the one who chose the password.
     const confirmed = await this.systemUserModel
       .query()
       .where({ id: userId, email, verifyToken })
-      .patch(emailProven());
+      .patch({ verified: true, verifyToken: '' });
 
     if (!confirmed) {
       throw new ServiceError(ERRORS.SIGNUP_CONFIRM_TOKEN_INVALID);

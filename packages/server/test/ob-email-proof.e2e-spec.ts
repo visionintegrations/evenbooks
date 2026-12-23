@@ -101,14 +101,15 @@ describe('Proof of a login email (e2e)', () => {
     expect(await isProven(id)).toBe(true);
   });
 
-  it('is given by the confirmation link, once', async () => {
+  it('is not given by the confirmation link, which works once', async () => {
     const verifyToken = randomBytes(64).toString('hex');
     const { id, email } = await unproven({ verifyToken, verified: false });
 
     expect((await confirm(email, 'wrong')).status).toBe(400);
     expect(await isProven(id)).toBe(false);
     expect((await confirm(email, verifyToken)).status).toBeLessThan(300);
-    expect(await isProven(id)).toBe(true);
+    expect(await loginOf(id)).toMatchObject({ verified: 1, verifyToken: '' });
+    expect(await isProven(id)).toBe(false);
     expect((await confirm(email, verifyToken)).status).toBe(400);
   });
 
