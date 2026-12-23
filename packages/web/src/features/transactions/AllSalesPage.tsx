@@ -123,6 +123,7 @@ export function AllSalesPage() {
       },
       {
         id: 'type',
+        meta: { filter: 'choice' },
         header: 'Type',
         accessorFn: (r) => r.type,
         cell: ({ row: { original: r } }) =>
@@ -150,6 +151,7 @@ export function AllSalesPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (r) => r.status.label,
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,

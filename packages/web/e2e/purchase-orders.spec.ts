@@ -73,7 +73,7 @@ test('purchase order → partial receipt on a bill → stays open → open PO re
 
   // The list shows it as Open.
   await page.goto('/purchase-orders');
-  const listRow = page.getByRole('row').filter({ hasText: 'Harbor Crate Works' });
+  const listRow = page.locator('tbody').getByRole('row').filter({ hasText: 'Harbor Crate Works' });
   await expect(listRow).toContainText(poNo);
   await expect(listRow).toContainText('Open');
   await expect(listRow).toContainText('$165.00');
@@ -122,12 +122,14 @@ test('purchase order → partial receipt on a bill → stays open → open PO re
 
   // Expense transactions list it as a Purchase Order.
   await page.goto('/expenses');
-  await expect(page.getByRole('row').filter({ hasText: 'Purchase Order' })).toContainText(poNo);
+  await expect(page.locator('tbody').getByRole('row').filter({ hasText: 'Purchase Order' })).toContainText(
+    poNo,
+  );
 
   // Open Purchase Order List: only the 6 crates still to come (6 × 12.50 = 75.00).
   await page.goto(`/reports/open-purchase-orders?period=custom&from=${today}&to=${today}`);
-  const reportRow = page.getByRole('row').filter({ hasText: 'Packing crates, pine' });
+  const reportRow = page.locator('tbody').getByRole('row').filter({ hasText: 'Packing crates, pine' });
   await expect(reportRow).toContainText(poNo);
   await expect(reportRow).toContainText('75.00');
-  await expect(page.getByRole('row').filter({ hasText: 'Freight in' })).toHaveCount(0);
+  await expect(page.locator('tbody').getByRole('row').filter({ hasText: 'Freight in' })).toHaveCount(0);
 });

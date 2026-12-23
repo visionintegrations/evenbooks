@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { LIST_LIMIT, PURCHASE_ORDER_LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -114,7 +115,7 @@ export function ExpensesPage() {
         accessorFn: (r) => r.date,
         cell: ({ row: { original: r } }) => <span className="num">{formatDate(r.date)}</span>,
       },
-      { id: 'type', header: 'Type', accessorFn: (r) => r.type },
+      { id: 'type', meta: { filter: 'choice' }, header: 'Type', accessorFn: (r) => r.type },
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       { id: 'payee', header: 'Payee', accessorFn: (r) => r.contactName },
       { id: 'category', header: 'Category', accessorFn: (r) => r.category },
@@ -148,6 +149,7 @@ export function ExpensesPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (r) => r.status.label,
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,
@@ -239,6 +241,16 @@ export function ExpensesPage() {
           <div className="mt-3">
             <DataTable
               ariaLabel="Expense transactions"
+              caps={[
+                { loaded: expenses.data?.length ?? 0, cap: LIST_LIMIT, noun: 'expenses' },
+                { loaded: bills.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bills' },
+                { loaded: billPayments.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bill payments' },
+                {
+                  loaded: purchaseOrders.data?.length ?? 0,
+                  cap: PURCHASE_ORDER_LIST_LIMIT,
+                  noun: 'purchase orders',
+                },
+              ]}
               data={rows}
               columns={columns}
               getRowId={(r) => r.key}

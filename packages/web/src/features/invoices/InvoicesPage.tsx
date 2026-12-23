@@ -77,6 +77,7 @@ export function InvoicesPage({ initialSegment = null }: { initialSegment?: Invoi
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (i) => invoiceStatus(i, today).label,
         cell: ({ row: { original: i } }) => {

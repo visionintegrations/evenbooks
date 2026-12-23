@@ -325,7 +325,7 @@ function TransactionList({
         accessorFn: (r) => r.date,
         cell: ({ row: { original: r } }) => <span className="num">{formatDate(r.date)}</span>,
       },
-      { id: 'type', header: 'Type', accessorFn: (r) => r.type },
+      { id: 'type', meta: { filter: 'choice' }, header: 'Type', accessorFn: (r) => r.type },
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       {
         id: 'balance',
@@ -356,6 +356,7 @@ function TransactionList({
         : []),
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (r) => r.status.label,
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,

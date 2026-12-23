@@ -100,7 +100,9 @@ export function JournalEntryEditPage() {
   if (journal.isError)
     return <LoadError className="mt-10" error={journal.error} onRetry={() => void journal.refetch()} />;
   if (!journal.data) return <Loading label="Loading journal entry…" />;
-  return <JournalForm key={id} journalId={id} initial={fromDetail(journal.data)} />;
+  return (
+    <JournalForm key={id} journalId={id} draft={!journal.data.published} initial={fromDetail(journal.data)} />
+  );
 }
 
 const th = 'h-9 px-2 text-left text-xs font-semibold uppercase tracking-wide text-muted';
@@ -165,7 +167,16 @@ function ClassCell({
   );
 }
 
-function JournalForm({ journalId, initial }: { journalId: string | null; initial: Values }) {
+function JournalForm({
+  journalId,
+  initial,
+  draft = false,
+}: {
+  journalId: string | null;
+  initial: Values;
+  /** A saved entry that hasn't posted. Saving posts it, so say so and don't offer Reverse. */
+  draft?: boolean;
+}) {
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
@@ -322,6 +333,14 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[1280px] px-6 py-5">
+          {draft ? (
+            <p
+              role="status"
+              className="mb-4 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-sm"
+            >
+              This entry is a draft and isn’t in your books yet. Saving posts it.
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
             <div>
               <Label htmlFor="je-date">Journal date</Label>
@@ -506,7 +525,7 @@ function JournalForm({ journalId, initial }: { journalId: string | null; initial
         >
           {journalId ? 'Revert' : 'Clear'}
         </Button>
-        {journalId ? (
+        {journalId && !draft ? (
           <Button
             variant="footer"
             onClick={() => void navigate({ to: '/journal-entries/new', search: { reverseOf: journalId } })}

@@ -20,7 +20,8 @@ describe('<RulesPage />', () => {
   it('lists the seeded rules in priority order with their summaries', async () => {
     renderRules();
     const table = await screen.findByRole('table', { name: 'Bank rules' });
-    const rows = await within(table).findAllByRole('row');
+    // The second header row holds the column filters.
+    const rows = (await within(table).findAllByRole('row')).slice(1);
     expect(rows[1]).toHaveTextContent('Fuel stations');
     expect(rows[1]).toHaveTextContent('All bank accounts');
     expect(rows[1]).toHaveTextContent('Description contains "FUEL"');

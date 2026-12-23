@@ -17,8 +17,11 @@ const ACTION: Record<QboPlanAction, { label: string; tone: 'positive' | 'info' |
 };
 
 /** A display value from the row's engine data (no arithmetic; cents are only formatted). */
+const rawValue = (data: QboPlanRow['data'], col: PreviewColumn) =>
+  col.keys.map((k) => data?.[k]).find((v) => v !== undefined && v !== null && v !== '');
+
 function cellValue(data: QboPlanRow['data'], col: PreviewColumn) {
-  const raw = col.keys.map((k) => data?.[k]).find((v) => v !== undefined && v !== null && v !== '');
+  const raw = rawValue(data, col);
   if (raw === undefined) return '';
   if (col.money && typeof raw === 'number') return <Money>{formatMoney(raw)}</Money>;
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw)) return formatDate(raw);
@@ -28,8 +31,8 @@ function cellValue(data: QboPlanRow['data'], col: PreviewColumn) {
 const dataColumn = (col: PreviewColumn): ColumnDef<QboPlanRow, unknown> => ({
   id: `data-${col.label}`,
   header: col.label,
-  enableSorting: false,
-  meta: col.money ? { align: 'right' } : undefined,
+  accessorFn: (row) => rawValue(row.data, col),
+  meta: col.money ? { align: 'right', filter: 'money' } : undefined,
   cell: ({ row }) => cellValue(row.original.data, col),
 });
 
@@ -55,7 +58,7 @@ export function PreviewTable({
         id: 'row',
         header: 'Row #',
         accessorFn: (r) => r.row,
-        meta: { width: '70px', align: 'right' },
+        meta: { width: '70px', align: 'right', filter: 'number' },
       },
       {
         id: 'key',
@@ -66,7 +69,8 @@ export function PreviewTable({
       {
         id: 'action',
         header: 'Action',
-        enableSorting: false,
+        accessorFn: (r) => (r.errors.length || !r.action ? "Won't import" : ACTION[r.action].label),
+        meta: { filter: 'choice' },
         cell: ({ row }) => {
           const a = row.original.action;
           if (row.original.errors.length || !a) return <Badge tone="danger">Won't import</Badge>;
@@ -77,7 +81,10 @@ export function PreviewTable({
       {
         id: 'issues',
         header: 'Issues',
-        enableSorting: false,
+        accessorFn: (r) =>
+          rowIssues(r, step)
+            .map((i) => i.text)
+            .join('; '),
         meta: { width: '34%' },
         cell: ({ row }) => <IssuesCell issues={rowIssues(row.original, step)} />,
       },

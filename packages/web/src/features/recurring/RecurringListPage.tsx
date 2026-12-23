@@ -137,9 +137,14 @@ export function RecurringListPage() {
           </span>
         ),
       },
-      { id: 'type', header: 'Type', accessorFn: (t) => scheduleTypeLabel(t.scheduleType) },
-      { id: 'txnType', header: 'Txn type', accessorFn: (t) => t.txnTypeLabel },
-      { id: 'interval', header: 'Interval', accessorFn: (t) => t.intervalLabel },
+      {
+        id: 'type',
+        meta: { filter: 'choice' },
+        header: 'Type',
+        accessorFn: (t) => scheduleTypeLabel(t.scheduleType),
+      },
+      { id: 'txnType', meta: { filter: 'choice' }, header: 'Txn type', accessorFn: (t) => t.txnTypeLabel },
+      { id: 'interval', meta: { filter: 'choice' }, header: 'Interval', accessorFn: (t) => t.intervalLabel },
       {
         id: 'previous',
         header: 'Previous date',
@@ -150,6 +155,7 @@ export function RecurringListPage() {
       },
       {
         id: 'next',
+        meta: { filterValue: (t) => (t.status === 'active' ? t.nextDate : null) },
         header: 'Next date',
         accessorFn: (t) => t.nextDate ?? '',
         cell: ({ row: { original: t } }) => (
