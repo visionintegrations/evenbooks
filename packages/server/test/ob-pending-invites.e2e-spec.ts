@@ -244,6 +244,56 @@ describe('An unaccepted invitation is not an account (e2e)', () => {
     ).rejects.toMatchObject({ status: 401 });
   });
 
+  it('moves a Google id from an unaccepted invitation to the real account', async () => {
+    const member = await joinedMember();
+    const profile = googleProfile(member.email);
+    const invitedId = await inviteElsewhere(member.email);
+    await knex()('users')
+      .where({ id: invitedId })
+      .update({ googleId: profile.id });
+    const google = app.get(AuthGoogleSigninService);
+
+    for (let i = 0; i < 2; i++) {
+      const user = await google.validateGoogleProfile(profile);
+      expect(user).toMatchObject({
+        id: member.systemUserId,
+        googleId: profile.id,
+      });
+    }
+    expect(await userRow(invitedId)).toMatchObject({
+      googleId: null,
+      inviteAcceptedAt: null,
+    });
+    // The invitation itself still stands.
+    expect(await inviteOf(invitedId)).toBeDefined();
+  });
+
+  it('leaves the Google link of an invitation when linking the account fails', async () => {
+    const member = await joinedMember();
+    const profile = googleProfile(member.email);
+    const invitedId = await inviteElsewhere(member.email);
+    await knex()('users')
+      .where({ id: invitedId })
+      .update({ googleId: profile.id });
+    // The second write fails, after the first one cleared the link.
+    const secondWrite = jest
+      .spyOn(SystemUser.QueryBuilder.prototype, 'patchAndFetchById')
+      .mockImplementation(() => {
+        throw new Error('second write failed');
+      });
+    try {
+      await expect(
+        app.get(AuthGoogleSigninService).validateGoogleProfile(profile),
+      ).rejects.toThrow('second write failed');
+    } finally {
+      secondWrite.mockRestore();
+    }
+    expect(await userRow(invitedId)).toMatchObject({ googleId: profile.id });
+    expect(await userRow(member.systemUserId)).toMatchObject({
+      googleId: null,
+    });
+  });
+
   it('refuses an API key held by an unaccepted invitation', async () => {
     const user = await invite();
     const { tenantId } = await userRow(user.systemUserId);

@@ -13,7 +13,8 @@ import { InvitationPendingException } from '../exceptions/InvitationPending.exce
  * Resolves a Google OAuth profile to a system user.
  *
  * The resolution order is:
- *  1. An account already linked to the Google id.
+ *  1. An account already linked to the Google id. An invitation nobody accepted
+ *     is no account: its link moves to the account found in step 2.
  *  2. An existing account with the same email (the Google id is linked).
  *  3. A brand new account, created with the same rules as email sign-up.
  */
@@ -48,8 +49,11 @@ export class AuthGoogleSigninService {
     // 1. Account already linked to this Google id.
     const linkedUser = await this.systemUserModel.query().findOne({ googleId });
 
-    if (linkedUser) {
-      await this.assertInviteAccepted({ id: linkedUser.id });
+    const linkedInvite = linkedUser
+      ? await this.findPendingInvite({ id: linkedUser.id })
+      : undefined;
+
+    if (linkedUser && !linkedInvite) {
       this.assertUserIsActive(linkedUser);
       return linkedUser;
     }
@@ -70,17 +74,31 @@ export class AuthGoogleSigninService {
       }
       // Google already verified the email address, so any pending email
       // confirmation is satisfied by linking the account.
-      const linkedUser = await this.systemUserModel
-        .query()
-        .patchAndFetchById(existingUser.id, {
-          googleId,
-          verified: true,
-          verifyToken: '',
-        });
-      return linkedUser as SystemUser;
+      return this.systemUserModel.transaction(async (trx) => {
+        if (linkedInvite) {
+          // Evenbooks: the Google id is unique, so the invitation gives it up
+          // first.
+          await this.systemUserModel
+            .query(trx)
+            .patch({ googleId: null })
+            .where({ googleId })
+            .modify(onlyPendingInvites);
+        }
+        const linked = await this.systemUserModel
+          .query(trx)
+          .patchAndFetchById(existingUser.id, {
+            googleId,
+            verified: true,
+            verifyToken: '',
+          });
+        return linked as SystemUser;
+      });
     }
 
-    await this.assertInviteAccepted({ email });
+    // Evenbooks: an invited person joins with the invitation link first.
+    if (linkedInvite || (await this.findPendingInvite({ email }))) {
+      throw new InvitationPendingException();
+    }
 
     // 3. Create a new account (respecting sign-up restrictions).
     return this.authSignupService.signUpWithGoogle({
@@ -92,19 +110,15 @@ export class AuthGoogleSigninService {
   }
 
   /**
-   * Evenbooks: an invited person joins with the invitation link first.
+   * Evenbooks: the row of an invitation nobody accepted, if there is one.
    */
-  private async assertInviteAccepted(
+  private async findPendingInvite(
     where: { id: number } | { email: string },
-  ): Promise<void> {
-    const pending = await this.systemUserModel
+  ): Promise<SystemUser | undefined> {
+    return this.systemUserModel
       .query()
       .findOne(where)
       .modify(onlyPendingInvites);
-
-    if (pending) {
-      throw new InvitationPendingException();
-    }
   }
 
   /**
