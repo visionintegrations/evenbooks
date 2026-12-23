@@ -217,7 +217,7 @@ export function BankTransactionsPage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, locked]);
 
   const account = accounts.find((a) => a.id === accountId);
 

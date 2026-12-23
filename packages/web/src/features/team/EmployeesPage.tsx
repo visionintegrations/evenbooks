@@ -149,7 +149,7 @@ export function EmployeesPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [can.manageEmployees, showDetails],
+    [can.manageEmployees, showDetails, locked],
   );
 
   return (

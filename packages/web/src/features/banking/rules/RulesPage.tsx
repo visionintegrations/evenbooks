@@ -116,7 +116,7 @@ export function RulesPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [names],
+    [names, locked],
   );
 
   const confirmDelete = async () => {

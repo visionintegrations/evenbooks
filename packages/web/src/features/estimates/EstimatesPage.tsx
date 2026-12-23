@@ -159,7 +159,7 @@ export function EstimatesPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [navigate, today],
+    [navigate, today, locked],
   );
 
   const body = () => {

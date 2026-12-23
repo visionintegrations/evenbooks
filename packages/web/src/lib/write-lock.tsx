@@ -58,7 +58,7 @@ export function WriteLockProvider({ pathname, children }: { pathname: string; ch
 }
 
 const CHANGING =
-  /^(activate|add|adjust|apply|approve|cancel(?= )|categorize|close(?= )|connect|convert|create|deactivate|delete|duplicate|edit|email|exclude|file return|import|link|make|mark|match|merge|new|pause|pay|receive|record|refund|reject|remove|reopen|re-open|resend|reset|resume|reverse|revoke|run now|save|send|skip|split|submit|transfer|turn (on|off)|undo|unmatch|update|upload|use|void|write off|copy(?! link))\b/i;
+  /^(accept|activate|add|adjust|apply|approve|cancel(?= )|categorize|close(?= )|clear row|connect|convert|create|deactivate|delete|duplicate|edit|email|end schedule|exclude|file return|give a refund|import|link|make|mark|match|merge|new|pause|pay|receive|record|refund|reject|remove|reopen|re-open|resend|reset|resume|reverse|revoke|run now|save|send|share\b(?! with)|skip|split|submit|transfer|turn (on|off)|undo|unmatch|update|upload|use|void|write (off|check)|copy(?! link))\b/i;
 
 const textOf = (node: ReactNode): string => {
   if (typeof node === 'string') return node;

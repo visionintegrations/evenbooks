@@ -116,6 +116,16 @@ describe('what the built-in roles can act on', () => {
   it('tells changing commands from the others', () => {
     for (const label of ['Edit', 'Delete', 'Void', 'Send', 'Copy', 'Make inactive', 'Receive payment'])
       expect(isChangingCommand(label), label).toBe(true);
+    for (const label of [
+      'Accept selected',
+      'Clear row',
+      'Give a refund',
+      'End schedule',
+      'Share link',
+      'Share portal link',
+      'Write check',
+    ])
+      expect(isChangingCommand(label), label).toBe(true);
     for (const label of ['View', 'Print', 'Export to CSV', 'Copy link', 'Run report', 'Cancel', 'Close'])
       expect(isChangingCommand(label), label).toBe(false);
   });
