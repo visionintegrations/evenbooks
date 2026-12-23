@@ -5,6 +5,7 @@
 import type { DataSource } from '@/data/source';
 import type { CompanySettings, DimensionSettings, Item, JournalDetail, Preferences } from '@/data/types';
 import { nextNumberFrom } from '@/data/engine/journals';
+import { addDays, todayIso } from '@/lib/dates';
 
 const latency = <T>(value: T, ms = 120): Promise<T> =>
   new Promise((resolve) =>
@@ -118,7 +119,32 @@ const PREFERENCES: Preferences = {
 };
 
 let items: Item[] = structuredClone(ITEMS);
-let journals: JournalDetail[] = [];
+/** A two-line sample entry, dated `daysAgo` days before today. */
+const sampleJournal = (
+  n: number,
+  daysAgo: number,
+  memo: string,
+  amount: number,
+  [debitAccount, creditAccount]: [string, string],
+): JournalDetail => ({
+  id: `je${n}`,
+  journalNo: String(n),
+  date: addDays(todayIso(), -daysAgo),
+  memo,
+  total: amount,
+  published: true,
+  locationId: null,
+  lines: [
+    { accountId: debitAccount, debit: amount, credit: 0, description: memo, contactId: null, classId: null },
+    { accountId: creditAccount, debit: 0, credit: amount, description: memo, contactId: null, classId: null },
+  ],
+});
+
+let journals: JournalDetail[] = [
+  sampleJournal(1, 45, 'Move cash to savings', 250_000, ['ba2', 'ba1']),
+  sampleJournal(2, 20, 'Office supplies paid by card', 18_450, ['exp2', 'cc1']),
+  sampleJournal(3, 3, 'Month-end rent correction', 120_000, ['exp1', 'ba1']),
+];
 let company: CompanySettings = structuredClone(COMPANY);
 let preferences: Preferences = structuredClone(PREFERENCES);
 /** The current sample settings, read synchronously (sample invoice numbering, G39). */
@@ -182,6 +208,7 @@ export const slice3Mock: Slice3Mock = {
       date: input.date,
       memo: input.memo,
       total: input.lines.reduce((s, l) => s + l.debit, 0),
+      published: true,
       locationId: input.locationId,
       lines: structuredClone(input.lines),
     };
