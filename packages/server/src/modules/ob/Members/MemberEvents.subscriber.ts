@@ -86,8 +86,9 @@ export class ObMemberEventsSubscriber {
     );
   }
 
-  @OnEvent(events.tenantUser.onDeleted)
-  async onDeleted({ tenantUser, userId }: ITenantUserDeletedPayload) {
+  /** Not `onDeleted`, which comes again when a deletion is repeated. */
+  @OnEvent(events.tenantUser.onRemoved)
+  async onRemoved({ tenantUser, userId }: ITenantUserDeletedPayload) {
     if (!tenantUser) return;
     if (!tenantUser.inviteAcceptedAt) {
       await this.write('user_invite_cancelled', null, async () => ({

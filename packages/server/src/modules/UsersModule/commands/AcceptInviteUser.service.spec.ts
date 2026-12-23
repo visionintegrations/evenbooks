@@ -113,6 +113,68 @@ describe('AcceptInviteUserService', () => {
     };
   };
 
+  describe('when the acceptance is not saved', () => {
+    const login = { id: 10, active: true, email: invite.email, ...PROVEN };
+    const lost = new Error('The connection was lost.');
+
+    /** The company is told, and saving the rest fails after that. */
+    const failToSave = (options: { told?: boolean } = {}) => {
+      const built = buildService({ login });
+      const undo = jest.fn().mockResolvedValue(undefined);
+      built.eventEmitter.emitAsync.mockImplementation(
+        async (_event: string, payload: any) => {
+          if (options.told === false) throw lost;
+          payload.undo = undo;
+          return [];
+        },
+      );
+      built.inviteAccounts.transaction.mockImplementationOnce(async (work) => {
+        await work(trx);
+        throw lost;
+      });
+      const join = () => built.service.joinInvite('invite-token', 10);
+      return { ...built, undo, join };
+    };
+
+    it('puts the user of the company back, with the account locked', async () => {
+      const { join, undo, inviteAccounts } = failToSave();
+      await expect(join()).rejects.toBe(lost);
+
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(inviteAccounts.transaction).toHaveBeenCalledTimes(2);
+      expect(inviteAccounts.lockAccounts).toHaveBeenLastCalledWith(
+        invite.email,
+        [10],
+        trx,
+      );
+      expect(
+        inviteAccounts.lockAccounts.mock.invocationCallOrder.at(-1),
+      ).toBeLessThan(undo.mock.invocationCallOrder[0]);
+    });
+
+    it('leaves them when it was saved after all', async () => {
+      const { join, undo, userTenantQuery } = failToSave();
+      userTenantQuery.findOne
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce({ id: 1 });
+      await expect(join()).rejects.toBe(lost);
+      expect(undo).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the company was not changed', async () => {
+      const { join, undo, inviteAccounts } = failToSave({ told: false });
+      await expect(join()).rejects.toBe(lost);
+      expect(undo).not.toHaveBeenCalled();
+      expect(inviteAccounts.transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports the first failure when putting back fails too', async () => {
+      const { join, undo } = failToSave();
+      undo.mockRejectedValue(new Error('still no connection'));
+      await expect(join()).rejects.toBe(lost);
+    });
+  });
+
   describe('checkInvite', () => {
     it('returns the invite details while the invite is valid', async () => {
       const { service } = buildService();

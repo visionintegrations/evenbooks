@@ -50,6 +50,11 @@ export interface IAcceptInviteEventPayload {
   user: ModelObject<SystemUser>;
   /** Absent when an existing account joined. */
   inviteUserDTO?: InviteUserDto;
+  /**
+   * Set once the company has them as a member: makes them an invited user again.
+   * For when the acceptance can't be saved after that.
+   */
+  undo?: () => Promise<void>;
 }
 
 export interface ICheckInviteEventPayload {

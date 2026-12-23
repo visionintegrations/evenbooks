@@ -1,4 +1,4 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import * as moment from 'moment';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { ClsService } from 'nestjs-cls';
@@ -52,8 +52,16 @@ interface AcceptedInvite {
   inviteToken: ModelObject<UserInvite>;
 }
 
+/** An acceptance that is being saved, and how to undo it in the company. */
+interface Acceptance {
+  trx: Knex.Transaction;
+  undo?: () => Promise<void>;
+}
+
 @Injectable()
 export class AcceptInviteUserService {
+  private readonly logger = new Logger(AcceptInviteUserService.name);
+
   constructor(
     @Inject(SystemUser.name)
     private readonly systemUserModel: typeof SystemUser,
@@ -92,7 +100,8 @@ export class AcceptInviteUserService {
     const hashedPassword = await hashPassword(inviteUserDTO.password);
 
     // Accept the invite under a single system-database transaction.
-    await this.inviteAccounts.transaction(async (trx) => {
+    await this.saveAcceptance(async (acceptance) => {
+      const { trx } = acceptance;
       // Retrieve the invite token or throw not found error.
       const inviteToken = await this.lockInvite(token, trx);
 
@@ -119,7 +128,7 @@ export class AcceptInviteUserService {
       if (!systemUser) {
         throw new ServiceError(ERRORS.INVITE_TOKEN_INVALID);
       }
-      await this.addMember(inviteToken, systemUser, trx, inviteUserDTO);
+      await this.addMember(inviteToken, systemUser, acceptance, inviteUserDTO);
     });
   }
 
@@ -134,7 +143,8 @@ export class AcceptInviteUserService {
     token: string,
     userId: number,
   ): Promise<{ organizationId: string }> {
-    return this.inviteAccounts.transaction(async (trx) => {
+    return this.saveAcceptance(async (acceptance) => {
+      const { trx } = acceptance;
       const inviteToken = await this.lockInvite(token, trx);
       const login = await this.inviteAccounts.findLogin(inviteToken, trx);
 
@@ -155,7 +165,7 @@ export class AcceptInviteUserService {
           'Confirm the email of this account with a new password first.',
         );
       }
-      const tenant = await this.addMember(inviteToken, login, trx);
+      const tenant = await this.addMember(inviteToken, login, acceptance);
       return { organizationId: tenant.organizationId };
     });
   }
@@ -178,7 +188,8 @@ export class AcceptInviteUserService {
 
     const hashedPassword = await hashPassword(password);
 
-    return this.inviteAccounts.transaction(async (trx) => {
+    return this.saveAcceptance(async (acceptance) => {
+      const { trx } = acceptance;
       const inviteToken = await this.lockInvite(token, trx);
       const login = await this.inviteAccounts.findLogin(inviteToken, trx);
 
@@ -190,7 +201,7 @@ export class AcceptInviteUserService {
         { password: hashedPassword, googleId: null },
         trx,
       );
-      const tenant = await this.addMember(inviteToken, claimed, trx);
+      const tenant = await this.addMember(inviteToken, claimed, acceptance);
       return { organizationId: tenant.organizationId };
     });
   }
@@ -295,9 +306,10 @@ export class AcceptInviteUserService {
   private async addMember(
     inviteToken: ModelObject<UserInvite>,
     systemUser: SystemUser,
-    trx: Knex.Transaction,
+    acceptance: Acceptance,
     inviteUserDTO?: InviteUserDto,
   ): Promise<TenantModel> {
+    const { trx } = acceptance;
     const tenant = await this.tenantModel
       .query(trx)
       .findById(inviteToken.tenantId);
@@ -319,28 +331,78 @@ export class AcceptInviteUserService {
       tenantId: inviteToken.tenantId,
       role: 'member',
     });
-    await this.syncAcceptedInvite(
+    const undo = await this.syncAcceptedInvite(
       { systemUser, tenant, inviteToken },
       inviteUserDTO,
     );
+    acceptance.undo =
+      undo && (() => this.undoUnlessMember(inviteToken, systemUser.id, undo));
     return tenant;
   }
 
-  /** Updates the company's own users table, in that company's context. */
+  /**
+   * The company's users table is saved before the rest. If the rest can't be
+   * saved after that, the user there is put back.
+   */
+  private async saveAcceptance<T>(
+    work: (acceptance: Acceptance) => Promise<T>,
+  ): Promise<T> {
+    let acceptance: Acceptance | undefined;
+    try {
+      return await this.inviteAccounts.transaction((trx) => {
+        acceptance = { trx };
+        return work(acceptance);
+      });
+    } catch (error) {
+      try {
+        await acceptance?.undo?.();
+      } catch (undoError) {
+        this.logger.error(
+          `Cannot undo an acceptance in the company: ${undoError?.message}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * With the accounts locked, as a removal or another acceptance may be going
+   * on. A membership means that this one was saved after all, or a later one.
+   */
+  private undoUnlessMember(
+    { email, tenantId }: ModelObject<UserInvite>,
+    userId: number,
+    undo: () => Promise<void>,
+  ): Promise<void> {
+    return this.inviteAccounts.transaction(async (trx) => {
+      await this.inviteAccounts.lockAccounts(email, [userId], trx);
+      const membership = await this.userTenantModel
+        .query(trx)
+        .findOne({ userId, tenantId });
+      if (!membership) await undo();
+    });
+  }
+
+  /**
+   * Updates the company's own users table, in that company's context. Returns
+   * how to undo that.
+   */
   private async syncAcceptedInvite(
     { systemUser, tenant, inviteToken }: AcceptedInvite,
     inviteUserDTO?: InviteUserDto,
-  ): Promise<void> {
+  ): Promise<(() => Promise<void>) | undefined> {
     // Set CLS values for tenant context before triggering sync events.
     this.cls.set('userId', systemUser.id);
     this.cls.set('organizationId', tenant.organizationId);
 
     // Triggers `onUserAcceptInvite` event.
-    await this.eventEmitter.emitAsync(events.inviteUser.acceptInvite, {
+    const payload: IAcceptInviteEventPayload = {
       inviteToken,
       user: systemUser,
       inviteUserDTO,
-    } as IAcceptInviteEventPayload);
+    };
+    await this.eventEmitter.emitAsync(events.inviteUser.acceptInvite, payload);
+    return payload.undo;
   }
 
   /**

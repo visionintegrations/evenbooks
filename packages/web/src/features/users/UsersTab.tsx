@@ -102,6 +102,9 @@ export function UsersTab({ viewer }: { viewer: Viewer }) {
         void queryClient.invalidateQueries({ queryKey: memberKeys.roles });
     },
     onError: (err, p) => {
+      // A deletion that failed halfway already made the user inactive.
+      if (p.kind === 'delete' || p.kind === 'cancel')
+        void queryClient.invalidateQueries({ queryKey: memberKeys.users });
       if (!confirmText(p)) toast(errorMessage(err), 'error');
     },
   });

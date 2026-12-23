@@ -61,6 +61,7 @@ describe('P5 error codes (our own wording)', () => {
     ['USER_RECENTLY_INVITED', undefined],
     ['CANNT_DELETE_ROLE_ASSOCIATED_TO_USERS', undefined],
     ['CANNOT_DELETE_LAST_USER', undefined],
+    ['USER_HAS_ASSOCIATED_TRANSACTIONS', undefined],
     ['EMAIL_ALREADY_EXISTS', 'email'],
   ];
 
