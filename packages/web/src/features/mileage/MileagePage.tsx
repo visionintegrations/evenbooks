@@ -6,7 +6,7 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import type { ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { Info } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
@@ -18,9 +18,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { mileageQ, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { Trip, TripPurposeType, TripQuery, Vehicle } from '@/data/types';
+import type { Trip, TripBillingStatus, TripColumn, TripPurposeType, TripQuery, Vehicle } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
+import type { ColumnFilter } from '@/lib/column-filters';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
@@ -38,6 +39,12 @@ import { TripFormSheet } from './TripFormSheet';
 import { VehicleFormSheet } from './VehicleFormSheet';
 
 export type MileageTab = 'trips' | 'vehicles';
+
+const PURPOSE_CHOICES = Object.entries(PURPOSE_LABEL).map(([value, label]) => ({ value, label }));
+const BILLING_CHOICES = (Object.keys(BILLING_LABEL) as TripBillingStatus[]).map((value) => ({
+  value,
+  label: BILLING_LABEL[value] || 'Not billable',
+}));
 
 export function MileagePage() {
   const search = useSearch({ strict: false }) as { tab?: MileageTab };
@@ -89,6 +96,9 @@ function TripsTab() {
   const [purposeType, setPurposeType] = useState<TripPurposeType | ''>('');
   const [customerId, setCustomerId] = useState('');
   const [page, setPage] = useState(1);
+  // Column sort and filters go to the engine, which applies them to every trip before cutting the page.
+  const [sorting, setSorting] = useState<SortingState>([]);
+  const [columnFilters, setColumnFilters] = useState<Record<string, ColumnFilter>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Trip | null>(null);
 
@@ -98,6 +108,9 @@ function TripsTab() {
     vehicleId: vehicleId || undefined,
     purposeType: purposeType || undefined,
     customerId: customerId || undefined,
+    sort: sorting[0]?.id as TripColumn | undefined,
+    direction: sorting[0]?.desc ? 'desc' : 'asc',
+    columnFilters,
     page,
     pageSize: TRIPS_PAGE_SIZE,
   };
@@ -132,22 +145,29 @@ function TripsTab() {
         id: 'date',
         header: 'Date',
         accessorFn: (t) => t.tripDate,
+        meta: { filter: 'date' },
         cell: ({ row: { original: t } }) => <span className="num">{formatDate(t.tripDate)}</span>,
       },
-      { id: 'vehicle', header: 'Vehicle', accessorFn: (t) => t.vehicleName },
-      { id: 'purposeType', header: 'Purpose type', accessorFn: (t) => PURPOSE_LABEL[t.purposeType] },
+      { id: 'vehicle', header: 'Vehicle', accessorFn: (t) => t.vehicleName, meta: { filter: 'text' } },
+      {
+        id: 'purposeType',
+        header: 'Purpose type',
+        accessorFn: (t) => PURPOSE_LABEL[t.purposeType],
+        meta: { filter: 'choice', choices: PURPOSE_CHOICES },
+      },
       {
         id: 'miles',
         header: 'Miles',
         accessorFn: (t) => t.miles,
-        meta: { align: 'right', width: '100px' },
+        meta: { align: 'right', width: '100px', filter: 'number' },
         cell: ({ row: { original: t } }) => <span className="num">{formatMiles(t.miles)}</span>,
       },
-      { id: 'purpose', header: 'Purpose', accessorFn: (t) => t.purpose },
+      { id: 'purpose', header: 'Purpose', accessorFn: (t) => t.purpose, meta: { filter: 'text' } },
       {
         id: 'customer',
         header: 'Customer',
         accessorFn: (t) => t.customerName,
+        meta: { filter: 'text' },
         cell: ({ row: { original: t } }) =>
           t.customerId ? (
             <span>
@@ -165,7 +185,7 @@ function TripsTab() {
         id: 'billing',
         header: 'Billing',
         accessorFn: (t) => BILLING_LABEL[t.billingStatus],
-        meta: { width: '150px' },
+        meta: { width: '150px', filter: 'choice', choices: BILLING_CHOICES },
         cell: ({ row: { original: t } }) =>
           t.billingStatus === 'billed' ? (
             <Badge tone="positive">{BILLING_LABEL.billed}</Badge>
@@ -195,7 +215,7 @@ function TripsTab() {
         id: 'deduction',
         header: 'Deduction',
         accessorFn: (t) => t.deduction ?? -1,
-        meta: { align: 'right', width: '130px' },
+        meta: { align: 'right', width: '130px', filter: 'money' },
         cell: ({ row: { original: t } }) =>
           t.deduction !== null ? (
             <Money>{formatMoney(t.deduction)}</Money>
@@ -339,6 +359,18 @@ function TripsTab() {
               pageSize: trips.data.pageSize,
               total: trips.data.total,
               onPage: setPage,
+              view: {
+                sorting,
+                onSortingChange: (next) => {
+                  setSorting(next);
+                  setPage(1);
+                },
+                filters: columnFilters,
+                onFiltersChange: (next) => {
+                  setColumnFilters(next);
+                  setPage(1);
+                },
+              },
             }}
             emptyMessage={
               filtered

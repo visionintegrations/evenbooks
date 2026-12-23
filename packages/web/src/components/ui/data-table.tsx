@@ -45,6 +45,8 @@ declare module '@tanstack/react-table' {
     width?: string;
     /** The column's filter control. Left out, it is chosen from the data (`inferFilterKind`). */
     filter?: FilterKind | false;
+    /** The options of a choice filter when `data` is only one page: the values the server matches. */
+    choices?: { value: string; label: string }[];
     /** What the filter matches, when it differs from the sort value (e.g. null for a blank cell). */
     filterValue?: (row: TData) => unknown;
     /** Names the filter when `header` is not a string. */
@@ -58,6 +60,14 @@ export interface ListCap {
   cap: number;
   /** Plural, e.g. "bills". */
   noun: string;
+}
+
+/** Sorting and column filters held by the page and applied by the server to the whole list, before paging. */
+export interface ServerView {
+  sorting: SortingState;
+  onSortingChange: (s: SortingState) => void;
+  filters: Record<string, ColumnFilter>;
+  onFiltersChange: (f: Record<string, ColumnFilter>) => void;
 }
 
 export interface DataTableProps<T> {
@@ -81,12 +91,19 @@ export interface DataTableProps<T> {
    * Server-side paging: `data` is one page the server returned (page is 1-based). The pager then shows the
    * server's position and total and asks for other pages through `onPage`.
    */
-  serverPage?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
+  serverPage?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    onPage: (page: number) => void;
+    /** Without it, headers sort only the loaded page and there are no column filters. */
+    view?: ServerView;
+  };
   /** Called with the ids of the rows on the visible page whenever they change (sort, page, data). */
   onPageRowIds?: (ids: string[]) => void;
   /**
-   * Filter controls under the headers. On by default; turn off when `data` is only part of the list. Never
-   * shown with `serverPage`, where filtering one page would give wrong results.
+   * Filter controls under the headers. On by default; turn off when `data` is only part of the list. With
+   * `serverPage` they need `serverPage.view`, and show only on columns that declare `meta.filter`.
    */
   columnFilters?: boolean;
   /**
@@ -124,13 +141,18 @@ export function DataTable<T>({
   onFilteredIds,
   caps,
 }: DataTableProps<T>) {
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const view = serverPage?.view;
+  const [localSorting, setLocalSorting] = useState<SortingState>([]);
+  const sorting = view ? view.sorting : localSorting;
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
   const [localExpanded, setLocalExpanded] = useState<ExpandedState>({});
   const selection = rowSelection ?? localSelection;
   const exp = expanded ?? localExpanded;
-  const filterable = columnFilters && !serverPage;
-  const [filters, setFilters] = useState<Record<string, ColumnFilter>>({});
+  const filterable = columnFilters && (!serverPage || Boolean(view));
+  const [localFilters, setLocalFilters] = useState<Record<string, ColumnFilter>>({});
+  const filters = view ? view.filters : localFilters;
+  const setFilters = (next: Record<string, ColumnFilter>) =>
+    view ? view.onFiltersChange(next) : setLocalFilters(next);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [unselected, setUnselected] = useState(0);
   // A hidden column's filter would hide rows with no control in sight, so it does not apply.
@@ -197,9 +219,14 @@ export function DataTable<T>({
       },
     },
     onSortingChange: (updater) => {
-      setSorting(updater);
-      table.setPageIndex(0);
+      const next = typeof updater === 'function' ? updater(sorting) : updater;
+      if (view) view.onSortingChange(next);
+      else {
+        setLocalSorting(next);
+        table.setPageIndex(0);
+      }
     },
+    ...(view ? { manualSorting: true, manualFiltering: true, enableMultiSort: false } : {}),
     // The built-in reset runs whenever `data` is a new array, and re-renders: a page that builds `data` while
     // rendering would loop for ever. The page is reset below, and on sort and filter changes.
     autoResetPageIndex: false,
@@ -291,6 +318,7 @@ export function DataTable<T>({
     const { meta, header: title, enableColumnFilter } = column.columnDef;
     // Action and checkbox columns have no value to filter on.
     if (!column.accessorFn || enableColumnFilter === false) return null;
+    if (view && !meta?.filter) return null;
     const current = filters[column.id];
     const values = table
       .getCoreRowModel()
@@ -300,18 +328,21 @@ export function DataTable<T>({
     if (!kind) return null;
     const label = `Filter ${meta?.filterLabel ?? (typeof title === 'string' ? title : column.id)}`;
     const set = (next: ColumnFilter) => {
-      setFilters((all) => ({ ...all, [column.id]: next }));
-      table.setPageIndex(0);
+      setFilters({ ...filters, [column.id]: next });
+      if (!view) table.setPageIndex(0);
     };
     const box =
       'h-7 w-full min-w-[5.5rem] rounded-sm border border-border-strong bg-surface px-1.5 text-xs font-normal text-fg outline-none focus:border-primary';
 
     if (kind === 'choice') {
       const value = current && 'value' in current ? current.value : '';
-      const options = [...new Set([...values.map((v) => String(v ?? '')), value])]
-        .filter((o) => o && o !== BLANK_CHOICE)
-        .sort();
-      const blanks = value === BLANK_CHOICE || values.some(isBlank);
+      const options =
+        meta?.choices ??
+        [...new Set([...values.map((v) => String(v ?? '')), value])]
+          .filter((o) => o && o !== BLANK_CHOICE)
+          .sort()
+          .map((o) => ({ value: o, label: o }));
+      const blanks = !meta?.choices && (value === BLANK_CHOICE || values.some(isBlank));
       return (
         <select
           aria-label={label}
@@ -322,8 +353,8 @@ export function DataTable<T>({
           <option value="">All</option>
           {blanks ? <option value={BLANK_CHOICE}>(Blank)</option> : null}
           {options.map((o) => (
-            <option key={o} value={o}>
-              {o}
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </select>
@@ -434,7 +465,7 @@ export function DataTable<T>({
           {filtering ? (
             <>
               <span role="status" className="num text-muted">
-                {matching.length} of {data.length} rows match
+                {view ? `${total} rows match` : `${matching.length} of ${data.length} rows match`}
               </span>
               <span className="hidden print:inline">Filtered by {filterNames.join('; ')}.</span>
               <button
@@ -524,7 +555,7 @@ export function DataTable<T>({
             {table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={visibleCount} className="px-3 py-10 text-center text-muted">
-                  {filtering && data.length ? 'No rows match the column filters.' : emptyMessage}
+                  {filtering && (view || data.length) ? 'No rows match the column filters.' : emptyMessage}
                 </td>
               </tr>
             ) : (
