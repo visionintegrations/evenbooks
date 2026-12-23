@@ -340,6 +340,21 @@ the failed address beside the sent one); see `design/m8-classic-e2e-port.md`. Th
 - The Settings -> Payments page should show Stripe as "not configured" when its keys are missing (the settings API
   already lists it with `enabled: false`).
 
+## Invitations that were pending during an upgrade from Bigcapital
+
+- System migration `20260320000002` made every user row a member of its company, with the role `owner`. On an older
+  database that includes people who were invited and had not accepted yet, so they count as accepted. Their invitation
+  link no longer works, and cancelling the invitation is refused (`OWNER_CANNOT_BE_REMOVED`).
+- Remedy, once, after the upgrade: back up, then run this against the system database. It removes the membership of
+  accounts that never accepted and have no password and no Google link. They are pending again, and the invitation can
+  be accepted, resent or cancelled as usual.
+
+  ```sql
+  DELETE USER_TENANTS FROM USER_TENANTS
+  JOIN USERS ON USERS.ID = USER_TENANTS.USER_ID
+  WHERE USERS.INVITE_ACCEPTED_AT IS NULL AND USERS.PASSWORD IS NULL AND USERS.GOOGLE_ID IS NULL;
+  ```
+
 ## Deleting a company
 
 - Deleting a company removes its bank connections here, but does not disconnect them at Plaid. Remove each bank
