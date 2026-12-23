@@ -46,13 +46,22 @@ const toSignin = (
   </Link>
 );
 
+const alreadyMember = (
+  <>
+    You already belong to this company. Open it from the company switcher.{' '}
+    <Link to="/dashboard" className={linkClass}>
+      Go to Home
+    </Link>
+  </>
+);
+
 /** `/auth/invite/$token/accept`: the link from the invitation email. */
 export function AcceptInvitePage() {
   useNoIndex();
   const { token } = useParams({ strict: false }) as { token: string };
   const navigate = useNavigate();
   const invite = useQuery({ queryKey: ['invite-check', token], queryFn: () => checkInvite(token) });
-  const [serverError, setServerError] = useState<string | null>(null);
+  const [serverError, setServerError] = useState<ReactNode>(null);
   const [gone, setGone] = useState(false);
   // Accepted: the check is out of date now, so only a spinner until the next page opens.
   const [done, setDone] = useState(false);
@@ -62,7 +71,10 @@ export function AcceptInvitePage() {
 
   const refused = (e: unknown) => {
     if (isInvalid(e)) return setGone(true);
-    setServerError(inviteError(e));
+    // Signed in already: the company switcher is right there.
+    setServerError(
+      hasCode(e, 'INVITE_ALREADY_MEMBER') && getSession()?.mode === 'api' ? alreadyMember : inviteError(e),
+    );
     if (CHANGED.some((code) => hasCode(e, code))) void invite.refetch();
   };
 
@@ -144,6 +156,12 @@ export function AcceptInvitePage() {
     void navigate({ to: '/login', search: { redirect: invitePath(token) } });
   };
 
+  /** A new password needs no sign-in, so signing out leaves the form on this page. */
+  const signOutAndStay = () => {
+    setServerError(null);
+    signOut();
+  };
+
   if (done) {
     return (
       <AuthCard title="Join a company">
@@ -223,14 +241,21 @@ export function AcceptInvitePage() {
           You are signed in as {session.email || 'someone else'}, not as {email}.
         </p>
         {banner}
-        <Button variant="primary" size="lg" className="mt-4 w-full" onClick={toSigninAndBack}>
+        <Button
+          variant="primary"
+          size="lg"
+          className="mt-4 w-full"
+          onClick={acceptMode === 'set_password' ? signOutAndStay : toSigninAndBack}
+        >
           Sign out and continue
         </Button>
         {acceptMode === 'join' ? (
           // The account's email may have changed since the invitation; the engine decides.
-          <Button variant="secondary" className="mt-2 w-full" onClick={() => void onJoin()}>
-            This invitation is mine, join as {session.email || 'this account'}
-          </Button>
+          <JoinButton
+            variant="secondary"
+            label={`This invitation is mine, join as ${session.email || 'this account'}`}
+            onJoin={onJoin}
+          />
         ) : null}
       </AuthCard>
     );
@@ -315,13 +340,21 @@ export function AcceptInvitePage() {
   );
 }
 
-function JoinButton({ label, onJoin }: { label: string; onJoin: () => Promise<void> }) {
+function JoinButton({
+  label,
+  onJoin,
+  variant = 'primary',
+}: {
+  label: string;
+  onJoin: () => Promise<void>;
+  variant?: 'primary' | 'secondary';
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <Button
-      variant="primary"
-      size="lg"
-      className="mt-4 w-full"
+      variant={variant}
+      size={variant === 'primary' ? 'lg' : undefined}
+      className={variant === 'primary' ? 'mt-4 w-full' : 'mt-2 w-full'}
       disabled={busy}
       onClick={() => {
         setBusy(true);

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { q } from '@/data/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError } from '@/lib/api/errors';
-import { useMemberInactive } from '@/lib/auth/member-access';
+import { resetMemberAccess, useMemberInactive } from '@/lib/auth/member-access';
 import { signOut, useSession } from '@/lib/auth/session';
 import { useCompanies } from './CompanySwitcher';
 
@@ -21,7 +21,12 @@ export function SuspendedGate({ children }: { children: ReactNode }) {
   const refused = useMemberInactive(useSession()?.organizationId);
   const refusedWith = (code: string) =>
     probe.error instanceof ApiError && probe.error.status === 403 && probe.error.codes.includes(code);
-  if (refused || refusedWith('MEMBER_INACTIVE')) return <NoAccessPage />;
+  /** Access may have been restored since: forget the refusal and ask again. */
+  const retry = () => {
+    resetMemberAccess();
+    void probe.refetch();
+  };
+  if (refused || refusedWith('MEMBER_INACTIVE')) return <NoAccessPage onRetry={retry} />;
   return refusedWith('COMPANY_SUSPENDED') ? <SuspendedPage /> : <>{children}</>;
 }
 
@@ -36,16 +41,31 @@ export function SuspendedPage() {
 }
 
 /** The open company deactivated this person (full page, no sidebar). */
-function NoAccessPage() {
-  const { current } = useCompanies();
+function NoAccessPage({ onRetry }: { onRetry: () => void }) {
+  const { current, list } = useCompanies();
+  const retry = () => {
+    onRetry();
+    void list.refetch();
+  };
   return (
-    <ClosedCompanyPage title={`You no longer have access to ${current?.name ?? 'this company'}`}>
+    <ClosedCompanyPage
+      title={`You no longer have access to ${current?.name ?? 'this company'}`}
+      action={<Button onClick={retry}>Try again</Button>}
+    >
       Your access was deactivated. Ask an administrator of the company if you need it again.
     </ClosedCompanyPage>
   );
 }
 
-function ClosedCompanyPage({ title, children }: { title: string; children: ReactNode }) {
+function ClosedCompanyPage({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
   const navigate = useNavigate();
   const { companies, currentId, open } = useCompanies();
   const others = companies.filter((c) => c.id !== currentId && !c.accessDeactivated);
@@ -77,7 +97,8 @@ function ClosedCompanyPage({ title, children }: { title: string; children: React
           </ul>
         </section>
       ) : null}
-      <div>
+      <div className="flex gap-2">
+        {action}
         <Button
           variant="secondary"
           onClick={() => {
