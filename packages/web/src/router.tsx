@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import {
   createRootRoute,
   createRoute,
@@ -6,13 +6,15 @@ import {
   lazyRouteComponent,
   Outlet,
   redirect,
+  useRouter,
 } from '@tanstack/react-router';
-import { getSession, useSession } from '@/lib/auth/session';
+import { getSession, sameUser, useSession } from '@/lib/auth/session';
 import { accountStatus, requireReadyAccount } from '@/lib/auth/account-gate';
 import { safeGoogleErrorCode } from '@/lib/auth/google';
 import { safeRedirect } from '@/lib/safe-redirect';
 import { ShellStateProvider } from '@/app/shell-state';
 import { AppShell, FormLayout } from '@/app/AppShell';
+import { RequireSession } from '@/app/RequireSession';
 import { SettingsChrome } from '@/features/settings/SettingsChrome';
 import { trackReturnLocation } from '@/features/settings/settings-exit';
 import { LoginPage } from '@/features/auth/LoginPage';
@@ -22,13 +24,28 @@ import { parseScheduleSearch, type ScheduleSearch } from '@/features/report-sche
 import { timesheetSearch } from '@/features/time/timesheet-grid';
 import { isInvoiceSegment, type InvoiceSegment } from '@/features/invoices/invoice-segments';
 
+/** The layouts whose screens need a session. */
+const SIGNED_IN_LAYOUTS = new Set<string>(['/app', '/form', '/onboarding']);
+
 /**
  * Switching company (M8 P9b) remounts every screen, so nothing keeps showing the previous company's data while
  * the cleared query cache refetches. A token swap in the same company (password change) does not remount.
+ * Someone else signing in (in another tab) also remounts, and a signed-in screen moves to Home: its address belongs
+ * to the previous person.
  */
 function CompanyScope({ children }: { children: ReactNode }) {
-  const organizationId = useSession()?.organizationId ?? '';
-  return <Fragment key={organizationId}>{children}</Fragment>;
+  const session = useSession();
+  const router = useRouter();
+  const last = useRef(session);
+  useEffect(() => {
+    const previous = last.current;
+    last.current = session;
+    if (!previous || !session || sameUser(previous, session)) return;
+    if (!router.state.matches.some((m) => SIGNED_IN_LAYOUTS.has(m.routeId))) return;
+    void router.navigate({ to: '/dashboard', replace: true, ignoreBlocker: true });
+  }, [session, router]);
+  const key = session ? `${session.organizationId}:${session.userId ?? session.email}` : '';
+  return <Fragment key={key}>{children}</Fragment>;
 }
 
 // Screens are code-split per route; the shell, login and placeholder load eagerly.
@@ -175,14 +192,24 @@ const onboardingStep = (here: 'verify-email' | 'setup') => async (ctx: { locatio
   throw redirect({ to: status === 'ready' ? '/dashboard' : `/${status}` });
 };
 
-const verifyEmailRoute = createRoute({
+/** Like the app layouts, these pages close when the session ends. */
+const onboardingLayout = createRoute({
   getParentRoute: () => rootRoute,
+  id: 'onboarding',
+  component: () => (
+    <RequireSession>
+      <Outlet />
+    </RequireSession>
+  ),
+});
+const verifyEmailRoute = createRoute({
+  getParentRoute: () => onboardingLayout,
   path: '/verify-email',
   beforeLoad: onboardingStep('verify-email'),
   component: lazyRouteComponent(() => import('@/features/onboarding/VerifyEmailPage'), 'VerifyEmailPage'),
 });
 const setupRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => onboardingLayout,
   path: '/setup',
   beforeLoad: onboardingStep('setup'),
   component: lazyRouteComponent(() => import('@/features/onboarding/SetupCompanyPage'), 'SetupCompanyPage'),
@@ -1166,8 +1193,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   acceptInviteRoute,
   confirmEmailRoute,
-  verifyEmailRoute,
-  setupRoute,
+  onboardingLayout.addChildren([verifyEmailRoute, setupRoute]),
   publicEstimateRoute,
   testCheckoutRoute,
   publicInvoiceRoute,

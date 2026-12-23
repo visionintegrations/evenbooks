@@ -20,6 +20,12 @@ export const api = createClient<paths>({
   fetch: (request) => globalThis.fetch(request),
 });
 
+/**
+ * 401s that refuse a password or code typed again to confirm an action, not the session. The caller shows its own
+ * message and the user tries again.
+ */
+const REENTRY_CODES = new Set(['REAUTH_FAILED']);
+
 const authMiddleware: Middleware = {
   onRequest({ request }) {
     const session = getSession();
@@ -36,28 +42,30 @@ const authMiddleware: Middleware = {
     if (response.status !== 401) return response;
     // Only a 401 for the token in use now ends the session. A request sent with an older token (for example, one
     // still in flight when a password change swapped in a new token) is answered as is.
-    if (!sentWithCurrentToken(request)) return response;
+    const token = currentTokenOf(request);
+    if (!token) return response;
     // M8: a revoked session (sign out everywhere, two-step turned off or reset, password reset) or a company that
     // now requires two-step ends this session wherever it happens; the sign-in page says why.
     const code = await errorCode(response);
+    if (code && REENTRY_CODES.has(code)) return response;
     if (code === 'SESSION_REVOKED' || code === 'TWO_FACTOR_SETUP_REQUIRED') {
-      endSession(code === 'SESSION_REVOKED' ? NOTICES.revoked : NOTICES.setupRequired);
+      endSession(token, code === 'SESSION_REVOKED' ? NOTICES.revoked : NOTICES.setupRequired);
       return response;
     }
     // Any other 401 outside the auth routes (an expired token) ends the session; `RequireSession` then
     // opens /login. Auth routes answer 401 for a wrong code or an expired sign-in, which is not a sign-out.
-    if (!new URL(request.url).pathname.startsWith('/api/auth/')) endSession();
+    if (!new URL(request.url).pathname.startsWith('/api/auth/')) endSession(token);
     return response;
   },
 };
 
 api.use(authMiddleware);
 
-/** True when the request carried the signed-in session's current token. */
-function sentWithCurrentToken(request: Request): boolean {
+/** The signed-in session's token when the request carried it; null when it was sent with another one. */
+function currentTokenOf(request: Request): string | null {
   const session = getSession();
-  if (session?.mode !== 'api') return false;
-  return request.headers.get('authorization') === `Bearer ${session.token}`;
+  if (session?.mode !== 'api') return null;
+  return request.headers.get('authorization') === `Bearer ${session.token}` ? session.token : null;
 }
 
 /** The engine's error code (`code` or `errors[0].type`) from a JSON error body, without consuming it. */

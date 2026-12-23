@@ -55,7 +55,7 @@ export async function accountStatus(): Promise<AccountStatus> {
         return status;
       })
       .catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) endSession();
+        if (e instanceof ApiError && e.status === 401) endSession(session.token);
         throw e;
       })
       .finally(() => {

@@ -8,6 +8,7 @@ import { api } from '@/lib/api/client';
 import { DEMO_SESSION, getSession, setSession, subscribeSession, type Session } from '@/lib/auth/session';
 import { NOTICES } from '@/lib/auth/two-step';
 import { ShortcutProvider } from '@/lib/shortcuts/provider';
+import { otherTabStores } from '@/test/other-tab';
 import { stubEngine } from '@/test/stub-engine';
 import { router as appRouter } from './router';
 
@@ -24,6 +25,7 @@ const FIXTURES = /alex\.morgan@example\.com|Sample data/;
 let tenant: { status: number; body: unknown } | 'unreachable';
 const EXPIRED = { status: 401, body: { statusCode: 401, message: 'Unauthorized' } };
 
+let verified = true;
 let seen: string[];
 let stop: () => void;
 
@@ -73,9 +75,11 @@ describe('when the session ends while a screen is open', { timeout: 40_000 }, ()
     sessionStorage.clear();
     seen = [];
     tenant = EXPIRED;
+    verified = true;
     stubEngine((req) => {
       const { pathname } = new URL(req.url);
-      if (pathname === '/api/auth/account') return { body: { email: LIVE.email, verified: true } };
+      if (pathname === '/api/auth/account') return { body: { email: LIVE.email, verified } };
+      if (pathname === '/api/auth/signin') return { body: { access_token: 'tok3', organization_id: 'org1' } };
       if (pathname === '/api/organization/current') return { body: { is_ready: true, metadata: {} } };
       if (pathname.startsWith('/api/auth/')) return { body: {} };
       if (tenant === 'unreachable') throw new TypeError('Failed to fetch');
@@ -136,6 +140,80 @@ describe('when the session ends while a screen is open', { timeout: 40_000 }, ()
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(router.state.location.search).toEqual({});
     expect(seen.filter((text) => FIXTURES.test(text))).toEqual([]);
+  });
+
+  it.each(['/chart-of-accounts', '/invoices/new'])(
+    'a sign-out in another tab takes %s down and opens a plain sign-in page',
+    async (path) => {
+      tenant = { status: 500, body: {} };
+      setSession(LIVE);
+      open(path);
+      await screen.findByRole('button', { name: /Your profile|Close/ }, SLOW);
+      act(() => otherTabStores(null));
+      expect(await screen.findByRole('heading', { name: 'Sign in' }, SLOW)).toBeInTheDocument();
+      expect(router.state.location.search).toEqual({});
+    },
+  );
+
+  it.each(['org1', 'org2'])(
+    'another user signing in in another tab (%s) opens Home',
+    async (organizationId) => {
+      tenant = { status: 500, body: {} };
+      setSession(LIVE);
+      open('/chart-of-accounts');
+      await screen.findByRole('button', { name: 'Your profile' }, SLOW);
+      const other: Session = { mode: 'api', token: 'tok2', organizationId, email: 'sam@example.test' };
+      act(() => otherTabStores(other));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/dashboard'), SLOW);
+      expect(getSession()).toEqual(other);
+    },
+  );
+
+  it('a new token from another tab leaves the screen as it is', async () => {
+    tenant = { status: 500, body: {} };
+    setSession(LIVE);
+    open('/chart-of-accounts');
+    const profile = await screen.findByRole('button', { name: 'Your profile' }, SLOW);
+    act(() => otherTabStores({ ...LIVE, token: 'fresh', organizationId: 'org2' }));
+    expect(profile).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/chart-of-accounts');
+    expect(getSession()).toEqual({ ...LIVE, token: 'fresh' });
+  });
+
+  it('an onboarding page also closes when the session ends', async () => {
+    verified = false;
+    setSession(LIVE);
+    open('/verify-email');
+    await screen.findByRole('heading', { name: 'Check your inbox' }, SLOW);
+    act(() => otherTabStores(null));
+    expect(await screen.findByRole('heading', { name: 'Sign in' }, SLOW)).toBeInTheDocument();
+  });
+
+  it.each([
+    [LIVE.email, '/chart-of-accounts'],
+    ['sam@example.test', '/dashboard'],
+  ])('after an expiry, %s signing in lands on %s', async (email, landing) => {
+    setSession(LIVE);
+    open('/chart-of-accounts');
+    await screen.findByRole('heading', { name: 'Sign in' }, SLOW);
+    tenant = { status: 500, body: {} };
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Email'), email);
+    await user.type(screen.getByLabelText('Password'), 'secret-pass');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing), SLOW);
+    expect(getSession()?.email).toBe(email);
+  });
+
+  it('sample data is refused while another tab is signed in', async () => {
+    setSession(null);
+    open('/login');
+    const demo = await screen.findByRole('button', { name: 'Explore with sample data' }, SLOW);
+    act(() => otherTabStores(LIVE));
+    await userEvent.setup().click(demo);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/signed in in another tab/);
+    expect(router.state.location.pathname).toBe('/login');
+    expect(JSON.parse(localStorage.getItem('evenbooks.session')!)).toEqual(LIVE);
   });
 
   it('leaves public pages alone', async () => {
