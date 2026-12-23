@@ -21,6 +21,7 @@ import { AppNameSection } from './AppNameSection';
 import { CompanyCreationSection } from './CompanyCreationSection';
 import { FeedbackSection } from './FeedbackSection';
 import { MailSection } from './MailSection';
+import { PeopleSection } from './PeopleSection';
 import { SuspendDialog } from './SuspendDialog';
 import {
   PAGE_SIZE,
@@ -71,6 +72,7 @@ export function SystemPage() {
           <CompanyTable rows={companies.data} />
         )}
       </section>
+      <PeopleSection />
       <CompanyCreationSection />
       <AppNameSection />
       <FeedbackSection />

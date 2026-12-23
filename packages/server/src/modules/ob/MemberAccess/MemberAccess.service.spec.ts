@@ -1,14 +1,19 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import { MemberAccessService } from './MemberAccess.service';
 
 describe('MemberAccessService.readAccess', () => {
   it('keeps a company that cannot be read out of both sets', async () => {
-    let organizationId: string;
+    // Each read has a context of its own, as they run at the same time.
+    const context = new AsyncLocalStorage<{ organizationId?: string }>();
     const cls = {
-      run: (work: () => unknown) => work(),
-      set: (_key: string, value: string) => (organizationId = value),
+      run: (work: () => unknown) => context.run({}, work),
+      resolveProxyProviders: async () => undefined,
+      set: (_key: string, value: string) => {
+        context.getStore()!.organizationId = value;
+      },
     };
     const users = () => {
-      const current = organizationId;
+      const current = context.getStore()!.organizationId;
       return {
         query: () => ({
           select: () => ({

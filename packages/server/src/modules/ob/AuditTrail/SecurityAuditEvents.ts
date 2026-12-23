@@ -40,6 +40,7 @@ export const SECURITY_AUDIT_EVENTS: Record<
   password_changed: { subject: 'Password', action: 'changed' },
   sessions_revoked: { subject: 'Session', action: 'signed_out_everywhere' },
   user_invited: { subject: 'User', action: 'invited', aboutMember: true },
+  user_added: { subject: 'User', action: 'added', aboutMember: true },
   user_invite_resent: {
     subject: 'User',
     action: 'invite_resent',

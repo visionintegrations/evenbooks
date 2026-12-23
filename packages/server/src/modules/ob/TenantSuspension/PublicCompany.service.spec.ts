@@ -37,15 +37,20 @@ describe('entering a company from a public link', () => {
 });
 
 describe('a dashboard that connects during a suspend', () => {
-  const connect = async (isSuspended: () => Promise<boolean>) => {
+  const connect = async (
+    isSuspended: () => Promise<boolean>,
+    loginActive = true,
+  ) => {
     const client: any = {
       id: 's',
-      data: { tenantId: 1, expiresAt: Date.now() },
+      data: { tenantId: 1, userId: 5, expiresAt: Date.now() },
       conn: { close: jest.fn() },
       once: jest.fn((_event, stop) => stop()),
       disconnect: jest.fn(),
     };
-    new SocketGateway({ isSuspended } as any).handleConnection(client);
+    const isLoginActive = async () => loginActive;
+    const auth = { isSuspended, isLoginActive } as any;
+    new SocketGateway(auth).handleConnection(client);
     await new Promise((resolve) => setImmediate(resolve));
     return client;
   };
@@ -56,6 +61,11 @@ describe('a dashboard that connects during a suspend', () => {
     const open = await connect(async () => false);
     expect(open.disconnect).not.toHaveBeenCalled();
     expect(open.conn.close).not.toHaveBeenCalled();
+  });
+
+  it('is dropped when the login was deactivated meanwhile', async () => {
+    const client = await connect(async () => false, false);
+    expect(client.disconnect).toHaveBeenCalledWith(true);
   });
 
   it('has to connect again when the suspension cannot be read', async () => {

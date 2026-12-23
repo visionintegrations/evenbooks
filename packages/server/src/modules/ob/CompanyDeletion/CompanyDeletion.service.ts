@@ -5,7 +5,10 @@ import { WorkspacesError } from '@/modules/EE/Workspaces/Workspaces.constants';
 import { DeleteWorkspaceQueueJobPayload } from '@/modules/EE/Workspaces/Workspaces.types';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
-import { moveOtherInvites } from '@/modules/ob/PendingInvites/pendingAccounts';
+import {
+  moveOtherInvites,
+  withoutDeactivated,
+} from '@/modules/ob/PendingInvites/pendingAccounts';
 import { PlanSubscription } from '@/modules/Subscription/models/PlanSubscription';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { TenantModel } from '@/modules/System/models/TenantModel';
@@ -59,7 +62,8 @@ export class CompanyDeletionService {
    * who is a member of another company keeps their account, and starts there if
    * this was their first or default company. One who is not is deleted, as when
    * they are removed from their last company: their email could otherwise never
-   * sign up or be invited again.
+   * sign up or be invited again. A login that the system admin deactivated is
+   * kept for that same reason.
    */
   async releaseUsers(tenantId: number, trx: Knex.Transaction): Promise<void> {
     // Read without a lock, and locked by id: `default_tenant_id` has no index,
@@ -101,17 +105,17 @@ export class CompanyDeletionService {
       .forUpdate();
 
     const staying = new Set(memberships.map(({ userId }) => Number(userId)));
-    await this.moveUsers(
-      tenantId,
-      users.filter(({ id }) => staying.has(Number(id))),
-      memberships,
-      trx,
-    );
-    await this.deleteUsers(
-      tenantId,
+    const leaving = await withoutDeactivated(
       users.map(({ id }) => Number(id)).filter((id) => !staying.has(id)),
       trx,
     );
+    await this.moveUsers(
+      tenantId,
+      users.filter(({ id }) => !leaving.includes(Number(id))),
+      memberships,
+      trx,
+    );
+    await this.deleteUsers(tenantId, leaving, trx);
   }
 
   /** Points users away from the company, to another one of theirs or to none. */

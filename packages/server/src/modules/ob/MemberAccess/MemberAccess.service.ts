@@ -30,14 +30,29 @@ export class MemberAccessService {
     // A company that is still being set up has no users table yet.
     if (!company.isReady) return false;
 
+    return this.hasUser(userId, company, false);
+  }
+
+  /** Stricter than "not deactivated": the company has an active user for them. */
+  async isActiveMember(userId: number, company: Company): Promise<boolean> {
+    return company.isReady && this.hasUser(userId, company, true);
+  }
+
+  private hasUser(
+    userId: number,
+    company: Company,
+    active: boolean,
+  ): Promise<boolean> {
     // In a context of its own: the caller may be in another company, or none.
     return this.cls.run(async () => {
       this.cls.set('organizationId', company.organizationId);
-      const inactive = await this.tenantUserModel()
+      // A dashboard connects outside a request, where nothing did this yet.
+      await this.cls.resolveProxyProviders();
+      const user = await this.tenantUserModel()
         .query()
         .select('id')
-        .findOne({ systemUserId: userId, active: false });
-      return !!inactive;
+        .findOne({ systemUserId: userId, active });
+      return !!user;
     });
   }
 

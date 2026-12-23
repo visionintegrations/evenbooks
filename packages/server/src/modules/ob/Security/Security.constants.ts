@@ -35,6 +35,8 @@ export type ObAuthEventType =
   // management and the change of your own password. See
   // docs/evenbooks/design/m8-p5-users-profile.md §Audit events.
   | 'user_invited'
+  // Put in the company by the system admin, without an invitation.
+  | 'user_added'
   | 'user_invite_resent'
   | 'user_invite_cancelled'
   | 'user_role_changed'
@@ -55,6 +57,13 @@ export const OB_SECURITY_ERRORS = {
   SESSION_REVOKED: 'SESSION_REVOKED',
   USER_NOT_FOUND: 'USER_NOT_FOUND',
 } as const;
+
+/** Emitted once a change to what somebody may open is committed. */
+export const LOGIN_ACCESS_CHANGED_EVENT = 'ob.login.access_changed';
+
+export interface LoginAccessChangedPayload {
+  userId: number;
+}
 
 export interface ObSigninFailedPayload {
   email: string;

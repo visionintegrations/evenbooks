@@ -6,6 +6,8 @@ export interface Organization {
   baseCurrency: string;
   /** The company deactivated this person: listed, but it can't be opened. */
   accessDeactivated?: boolean;
+  /** The user chose it to open after sign-in. */
+  isDefault?: boolean;
 }
 
 export const ORGANIZATIONS: Organization[] = [

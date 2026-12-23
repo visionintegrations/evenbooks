@@ -8,6 +8,7 @@ import { ERRORS } from '../Users.constants';
 import { ITenantUserInactivatedPayload } from '../Users.types';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { events } from '@/common/events/events';
+import { AdminLockService } from '@/modules/ob/MemberAccess/AdminLock.service';
 
 @Injectable()
 export class InactivateUserService {
@@ -17,6 +18,7 @@ export class InactivateUserService {
 
     private readonly eventEmitter: EventEmitter2,
     private readonly tenancyContext: TenancyContext,
+    private readonly adminLock: AdminLockService,
   ) {}
 
   /**
@@ -44,10 +46,14 @@ export class InactivateUserService {
     this.throwErrorIfUserInactive(tenantUser);
 
     // Marks the tenant user as inactive.
-    await this.tenantUserModel()
-      .query()
-      .findById(userId)
-      .update({ active: false });
+    await this.adminLock.whileAnotherAdminStays(
+      tenantUser.systemUserId,
+      async () =>
+        this.tenantUserModel()
+          .query()
+          .findById(userId)
+          .update({ active: false }),
+    );
 
     // Triggers `onTenantUserActivated` event.
     await this.eventEmitter.emitAsync(events.tenantUser.onInactivated, {

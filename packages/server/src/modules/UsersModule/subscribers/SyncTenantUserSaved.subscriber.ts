@@ -52,10 +52,11 @@ export class SyncTenantUserMutateSubscriber {
     systemUserId: number,
     values: Partial<SystemUser>,
     trx?: Knex.Transaction,
+    only: Partial<SystemUser> = {},
   ): Promise<void> {
     await this.systemUserModel
       .query(trx)
-      .where('id', systemUserId)
+      .where({ id: systemUserId, ...only })
       .whereNotExists(
         UserTenant.query()
           .whereColumn('user_tenants.userId', 'users.id')
@@ -130,9 +131,14 @@ export class SyncTenantUserMutateSubscriber {
     if (companies.length !== 1) {
       return;
     }
-    await this.patchOwnAccount(tenantId, tenantUser.systemUserId, {
-      active: true,
-    });
+    await this.patchOwnAccount(
+      tenantId,
+      tenantUser.systemUserId,
+      { active: true },
+      undefined,
+      // One that the system admin deactivated is only theirs to open.
+      { deactivatedByOperatorAt: null },
+    );
   }
 
   /**

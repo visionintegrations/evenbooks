@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { Knex } from 'knex';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
+import { retryOnDeadlock } from '@/modules/ob/PendingInvites/retryOnDeadlock';
+import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 import {
   MAX_REASON_LENGTH,
   SystemAdminActor,
@@ -33,6 +35,21 @@ export interface SystemAdminWrite {
   reason: unknown;
 }
 
+export interface SystemAdminWriteOptions {
+  /** Take a change without a reason; one that is given still has a limit. */
+  reasonOptional?: boolean;
+  /**
+   * READ COMMITTED: what is read after waiting for a lock is current, without
+   * locking every row that is read.
+   */
+  readCommitted?: boolean;
+  /**
+   * Do the change again when the database ended it to resolve a deadlock. Only
+   * when `change` writes nothing outside its transaction.
+   */
+  retryDeadlocks?: boolean;
+}
+
 /**
  * Every change through the system admin API goes through `run`. The change and
  * its audit row are written in one transaction: neither exists without the
@@ -56,15 +73,23 @@ export class SystemAdminWriteService {
     actor: SystemAdminActor,
     { action, target, reason }: SystemAdminWrite,
     change: (trx: Knex.Transaction) => Promise<T>,
+    options: SystemAdminWriteOptions = {},
   ): Promise<T> {
     const entry = { action, target: asText(target), reason: asText(reason) };
     try {
-      assertReason(reason);
-      return await this.systemKnex.transaction(async (trx) => {
-        const result = await change(trx);
-        await this.audit.recordWrite(actor, entry, trx);
-        return result;
-      });
+      assertReason(reason, options.reasonOptional);
+      const work = () =>
+        this.systemKnex.transaction(
+          async (trx) => {
+            const result = await change(trx);
+            await this.audit.recordWrite(actor, entry, trx);
+            return result;
+          },
+          options.readCommitted
+            ? { isolationLevel: IsolationLevel.READ_COMMITTED }
+            : undefined,
+        );
+      return await (options.retryDeadlocks ? retryOnDeadlock(work) : work());
     } catch (error) {
       if (error instanceof SystemAdminWriteRefused) {
         // Awaited, and a failure is raised: nothing goes unrecorded.
@@ -92,9 +117,9 @@ const asText = (value: unknown): string | null =>
     ? String(value).trim() || null
     : null;
 
-function assertReason(reason: unknown): void {
+function assertReason(reason: unknown, optional = false): void {
   const text = typeof reason === 'string' ? reason.trim() : '';
-  if (!text) {
+  if (!text && !optional) {
     throw new SystemAdminWriteRefused(
       'REASON_REQUIRED',
       'Give a reason for this change.',

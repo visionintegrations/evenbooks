@@ -9,7 +9,11 @@ import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constan
 import { UserInvite } from '@/modules/UsersModule/models/InviteUser.model';
 import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
 import { retryOnDeadlock } from './retryOnDeadlock';
-import { insertPendingAccount, moveOtherInvites } from './pendingAccounts';
+import {
+  insertPendingAccount,
+  moveOtherInvites,
+  withoutDeactivated,
+} from './pendingAccounts';
 import {
   InvitedPerson,
   invitesOf,
@@ -146,7 +150,8 @@ export class InviteAccountsService {
    * of the company, after it changed its own users table.
    *
    * The account stays as long as it is in a company. One that is in none any
-   * more, or that nobody ever used, goes; what other companies sent it stays.
+   * more, or that nobody ever used, goes, except one that the system admin
+   * deactivated; what other companies sent it stays.
    * @param leavingId - the company's user that is deleted after this, so it
    * doesn't count as one the company still has.
    */
@@ -173,8 +178,9 @@ export class InviteAccountsService {
         leavingId,
       );
       const unused = await this.findUnused(accounts, trx);
+      const leaving = await withoutDeactivated(left, trx);
 
-      await this.deleteAccounts([...left, ...unused], tenantId, trx);
+      await this.deleteAccounts([...leaving, ...unused], tenantId, trx);
     };
     // Safe to repeat: it changes nothing outside this transaction.
     await retryOnDeadlock(() => this.transaction(work));

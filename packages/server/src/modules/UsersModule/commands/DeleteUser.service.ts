@@ -11,6 +11,7 @@ import { ITenantUserDeletedPayload } from '../Users.types';
 import { events } from '@/common/events/events';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Users.constants';
+import { AdminLockService } from '@/modules/ob/MemberAccess/AdminLock.service';
 import { retryOnDeadlock } from '@/modules/ob/PendingInvites/retryOnDeadlock';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class DeleteUserService {
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
     private readonly eventEmitter: EventEmitter2,
     private readonly uow: UnitOfWork,
+    private readonly adminLock: AdminLockService,
 
     @Inject(CreditNote.name)
     private readonly creditNoteModel: TenantModelProxy<typeof CreditNote>,
@@ -36,30 +38,57 @@ export class DeleteUserService {
    * @param {number} userId - User id.
    */
   async deleteUser(userId: number): Promise<void> {
+    const member = await this.tenantUserModel()
+      .query()
+      .findById(userId)
+      .withGraphFetched('role');
+    // Only for an Admin: anybody else may still be accepting the invitation,
+    // which holds the company's row until it is done.
+    let login = this.adminLogin(member);
+
     // Evenbooks: read and deactivated under one lock. An invitation can't be
     // accepted after this, and the event below tells whether it was before. The
     // lock ends here: the next step locks accounts, and those go first.
-    const tenantUser = await retryOnDeadlock(() =>
-      this.uow.withTransaction(async (trx) => {
-        // Retrieve user details or throw not found service error.
-        const user = await this.tenantUserModel()
-          .query(trx)
-          .findById(userId)
-          .forUpdate()
-          .throwIfNotFound();
+    // Null, with nothing changed, when it turns out to need the company's lock.
+    const deactivate = (locked: boolean) =>
+      retryOnDeadlock(() =>
+        this.uow.withTransaction(async (trx) => {
+          // Retrieve user details or throw not found service error.
+          const user = await this.tenantUserModel()
+            .query(trx)
+            .findById(userId)
+            .forUpdate()
+            .withGraphFetched('role')
+            .throwIfNotFound();
 
-        // Validate the delete user should not be the last active user.
-        if (user.isInviteAccepted) {
-          await this.validateNotLastUserDelete();
-        }
-        await this.validateHasNoCredits(userId, trx);
-        await this.tenantUserModel()
-          .query(trx)
-          .findById(userId)
-          .patch({ active: false });
-        return user;
-      }),
-    );
+          // They may have become an Admin since the read without a lock.
+          if (!locked) {
+            login = this.adminLogin(user);
+            if (login) return null;
+          }
+
+          // Validate the delete user should not be the last active user.
+          if (user.isInviteAccepted) {
+            await this.validateNotLastUserDelete();
+          }
+          await this.validateHasNoCredits(userId, trx);
+          await this.tenantUserModel()
+            .query(trx)
+            .findById(userId)
+            .patch({ active: false });
+          return user;
+        }),
+      );
+    const deactivateAsNeeded = () => {
+      const locked = !!login;
+      return this.adminLock.whileAnotherAdminStays(login, () =>
+        deactivate(locked),
+      );
+    };
+    // The second time it has the lock, so it is never null.
+    const tenantUser =
+      (await deactivateAsNeeded()) ?? (await deactivateAsNeeded());
+
     // Triggers `onTenantUserDeleted` event. It throws if the system database
     // could not be changed.
     await this.eventEmitter.emitAsync(events.tenantUser.onDeleted, {
@@ -67,9 +96,15 @@ export class DeleteUserService {
       tenantUser,
     } as ITenantUserDeletedPayload);
 
-    // Delete user from the storage.
+    // Delete user from the storage. Only while still deactivated, which the
+    // first step did for everybody: the system admin may have added the person
+    // to the company again since, and they use this row then.
     const deleted = await retryOnDeadlock(async () =>
-      this.tenantUserModel().query().findById(userId).delete(),
+      this.tenantUserModel()
+        .query()
+        .findById(userId)
+        .where({ active: false })
+        .delete(),
     );
     // Another request may have deleted them meanwhile, and told so.
     if (deleted) {
@@ -78,6 +113,12 @@ export class DeleteUserService {
         tenantUser,
       } as ITenantUserDeletedPayload);
     }
+  }
+
+  /** The login of somebody who joined and is an Admin; null for anybody else. */
+  private adminLogin(user?: TenantUser): number | null {
+    const isAdmin = !!user?.inviteAcceptedAt && user.role?.slug === 'admin';
+    return (isAdmin && user.systemUserId) || null;
   }
 
   /**

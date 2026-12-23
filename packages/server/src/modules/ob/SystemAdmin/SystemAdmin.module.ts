@@ -67,6 +67,13 @@ import { SystemStatusService } from './SystemStatus.service';
     SystemMailTestLimiter,
     SystemStatusService,
   ],
+  // For ObSystemPeopleModule, whose routes are part of the same API.
+  exports: [
+    SystemAdminAccessService,
+    SystemAdminAuditService,
+    SystemAdminGuard,
+    SystemAdminWriteService,
+  ],
 })
 export class ObSystemAdminModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
