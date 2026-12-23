@@ -53,6 +53,19 @@ const SCHEMA: PermissionSubject[] = [
     ],
   },
   {
+    subject: 'Preferences',
+    label: 'Settings',
+    abilities: [
+      { key: 'Mutate', label: 'Change company settings', default: false },
+      { key: 'manage-closing-date', label: 'Change the closing date and lock transactions', default: false },
+      {
+        key: 'manage-accounting-settings',
+        label: 'Change accounting settings (currencies, branches, templates, numbering)',
+        default: false,
+      },
+    ],
+  },
+  {
     subject: 'Report',
     label: 'Reports',
     abilities: [
@@ -76,6 +89,22 @@ const seedRoles = (): TeamRole[] => [
     slug: 'staff',
     name: 'Staff',
     description: 'Day-to-day work; no company settings.',
+    predefined: true,
+    permissions: [],
+  },
+  {
+    id: 4,
+    slug: 'accountant',
+    name: 'Accountant',
+    description: 'Works in every accounting module and can change the closing date.',
+    predefined: true,
+    permissions: [],
+  },
+  {
+    id: 5,
+    slug: 'read-only',
+    name: 'Read-only',
+    description: 'Sees everything, including reports. Cannot change anything.',
     predefined: true,
     permissions: [],
   },

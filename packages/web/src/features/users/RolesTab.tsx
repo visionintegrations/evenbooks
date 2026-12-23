@@ -17,7 +17,7 @@ import { membersDs } from '@/data/members/source';
 import type { TeamRole } from '@/data/members/types';
 import { errorMessage } from '@/lib/api/errors';
 import { ConfirmDialog } from './parts';
-import { roleActions, roleUserCounts, type Viewer } from './user-rules';
+import { roleActions, roleDescription, roleUserCounts, type Viewer } from './user-rules';
 
 export function RolesTab({ viewer }: { viewer: Viewer }) {
   const queryClient = useQueryClient();
@@ -66,9 +66,7 @@ export function RolesTab({ viewer }: { viewer: Viewer }) {
                       {r.name}
                     </Link>
                   </td>
-                  <td className="px-4 py-2.5 text-muted">
-                    {r.slug === 'admin' ? 'Full access to everything' : r.description}
-                  </td>
+                  <td className="px-4 py-2.5 text-muted">{roleDescription(r)}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{users.data ? count : ''}</td>
                   <td className="px-4 py-2.5">
                     <Badge tone={r.predefined ? 'neutral' : 'info'}>

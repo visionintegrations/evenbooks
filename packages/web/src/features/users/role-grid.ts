@@ -74,7 +74,7 @@ export function toPayload(
   );
 }
 
-/** Built-in roles (Admin, Staff) can't be changed. */
+/** Built-in roles (Admin, Staff, Accountant, Read-only) can't be changed. */
 export const isReadOnlyRole = (role: TeamRole | null | undefined) => Boolean(role?.predefined);
 
 /** The engine grants Admin everything by its slug and ignores stored permissions. */
