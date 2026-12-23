@@ -27,6 +27,7 @@ import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { SystemDatabaseModule } from '@/modules/System/SystemDB/SystemDB.module';
 import { SystemModelsModule } from '@/modules/System/SystemModels/SystemModels.module';
+import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { TENANCY_DB_CONNECTION } from '@/modules/Tenancy/TenancyDB/TenancyDB.constants';
@@ -41,6 +42,7 @@ describe('Plaid sync workspace resolution', () => {
   let tenantId: number;
   const clients: Socket[] = [];
   const isRequiredForTenant = jest.fn().mockResolvedValue(false);
+  const isInactive = jest.fn().mockResolvedValue(false);
 
   /** Connects a dashboard and records any Plaid notifications it receives. */
   async function connectDashboard(organizationId: string, token: string) {
@@ -118,6 +120,7 @@ describe('Plaid sync workspace resolution', () => {
           provide: TenantSuspensionService,
           useValue: { findSuspendedIds: async () => new Set<number>() },
         },
+        { provide: MemberAccessService, useValue: { isInactive } },
       ],
     }).compile();
     app = module.createNestApplication();
