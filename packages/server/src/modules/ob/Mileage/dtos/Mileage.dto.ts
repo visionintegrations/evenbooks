@@ -12,6 +12,7 @@ import {
 } from 'class-validator';
 import { IsOptional, ToNumber } from '@/common/decorators/Validators';
 import { PURPOSE_TYPES, PurposeType } from '../mileage.utils';
+import { TRIP_COLUMNS, TripColumn } from '../tripList.utils';
 
 export class VehicleDto {
   @IsString()
@@ -118,6 +119,27 @@ export class TripsQueryDto {
   @IsInt()
   @ApiPropertyOptional()
   customerId?: number;
+
+  @IsOptional()
+  @IsIn(TRIP_COLUMNS)
+  @ApiPropertyOptional({ enum: TRIP_COLUMNS })
+  sort?: TripColumn;
+
+  @IsOptional()
+  @IsIn(['asc', 'desc'])
+  @ApiPropertyOptional({ enum: ['asc', 'desc'] })
+  direction?: 'asc' | 'desc';
+
+  /** Checked by the service (TRIP_FILTER_INVALID). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(4000)
+  @ApiPropertyOptional({
+    description:
+      'JSON: {"<column>": {"value": ""} or {"from": "", "to": ""}}, applied to all trips before paging',
+    example: '{"miles":{"from":"10"}}',
+  })
+  columnFilters?: string;
 
   @IsOptional()
   @ToNumber()

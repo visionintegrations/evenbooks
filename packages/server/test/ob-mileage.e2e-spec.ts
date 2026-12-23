@@ -362,6 +362,52 @@ describe('Evenbooks M7-3d mileage (e2e)', () => {
     expect(tooBig.status).toBe(400);
   });
 
+  it('sorts and filters every matching trip before paging, by allowed columns only', async () => {
+    const vehicleId = await createVehicle('M7 Columns');
+    const made: number[] = [];
+    for (const [tripDate, miles, purpose] of [
+      ['1991-01-01', 30, 'Alpha visit'],
+      ['1991-01-02', 5, 'Beta run'],
+      ['1991-01-03', 100, 'Gamma visit'],
+    ] as const) {
+      const t = await createTrip({ tripDate, vehicleId, miles, purpose });
+      made.push(t.id);
+    }
+    const list = (params: Record<string, string>) =>
+      api().get(
+        `/ob/trips?${new URLSearchParams({ vehicle_id: String(vehicleId), page_size: '2', ...params })}`,
+      );
+    const ids = (res: any) => res.body.data.map((t: any) => t.id);
+
+    // The smallest trip is not on the first page by date: the whole list is sorted.
+    const sorted = await list({ sort: 'miles', direction: 'asc' });
+    expect(sorted.status).toBe(200);
+    expect(ids(sorted)).toEqual([made[1], made[0]]);
+    expect(sorted.body.pagination.total).toBe(3);
+    expect(
+      ids(await list({ sort: 'miles', direction: 'asc', page: '2' })),
+    ).toEqual([made[2]]);
+
+    const visits = await list({
+      column_filters: JSON.stringify({ purpose: { value: 'visit' } }),
+    });
+    expect(ids(visits)).toEqual([made[2], made[0]]);
+    expect(visits.body.pagination.total).toBe(2);
+    const big = await list({
+      column_filters: JSON.stringify({ miles: { from: '50' } }),
+    });
+    expect(ids(big)).toEqual([made[2]]);
+
+    for (const bad of <Record<string, string>[]>[
+      { sort: 'userId' },
+      { sort: 'miles', direction: 'sideways' },
+      { column_filters: '{"user_id":{"value":"1"}}' },
+      { column_filters: 'not json' },
+    ]) {
+      expect((await list(bad)).status).toBe(400);
+    }
+  });
+
   it('refuses deleting a customer that trips use (400 CUSTOMER_HAS_TRIPS) until the trips are gone', async () => {
     const owner = await createCustomer('M7 Mileage Delete');
     const vehicleId = await createVehicle('M7 Customer Guard');

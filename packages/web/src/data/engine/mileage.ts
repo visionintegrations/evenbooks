@@ -5,6 +5,7 @@
  * Miles (2 dp) and rates (4 dp) arrive as JSON numbers and are parsed digit by digit into integers
  * (`lib/scaled.ts`); they go back as exact decimal strings, which the engine accepts. Deductions are cents.
  */
+import { isFilterActive, parseBound } from '@/lib/column-filters';
 import { toCents } from '@/lib/api/normalize';
 import { milesWire, parseScaled, ratePerMileWire } from '@/lib/scaled';
 import type {
@@ -103,6 +104,27 @@ export const mapTrip = (t: RawTrip): Trip => ({
   invoiceId: sid(t.invoiceId),
 });
 
+/** The column filters as the engine reads them: bounds as plain decimals, money in dollars. */
+export function tripColumnFilters(filters: TripQuery['columnFilters']): string | undefined {
+  const out: Record<string, { value: string } | { from: string; to: string }> = {};
+  for (const [column, f] of Object.entries(filters ?? {})) {
+    if (!f || !isFilterActive(f)) continue;
+    if ('value' in f) out[column] = { value: f.value.trim() };
+    else {
+      const bound = (text: string) => {
+        if (f.kind === 'date') return /^\d{4}-\d\d-\d\d$/.test(text) ? text : '';
+        const n = parseBound(f.kind, text);
+        if (n === null) return '';
+        // The engine takes at most 12 whole digits and 4 decimals.
+        const max = 999_999_999_999;
+        return String(Number(Math.max(-max, Math.min(max, f.kind === 'money' ? n / 100 : n)).toFixed(4)));
+      };
+      out[column] = { from: bound(f.from), to: bound(f.to) };
+    }
+  }
+  return Object.keys(out).length ? JSON.stringify(out) : undefined;
+}
+
 export async function listTrips(query: TripQuery = {}): Promise<TripList> {
   const res = await request<{
     data: RawTrip[];
@@ -114,6 +136,9 @@ export async function listTrips(query: TripQuery = {}): Promise<TripList> {
       vehicle_id: query.vehicleId || undefined,
       purpose_type: query.purposeType || undefined,
       customer_id: query.customerId || undefined,
+      sort: query.sort,
+      direction: query.sort ? query.direction : undefined,
+      column_filters: tripColumnFilters(query.columnFilters),
       page: query.page,
       page_size: query.pageSize,
     },

@@ -111,11 +111,12 @@ test('P9a: classes and locations, audit log, export, overview and the cleaned-up
     const table = page.getByRole('table', { name: 'Audit log' });
     await expect(
       table
+        .locator('tbody')
         .getByRole('row')
         .filter({ hasText: /created/i })
         .first(),
     ).toBeVisible();
-    await expect(table.getByText('Web Tester').first()).toBeVisible();
+    await expect(table.locator('tbody').getByText('Web Tester').first()).toBeVisible();
     const options = await page.getByLabel('Event type').locator('option').allTextContents();
     expect(options.length).toBeGreaterThan(1);
   });

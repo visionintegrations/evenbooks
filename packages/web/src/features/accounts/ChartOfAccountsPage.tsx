@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,8 +20,13 @@ import { ds } from '@/data/source';
 import type { Account } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
-import { accountTree, accountTypeLabel, filterAccounts, type AccountStatusFilter } from '@/lib/accounts';
-import { cn } from '@/lib/cn';
+import {
+  accountTree,
+  accountTypeLabel,
+  filterAccounts,
+  type AccountRow,
+  type AccountStatusFilter,
+} from '@/lib/accounts';
 import { formatMoney } from '@/lib/money';
 import { AccountFormDialog } from './AccountFormDialog';
 import { hasRegister } from '@/features/register/register-logic';
@@ -70,21 +77,157 @@ export function ChartOfAccountsPage() {
   const showCurrency = showCurrencyPicker(fx.data);
   const home = fx.data?.baseCurrency ?? '';
 
-  const openForm = (a: Account | null) => {
+  const openForm = useCallback((a: Account | null) => {
     setEditing(a);
     setFormOpen(true);
-  };
+  }, []);
 
-  const setActive = async (a: Account, active: boolean) => {
-    setActionError(null);
-    try {
-      await ds().setAccountActive(a.id, active);
-      await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      toast(`${a.name} is now ${active ? 'active' : 'inactive'}.`);
-    } catch (err) {
-      setActionError(`Couldn’t change ${a.name}: ${errorMessage(err)}`);
-    }
-  };
+  const setActive = useCallback(
+    async (a: Account, active: boolean) => {
+      setActionError(null);
+      try {
+        await ds().setAccountActive(a.id, active);
+        await Promise.all(PURCHASE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+        toast(`${a.name} is now ${active ? 'active' : 'inactive'}.`);
+      } catch (err) {
+        setActionError(`Couldn’t change ${a.name}: ${errorMessage(err)}`);
+      }
+    },
+    [queryClient, toast],
+  );
+
+  // Memoised: a new cell function remounts the cell, which would close an open row menu.
+  const columns = useMemo<ColumnDef<AccountRow, unknown>[]>(
+    () => [
+      ...(showNumbers
+        ? [
+            {
+              id: 'number',
+              header: 'Number',
+              accessorFn: (a: AccountRow) => a.code,
+              sortingFn: 'alphanumeric' as const,
+              meta: { filter: 'text' as const, width: '6rem' },
+              cell: ({ row }: { row: { original: AccountRow } }) => (
+                <span className="num">{row.original.code}</span>
+              ),
+            },
+          ]
+        : []),
+      {
+        id: 'name',
+        header: 'Name',
+        // The full name, so that a sub-account is found by its parent's name and sorts beside it.
+        accessorFn: (a) => a.fullName,
+        meta: { filter: 'text' },
+        cell: ({ row, table }) => {
+          const a = row.original;
+          // Sorted or filtered, a row may be away from its parent: no indent, the full name instead.
+          const { sorting, columnFilters } = table.getState();
+          return sorting.length || columnFilters.length ? (
+            a.fullName
+          ) : (
+            <span style={{ paddingLeft: `${a.depth * 20}px` }}>{a.name}</span>
+          );
+        },
+      },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorFn: (a) => (a.active ? 'Active' : 'Inactive'),
+        meta: { filter: 'choice', width: '7rem' },
+        cell: ({ row: { original: a } }) => (
+          <Badge tone={a.active ? 'positive' : 'neutral'}>{a.active ? 'Active' : 'Inactive'}</Badge>
+        ),
+      },
+      {
+        id: 'type',
+        header: 'Account type',
+        accessorFn: (a) => accountTypeLabel(a.accountType),
+        meta: { filter: 'choice' },
+      },
+      ...(showDetail
+        ? [
+            {
+              id: 'detail',
+              header: 'Detail type',
+              accessorFn: (a: AccountRow) =>
+                a.detailType ? (detailLabel.get(a.detailType) ?? a.detailType) : '',
+              meta: { filter: 'choice' as const },
+            },
+          ]
+        : []),
+      ...(showCurrency
+        ? [
+            {
+              id: 'currency',
+              header: 'Currency',
+              accessorFn: (a: AccountRow) => accountCurrencyLabel(a, home),
+              meta: { filter: 'choice' as const },
+            },
+          ]
+        : []),
+      {
+        id: 'balance',
+        header: () => (
+          <>
+            <AppName /> balance
+          </>
+        ),
+        accessorFn: (a) => (a.balanceSheet ? (a.balance ?? undefined) : undefined),
+        sortUndefined: 'last',
+        meta: { align: 'right', filter: 'money', filterLabel: 'Balance' },
+        cell: ({ row: { original: a } }) => (
+          <span className="num">
+            {a.balanceSheet && a.balance !== null ? formatMoney(a.balance, { symbol: true }) : ''}
+          </span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        meta: { align: 'right', width: '10rem' },
+        cell: ({ row: { original: a } }) => (
+          <div className="inline-flex items-center">
+            {hasRegister(a) ? (
+              // M8 P7: QBO's primary action for balance-sheet accounts.
+              <Link
+                to="/register/$accountId"
+                params={{ accountId: a.id }}
+                className="mr-3 whitespace-nowrap text-sm font-medium text-primary hover:underline"
+                aria-label={`View register for ${a.name}`}
+              >
+                View register
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              className="text-sm font-medium text-primary hover:underline"
+              onClick={() => openForm(a)}
+              aria-label={`Edit ${a.name}`}
+            >
+              Edit
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
+                aria-label={`More actions for ${a.name}`}
+              >
+                <ChevronDown className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {a.active ? (
+                  <DropdownMenuItem onSelect={() => void setActive(a, false)}>Make inactive</DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onSelect={() => void setActive(a, true)}>Make active</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ),
+      },
+    ],
+    [showNumbers, showDetail, showCurrency, detailLabel, home, openForm, setActive],
+  );
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
@@ -132,101 +275,17 @@ export function ChartOfAccountsPage() {
           <div className="mt-3 max-w-xl">
             <FormAlert>{actionError}</FormAlert>
           </div>
-          <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
-            <table className="w-full min-w-[980px] border-collapse text-sm" aria-label="Chart of accounts">
-              <thead>
-                <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                  {showNumbers ? <th className="h-9 w-24 px-3">Number</th> : null}
-                  <th className="h-9 px-3">Name</th>
-                  <th className="w-28 px-3">Status</th>
-                  <th className="px-3">Account type</th>
-                  {showDetail ? <th className="px-3">Detail type</th> : null}
-                  {showCurrency ? <th className="px-3">Currency</th> : null}
-                  <th className="px-3 text-right">
-                    <AppName /> balance
-                  </th>
-                  <th className="w-40 px-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-3 py-8 text-center text-muted">
-                      No accounts match this view.
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((a) => (
-                    <tr
-                      key={a.id}
-                      className={cn('border-b border-border last:border-b-0', !a.active && 'text-muted')}
-                    >
-                      {showNumbers ? <td className="num px-3 py-2">{a.code}</td> : null}
-                      <td className="px-3 py-2">
-                        <span style={{ paddingLeft: `${a.depth * 20}px` }}>{a.name}</span>
-                      </td>
-                      <td className="px-3">
-                        <Badge tone={a.active ? 'positive' : 'neutral'}>
-                          {a.active ? 'Active' : 'Inactive'}
-                        </Badge>
-                      </td>
-                      <td className="px-3">{accountTypeLabel(a.accountType)}</td>
-                      {showDetail ? (
-                        <td className="px-3">
-                          {a.detailType ? (detailLabel.get(a.detailType) ?? a.detailType) : ''}
-                        </td>
-                      ) : null}
-                      {showCurrency ? <td className="px-3">{accountCurrencyLabel(a, home)}</td> : null}
-                      <td className="num px-3 text-right">
-                        {a.balanceSheet && a.balance !== null ? formatMoney(a.balance, { symbol: true }) : ''}
-                      </td>
-                      <td className="px-3 text-right">
-                        <div className="inline-flex items-center">
-                          {hasRegister(a) ? (
-                            // M8 P7: QBO's primary action for balance-sheet accounts.
-                            <Link
-                              to="/register/$accountId"
-                              params={{ accountId: a.id }}
-                              className="mr-3 whitespace-nowrap text-sm font-medium text-primary hover:underline"
-                              aria-label={`View register for ${a.name}`}
-                            >
-                              View register
-                            </Link>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="text-sm font-medium text-primary hover:underline"
-                            onClick={() => openForm(a)}
-                            aria-label={`Edit ${a.name}`}
-                          >
-                            Edit
-                          </button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
-                              aria-label={`More actions for ${a.name}`}
-                            >
-                              <ChevronDown className="size-4" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {a.active ? (
-                                <DropdownMenuItem onSelect={() => void setActive(a, false)}>
-                                  Make inactive
-                                </DropdownMenuItem>
-                              ) : (
-                                <DropdownMenuItem onSelect={() => void setActive(a, true)}>
-                                  Make active
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="mt-3">
+            <DataTable
+              ariaLabel="Chart of accounts"
+              tableClassName="min-w-[980px]"
+              data={rows}
+              columns={columns}
+              getRowId={(a) => a.id}
+              rowProps={(a) => ({ className: a.active ? undefined : 'text-muted' })}
+              pager={false}
+              emptyMessage="No accounts match this view."
+            />
           </div>
         </>
       )}

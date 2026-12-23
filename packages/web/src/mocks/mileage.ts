@@ -1,7 +1,16 @@
 // MOCK DATA. Sample vehicles, trips and mileage rates for "Explore with sample data": invented, kept in memory,
 // never sent anywhere. The rules mirror the engine's (modules/ob/Mileage); the engine is the source of truth.
 import type { DataSource } from '@/data/source';
-import type { MileageRate, MileageSettings, Trip, TripInput, Vehicle } from '@/data/types';
+import type {
+  MileageRate,
+  MileageSettings,
+  Trip,
+  TripColumn,
+  TripInput,
+  TripQuery,
+  Vehicle,
+} from '@/data/types';
+import { matchesFilter, type ColumnFilter } from '@/lib/column-filters';
 import { parseApiError } from '@/lib/api/errors';
 import { deductionCents } from '@/lib/scaled';
 import {
@@ -9,6 +18,7 @@ import {
   rateOn,
   tripBillableCents,
   tripChargeDescription,
+  BILLING_LABEL,
 } from '@/features/mileage/mileage-logic';
 import { mockTripCharge, syncMockTripCharge } from './billable';
 import { CUSTOMERS } from './fixtures/customers';
@@ -157,6 +167,30 @@ function checkTrip(input: TripInput, current?: StoredTrip) {
   if (!vehicle.active && current?.vehicleId !== vehicle.id) throw fail('VEHICLE_INACTIVE');
 }
 
+/** What each trips column sorts and filters on, as the engine does (miles in miles, money in cents). */
+const COLUMN: Record<TripColumn, (t: Trip) => string | number | null> = {
+  date: (t) => t.tripDate,
+  vehicle: (t) => t.vehicleName,
+  purposeType: (t) => t.purposeType,
+  miles: (t) => t.miles / 100,
+  purpose: (t) => t.purpose,
+  customer: (t) => t.customerName,
+  billing: (t) => t.billingStatus,
+  deduction: (t) => t.deduction,
+};
+
+function columnView(rows: Trip[], { columnFilters, sort, direction }: TripQuery): Trip[] {
+  const filters = Object.entries(columnFilters ?? {}) as [TripColumn, ColumnFilter][];
+  const out = rows.filter((t) => filters.every(([column, f]) => matchesFilter(f, COLUMN[column](t))));
+  if (!sort) return out;
+  const value = (t: Trip) => (sort === 'billing' ? BILLING_LABEL[t.billingStatus] : (COLUMN[sort](t) ?? ''));
+  return out.sort((a, b) => {
+    const [x, y] = [value(a), value(b)];
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+    return direction === 'desc' ? -order : order;
+  });
+}
+
 export const mileageMock: Pick<
   DataSource,
   | 'vehicles'
@@ -205,9 +239,11 @@ export const mileageMock: Pick<
           (!query.purposeType || t.purposeType === query.purposeType) &&
           (!query.customerId || t.customerId === query.customerId),
       )
-      .sort(newest);
-    const rows = all.slice((page - 1) * pageSize, page * pageSize).map(view);
-    return latency({ rows, page, pageSize, total: all.length });
+      .sort(newest)
+      .map(view);
+    const shown = columnView(all, query);
+    const rows = shown.slice((page - 1) * pageSize, page * pageSize);
+    return latency({ rows, page, pageSize, total: shown.length });
   },
   trip: async (id) => {
     const t = trips.find((x) => x.id === id);

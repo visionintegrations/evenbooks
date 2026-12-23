@@ -13,6 +13,7 @@ export const PURPOSE_TYPES: PurposeType[] = ['business', 'personal'];
 
 export enum MileageError {
   TRIP_NOT_FOUND = 'TRIP_NOT_FOUND',
+  TRIP_FILTER_INVALID = 'TRIP_FILTER_INVALID',
   /** 3d-c: the trip's charge is on an invoice; billing fields and delete are locked. */
   TRIP_BILLED = 'TRIP_BILLED',
   TRIP_MILES_INVALID = 'TRIP_MILES_INVALID',
@@ -34,6 +35,7 @@ export enum MileageError {
 
 const MESSAGES: Record<MileageError, string> = {
   TRIP_NOT_FOUND: 'The trip was not found.',
+  TRIP_FILTER_INVALID: 'A column filter is not valid.',
   TRIP_BILLED:
     'The trip is on an invoice. Void or edit that invoice before changing the trip.',
   TRIP_MILES_INVALID:

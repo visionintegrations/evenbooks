@@ -53,3 +53,47 @@ describe('<ChartOfAccountsPage /> account status', () => {
     expect(row('Closed account')).not.toBeNull();
   });
 });
+
+describe('<ChartOfAccountsPage /> column sort and filters', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const names = () =>
+    within(screen.getByRole('table', { name: 'Chart of accounts' }))
+      .getAllByRole('row')
+      .filter((r) => r.closest('tbody'))
+      .map((r) => r.querySelector('td')!.textContent);
+
+  it('keeps the tree until filtered or sorted, then shows full names', async () => {
+    const [first] = await mockSource.accounts();
+    const account = (id: string, name: string, parentId: string | null) => ({
+      ...first!,
+      id,
+      name,
+      code: '',
+      parentId,
+      accountType: 'expense',
+      active: true,
+    });
+    vi.spyOn(mockSource, 'accounts').mockResolvedValue([
+      account('1', 'Vehicle', null),
+      account('2', 'Fuel', '1'),
+      account('3', 'Advertising', null),
+    ]);
+    const user = userEvent.setup();
+    renderRoute(() => <ChartOfAccountsPage />);
+    await screen.findByRole('table', { name: 'Chart of accounts' });
+    expect(names()).toEqual(['Advertising', 'Vehicle', 'Fuel']);
+
+    await user.type(screen.getByLabelText('Filter Name'), 'fuel');
+    expect(names()).toEqual(['Vehicle:Fuel']);
+    // The parent's name finds its sub-accounts too.
+    await user.clear(screen.getByLabelText('Filter Name'));
+    await user.type(screen.getByLabelText('Filter Name'), 'vehicle:');
+    expect(names()).toEqual(['Vehicle:Fuel']);
+    await user.clear(screen.getByLabelText('Filter Name'));
+    expect(names()).toEqual(['Advertising', 'Vehicle', 'Fuel']);
+
+    await user.click(screen.getByRole('button', { name: 'Name' }));
+    expect(names()).toEqual(['Advertising', 'Vehicle', 'Vehicle:Fuel']);
+  });
+});
