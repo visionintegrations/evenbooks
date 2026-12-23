@@ -65,6 +65,10 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
     message: 'A sub-customer must use the same currency as its parent.',
   },
   TAX_EXEMPT_REASON_REQUIRED: { field: 'taxExemptReason', message: 'Choose a tax-exempt reason.' },
+  COMPANY_NOT_USABLE: {
+    message:
+      'You can’t use that company right now, so it can’t be your default. Choose another one, or ask an administrator of the company.',
+  },
   CUSTOMER_HAS_SUB_CUSTOMERS: { message: 'This customer has sub-customers. Move or delete them first.' },
   TRANSACTIONS_DATE_LOCKED: { message: 'The books are closed for this date.' },
   // M8b two-step sign-in (design/m8-security-mfa.md §2.7). Our own wording.

@@ -17,6 +17,7 @@ export interface RawWorkspace {
   isActive?: boolean;
   isSuspended?: boolean;
   isAccessDeactivated?: boolean;
+  isDefault?: boolean;
   buildJobId?: string | number | null;
   metadata?: { name?: string | null; baseCurrency?: string | null } | null;
 }
@@ -41,11 +42,17 @@ export function mapWorkspaces(rows: RawWorkspace[]): Organization[] {
       name: w.metadata?.name?.trim() || `Company ${w.organizationId}`,
       baseCurrency: w.metadata?.baseCurrency ?? '',
       ...(w.isAccessDeactivated ? { accessDeactivated: true } : {}),
+      ...(w.isDefault ? { isDefault: true } : {}),
     }));
 }
 
 export async function listCompanies(): Promise<Organization[]> {
   return mapWorkspaces(await request<RawWorkspace[]>('GET', '/api/workspaces'));
+}
+
+/** The company that opens after sign-in (the user's own choice). */
+export async function setDefaultWorkspace(organizationId: string): Promise<void> {
+  await request('PUT', '/api/workspaces/default', { body: { organizationId } });
 }
 
 // --- Add a company (design/m8-create-company.md) -----------------------------------------------------------

@@ -38,6 +38,7 @@ function engine(opts: {
           last_backup: { result: 'success', finished_at: hoursAgo(2), size_bytes: 2048 },
         },
       };
+    if (p === '/api/ob/system/people') return { body: { people: [] } };
     return undefined;
   });
 }

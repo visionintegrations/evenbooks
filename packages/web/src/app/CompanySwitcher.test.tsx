@@ -105,3 +105,62 @@ describe('a company that deactivated the user', () => {
     expect(screen.queryByRole('button', { name: 'Open Birch Lane Books' })).not.toBeInTheDocument();
   });
 });
+
+describe('the user’s own default company', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setSession(null);
+  });
+
+  const row = (id: string, name: string, extra = {}) => ({
+    organization_id: id,
+    is_ready: true,
+    is_active: true,
+    metadata: { name },
+    ...extra,
+  });
+
+  const engine = (refuse = false) => {
+    let chosen = 'org-a';
+    return stubEngine((req, body) => {
+      const path = new URL(req.url).pathname;
+      if (path === '/api/workspaces')
+        return {
+          body: [
+            row('org-a', 'Alder Street Bakery', { is_default: chosen === 'org-a' }),
+            row('org-b', 'Birch Cafe', { is_default: chosen === 'org-b' }),
+          ],
+        };
+      if (path === '/api/workspaces/default') {
+        if (refuse) return { status: 409, body: { errors: [{ type: 'COMPANY_NOT_USABLE' }] } };
+        chosen = (body as { organizationId: string }).organizationId;
+        return { body: {} };
+      }
+      return undefined;
+    });
+  };
+  const open = () => renderRoute(() => <SwitchCompanyPage />, { routePath: '/switch-company' });
+
+  it('marks the default and lets another one be chosen', async () => {
+    setSession(API);
+    const calls = engine();
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Make Birch Cafe your default company' }));
+    expect(
+      await screen.findByRole('button', { name: 'Make Alder Street Bakery your default company' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Make Birch Cafe your default company' })).toBeNull();
+    expect(screen.getAllByText('Default')).toHaveLength(1);
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ organizationId: 'org-b' });
+  });
+
+  it('says what to do when the company can’t be used', async () => {
+    setSession(API);
+    engine(true);
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Make Birch Cafe your default company' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose another one');
+  });
+});

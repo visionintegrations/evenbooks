@@ -81,6 +81,7 @@ function engine(over: Record<string, Route> = {}) {
       body: { sending_configured: true, feedback: [], page: 1, page_size: 25, total: 0 },
     }),
     'GET /api/ob/system/mail': () => ({ body: mailBody() }),
+    'GET /api/ob/system/people': () => ({ body: { people: [] } }),
   };
   const routes = { ...base, ...over };
   return stubEngine((req, body) => {
