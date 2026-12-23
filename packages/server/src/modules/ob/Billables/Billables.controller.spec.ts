@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { PreferencesAction } from '@/modules/Settings/Settings.types';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
 import { REQUIRED_PERMISSION_KEY } from '@/modules/Roles/RequirePermission.decorator';
 import {
@@ -73,12 +74,17 @@ describe('M7-3b billable controller permissions', () => {
     expect(getSettings).not.toHaveBeenCalled();
   });
 
-  it('editing settings needs Preferences Mutate', () => {
+  it('editing settings needs the accounting settings permission', () => {
     expect(
       Reflect.getMetadata(
         REQUIRED_PERMISSION_KEY,
         ObBillableSettingsController.prototype.edit,
       ),
-    ).toEqual([{ ability: 'Mutate', subject: AbilitySubject.Preferences }]);
+    ).toEqual([
+      {
+        ability: PreferencesAction.ManageAccountingSettings,
+        subject: AbilitySubject.Preferences,
+      },
+    ]);
   });
 });

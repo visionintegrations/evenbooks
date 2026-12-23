@@ -1,9 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { Dialog, SheetContent } from '@/components/ui/dialog';
 import { useIsDesktop } from '@/lib/use-media-query';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
-import { useWriteLock } from '@/lib/write-lock';
+import { useWriteLock, WriteLockProvider } from '@/lib/write-lock';
 import { AddScreenGate } from '@/lib/write-lock-gate';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
@@ -40,12 +40,23 @@ export function useGlobalShortcuts() {
   useShortcutHandler('all-lists', () => void navigate({ to: '/lists' }));
 }
 
+/**
+ * The actions the role can't take on this screen, switched off. Only inside the layouts behind the account gate:
+ * before a company is set up the engine answers a question about the role with 401, which ends the session.
+ */
+function ScreenWriteLock({ children }: { children: ReactNode }) {
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  return <WriteLockProvider pathname={pathname}>{children}</WriteLockProvider>;
+}
+
 /** Authenticated layout: sidebar + top bar + routed page. */
 export function AppShell() {
   return (
     <RequireSession>
       <SuspendedGate>
-        <Shell />
+        <ScreenWriteLock>
+          <Shell />
+        </ScreenWriteLock>
       </SuspendedGate>
     </RequireSession>
   );
@@ -96,7 +107,9 @@ export function FormLayout() {
   return (
     <RequireSession>
       <SuspendedGate>
-        <FormFrame />
+        <ScreenWriteLock>
+          <FormFrame />
+        </ScreenWriteLock>
       </SuspendedGate>
     </RequireSession>
   );

@@ -124,7 +124,12 @@ describe('Users (e2e)', () => {
       .set('Authorization', AuthorizationHeader)
       .expect(400)
       .expect((res) => {
-        expect(res.body.errors[0].type).toBe('USER_SAME_THE_AUTHORIZED_USER');
+        // Which refusal comes first depends on whether another spec left a
+        // second active Admin in the shared test company.
+        expect([
+          'USER_SAME_THE_AUTHORIZED_USER',
+          'LAST_ADMIN_REQUIRED',
+        ]).toContain(res.body.errors[0].type);
       });
   });
 });
