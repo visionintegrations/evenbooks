@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import * as moment from 'moment';
 import { AuditLog } from '../models/AuditLog.model';
+import {
+  AuditLogKey,
+  AuditLogSource,
+  mergeNewestFirst,
+} from '@/modules/ob/AuditTrail/SecurityAuditEvents';
+import { SecurityAuditEventsService } from '@/modules/ob/AuditTrail/SecurityAuditEvents.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { GetAuditLogsQueryDto } from '../dtos/GetAuditLogsQuery.dto';
 import { TransformerInjectable } from '@/modules/Transformer/TransformerInjectable.service';
@@ -8,6 +14,7 @@ import { GetAuditLogListTransformer } from '@/modules/AuditLogs/queries/GetAudit
 
 export interface AuditLogListItem {
   id: number;
+  source: AuditLogSource;
   userId: number | null;
   userName: string | null;
   userEmail: string | null;
@@ -27,55 +34,104 @@ export class GetAuditLogsService {
     @Inject(AuditLog.name)
     private readonly auditLogModel: TenantModelProxy<typeof AuditLog>,
     private readonly transformer: TransformerInjectable,
+    private readonly securityEvents: SecurityAuditEventsService,
   ) {}
 
+  /**
+   * One page of the books' audit log (tenant DB) and the company's sign-in and
+   * security events (system DB), newest first. The two live in different
+   * databases, so the page is cut from the newest keys of both, and only the
+   * rows on the page are then loaded.
+   */
   async getAuditLogs(query: GetAuditLogsQueryDto): Promise<{
     data: AuditLogListItem[];
     pagination: { total: number; page: number; pageSize: number };
   }> {
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 20;
-    const pageIndex = Math.max(0, page - 1);
+    const offset = Math.max(0, page - 1) * pageSize;
+    const filter = {
+      subject: query.subject,
+      action: query.action,
+      userId: query.userId,
+      from: query.from
+        ? moment(query.from).startOf('day').format('YYYY-MM-DD HH:mm:ss')
+        : undefined,
+      to: query.to
+        ? moment(query.to).endOf('day').format('YYYY-MM-DD HH:mm:ss')
+        : undefined,
+    };
+    const books = () => {
+      const q = this.auditLogModel().query();
+      if (filter.subject?.length) q.whereIn('subject', filter.subject);
+      if (filter.action?.length) q.whereIn('action', filter.action);
+      if (filter.userId != null) q.where('userId', filter.userId);
+      if (filter.from) q.where('createdAt', '>=', filter.from);
+      if (filter.to) q.where('createdAt', '<=', filter.to);
+      return q;
+    };
 
-    let q = this.auditLogModel()
-      .query()
-      .withGraphFetched('tenantUser')
-      .orderBy('createdAt', 'desc');
-
-    if (query.subject?.length) {
-      q = q.whereIn('subject', query.subject);
-    }
-    if (query.action?.length) {
-      q = q.whereIn('action', query.action);
-    }
-    if (query.userId != null) {
-      q = q.where('userId', query.userId);
-    }
-    if (query.from) {
-      const from = moment(query.from)
-        .startOf('day')
-        .format('YYYY-MM-DD HH:mm:ss');
-      q = q.where('createdAt', '>=', from);
-    }
-    if (query.to) {
-      const to = moment(query.to).endOf('day').format('YYYY-MM-DD HH:mm:ss');
-      q = q.where('createdAt', '<=', to);
-    }
-
-    const result = await q.page(pageIndex, pageSize);
-
-    const data = (await this.transformer.transform(
-      result.results,
-      new GetAuditLogListTransformer(),
-    )) as AuditLogListItem[];
+    const [booksTotal, bookRows, security] = await Promise.all([
+      books().resultSize(),
+      books()
+        .select('id', 'createdAt')
+        .orderBy([
+          { column: 'createdAt', order: 'desc' },
+          { column: 'id', order: 'desc' },
+        ])
+        .limit(offset + pageSize),
+      this.securityEvents.newestKeys(filter, offset + pageSize),
+    ]);
+    const keys = mergeNewestFirst(
+      bookRows.map(
+        (row): AuditLogKey => ({
+          source: 'books',
+          id: row.id,
+          createdAt: row.createdAt,
+        }),
+      ),
+      security.keys,
+      offset,
+      pageSize,
+    );
 
     return {
-      data,
-      pagination: {
-        total: result.total,
-        page,
-        pageSize,
-      },
+      data: await this.loadRows(keys),
+      pagination: { total: booksTotal + security.total, page, pageSize },
     };
+  }
+
+  /** The full rows of one page, in the order of the keys. */
+  private async loadRows(keys: AuditLogKey[]): Promise<AuditLogListItem[]> {
+    const idsOf = (source: AuditLogSource) =>
+      keys.filter((key) => key.source === source).map((key) => key.id);
+    const bookIds = idsOf('books');
+
+    const [books, security] = await Promise.all([
+      bookIds.length
+        ? this.auditLogModel()
+            .query()
+            .whereIn('id', bookIds)
+            .withGraphFetched('tenantUser')
+        : [],
+      this.securityEvents.rowsById(idsOf('security')),
+    ]);
+    const booksById = new Map<number, AuditLog>(
+      books.map((row): [number, AuditLog] => [row.id, row]),
+    );
+    const found = keys.flatMap((key) => {
+      const row =
+        key.source === 'books' ? booksById.get(key.id) : security.get(key.id);
+      return row ? [{ source: key.source, row }] : [];
+    });
+    const items = (await this.transformer.transform(
+      found.map(({ row }) => row),
+      new GetAuditLogListTransformer(),
+    )) as Array<Omit<AuditLogListItem, 'source'>>;
+
+    return items.map((item, index) => ({
+      ...item,
+      source: found[index].source,
+    }));
   }
 }

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { I18nService } from 'nestjs-i18n';
 import { AuditLog } from '../models/AuditLog.model';
+import { SecurityAuditEventsService } from '@/modules/ob/AuditTrail/SecurityAuditEvents.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 
 export interface AuditLogFilterOption {
@@ -19,6 +20,7 @@ export class GetAuditLogFilterOptionsService {
     @Inject(AuditLog.name)
     private readonly auditLogModel: TenantModelProxy<typeof AuditLog>,
     private readonly i18n: I18nService,
+    private readonly securityEvents: SecurityAuditEventsService,
   ) {}
 
   async getFilterOptions(): Promise<AuditLogFilterOptions> {
@@ -34,17 +36,24 @@ export class GetAuditLogFilterOptionsService {
       .groupBy('action')
       .orderBy('action', 'asc');
 
+    const security = await this.securityEvents.usedKeys();
+    const distinct = (keys: string[]) => [...new Set(keys)].filter(Boolean);
+
     return {
-      subjects: subjectRows
-        .map((r) => r.subject)
-        .filter(Boolean)
+      subjects: distinct([
+        ...subjectRows.map((r) => r.subject),
+        ...security.subjects,
+      ])
+        .sort()
         .map((key) => ({
           key,
           label: this.i18n.t(`audit_log.subject.${key}`),
         })),
-      actions: actionRows
-        .map((r) => r.action)
-        .filter(Boolean)
+      actions: distinct([
+        ...actionRows.map((r) => r.action),
+        ...security.actions,
+      ])
+        .sort()
         .map((key) => ({ key, label: this.i18n.t(`audit_log.action.${key}`) })),
     };
   }

@@ -12,8 +12,15 @@ class PaginationMetaDto {
 }
 
 export class AuditLogListItemDto {
-  @ApiProperty({ example: 1 })
+  @ApiProperty({ example: 1, description: 'Unique within its source.' })
   id: number;
+
+  @ApiProperty({
+    enum: ['books', 'security'],
+    description:
+      'Whether the entry is a change to the books or a sign-in or security event.',
+  })
+  source: 'books' | 'security';
 
   @ApiProperty({ example: 5, required: false, nullable: true })
   userId: number | null;

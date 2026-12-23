@@ -34,7 +34,10 @@ export class AuditLogsController {
 
   @Get()
   @RequirePermission(AuditLogAction.View, AbilitySubject.AuditLog)
-  @ApiOperation({ summary: 'List financial audit log entries for the tenant.' })
+  @ApiOperation({
+    summary:
+      'List the audit log of the company: changes to the books, sign-ins and security events, newest first.',
+  })
   @ApiOkResponse({ type: GetAuditLogsResponseDto })
   getAuditLogs(@Query() query: GetAuditLogsQueryDto) {
     return this.getAuditLogsService.getAuditLogs(query);
