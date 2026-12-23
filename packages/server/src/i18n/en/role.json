@@ -2,5 +2,9 @@
   "admin.name": "Admin",
   "admin.desc": "Unrestricted access to all modules.",
   "staff.name": "Staff",
-  "staff.desc": "Access to all modules except reports, settings and accountant."
+  "staff.desc": "Access to all modules except reports, settings and accountant.",
+  "accountant.name": "Accountant",
+  "accountant.desc": "Works in every accounting module and can change the closing date. Cannot change company details, users or roles.",
+  "read_only.name": "Read-only",
+  "read_only.desc": "Sees everything, including reports. Cannot change anything."
 }

@@ -47,9 +47,9 @@ const MESSAGES = {
     'Too many incorrect closing date passwords. Try again in 15 minutes.',
 };
 
-/** Same permission as setting the closing date (Preferences/Mutate). */
+/** Same permission as setting the closing date (Preferences/manage-closing-date). */
 export const CLOSING_DATE_OVERRIDE_PERMISSION = {
-  action: PreferencesAction.Mutate as string,
+  action: PreferencesAction.ManageClosingDate as string,
   subject: AbilitySubject.Preferences as string,
 };
 

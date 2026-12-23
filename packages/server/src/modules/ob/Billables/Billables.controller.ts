@@ -158,7 +158,10 @@ export class ObBillableSettingsController {
   }
 
   @Put('settings')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({
     operationId: 'editObBillableSettings',
     summary: 'Edit billable expense settings.',

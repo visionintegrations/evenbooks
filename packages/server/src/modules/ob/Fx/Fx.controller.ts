@@ -79,14 +79,20 @@ export class ObFxRatesController {
   }
 
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Store a rate for a currency on a date.' })
   create(@Body() dto: CreateExchangeRateDto) {
     return this.rates.create(dto);
   }
 
   @Put(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Edit a stored rate.' })
   edit(
     @Param('id', ParseIntPipe) id: number,
@@ -96,7 +102,10 @@ export class ObFxRatesController {
   }
 
   @Delete(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Delete a stored rate no transaction uses.' })
   delete(@Param('id', ParseIntPipe) id: number) {
     return this.rates.delete(id);
@@ -118,14 +127,20 @@ export class ObFxSettingsController {
   }
 
   @Post('enable')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Turn multi-currency on.' })
   enable() {
     return this.settings.enable();
   }
 
   @Post('disable')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({
     summary:
       'Turn multi-currency off (refused once foreign contacts or accounts exist).',
@@ -160,7 +175,10 @@ export class ObFxRevaluationsController {
   /** A revaluation posts journals: it needs the journal create permission too. */
   @Post()
   @RequirePermissions(
-    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: PreferencesAction.ManageAccountingSettings,
+      subject: AbilitySubject.Preferences,
+    },
     {
       ability: ManualJournalAction.Create,
       subject: AbilitySubject.ManualJournal,
@@ -180,7 +198,10 @@ export class ObFxRevaluationsController {
   /** Voiding reverses posted journals: it needs the journal delete permission too. */
   @Post(':id/void')
   @RequirePermissions(
-    { ability: PreferencesAction.Mutate, subject: AbilitySubject.Preferences },
+    {
+      ability: PreferencesAction.ManageAccountingSettings,
+      subject: AbilitySubject.Preferences,
+    },
     {
       ability: ManualJournalAction.Delete,
       subject: AbilitySubject.ManualJournal,

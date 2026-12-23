@@ -58,7 +58,7 @@ const setup = (opts: {
     getAbilityForUser: async () => ({
       can: (action: string, subject: string) =>
         (action === 'Approve' && subject === 'Bill' && !!opts.canApprove) ||
-        (action === 'Mutate' &&
+        (action === 'manage-accounting-settings' &&
           subject === 'Preferences' &&
           !!opts.canChangeSettings),
     }),

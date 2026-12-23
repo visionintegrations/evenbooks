@@ -37,14 +37,20 @@ export class WarehousesController {
   constructor(private warehousesApplication: WarehousesApplication) {}
 
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Create a warehouse' })
   createWarehouse(@Body() createWarehouseDTO: CreateWarehouseDto) {
     return this.warehousesApplication.createWarehouse(createWarehouseDTO);
   }
 
   @Put(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   editWarehouse(
     @Param('id') warehouseId: string,
     @Body() editWarehouseDTO: EditWarehouseDto,
@@ -56,7 +62,10 @@ export class WarehousesController {
   }
 
   @Delete(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Delete a warehouse' })
   deleteWarehouse(@Param('id') warehouseId: string) {
     return this.warehousesApplication.deleteWarehouse(Number(warehouseId));
@@ -88,14 +97,20 @@ export class WarehousesController {
   }
 
   @Post('activate')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Activate a warehouse' })
   activateWarehouses() {
     return this.warehousesApplication.activateWarehouses();
   }
 
   @Put(':id/mark-primary')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Mark a warehouse as primary' })
   markWarehousePrimary(@Param('id') warehouseId: string) {
     return this.warehousesApplication.markWarehousePrimary(Number(warehouseId));

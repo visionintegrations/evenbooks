@@ -49,7 +49,10 @@ export class ObBillApprovalsController {
   }
 
   @Put('settings')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({
     summary: 'Update bill approval settings.',
     operationId: 'obBillApprovalsUpdateSettings',

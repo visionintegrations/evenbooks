@@ -17,6 +17,8 @@
   "all_reports": "All reports",
   "payments_made": "Payments made",
   "preferences": "Preferences",
+  "manage_closing_date": "Change the closing date and lock transactions",
+  "manage_accounting_settings": "Change accounting settings (currencies, branches, templates, numbering)",
   "mutate_system_preferences": "Mutate the system preferences.",
 
   "items": "Items",

@@ -84,7 +84,10 @@ export class TrackingCategoriesController {
   }
 
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Creates a new tracking category.' })
   @ApiResponse({
     status: 201,
@@ -98,7 +101,10 @@ export class TrackingCategoriesController {
   }
 
   @Put(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Edits the given tracking category.' })
   @ApiResponse({
     status: 200,
@@ -125,7 +131,10 @@ export class TrackingCategoriesController {
   }
 
   @Delete(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Deletes the given tracking category.' })
   @ApiResponse({
     status: 200,

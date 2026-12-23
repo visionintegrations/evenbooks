@@ -4,6 +4,7 @@ import { FeaturesManager } from '../Features/FeaturesManager';
 import { ConfigService } from '@nestjs/config';
 import { TenancyContext } from '../Tenancy/TenancyContext.service';
 import { IFeatureAllItem } from '@/common/types/Features';
+import { effectiveRolePermissions } from '../ob/Permissions/PredefinedRoles';
 import { TenantUser } from '../Tenancy/TenancyModels/models/TenantUser.model';
 
 interface IRoleAbility {
@@ -71,6 +72,6 @@ export class DashboardService {
 
     return tenantUser.role.slug === 'admin'
       ? [{ subject: 'all', action: 'manage' }]
-      : this.transformRoleAbility(tenantUser.role.permissions);
+      : this.transformRoleAbility(effectiveRolePermissions(tenantUser.role));
   };
 }

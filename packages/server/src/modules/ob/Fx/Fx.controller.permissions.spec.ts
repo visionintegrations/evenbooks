@@ -71,7 +71,7 @@ describe('FX reports and revaluations authorization', () => {
   );
 
   const preferences = {
-    action: PreferencesAction.Mutate,
+    action: PreferencesAction.ManageAccountingSettings,
     subject: AbilitySubject.Preferences,
   };
   const journal = (action: string) => ({

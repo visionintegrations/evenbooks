@@ -13,7 +13,7 @@ const ctx = (req: any): any => ({
 function build(canMutate: boolean, onRequest = true) {
   const ability = {
     can: (a: string, s: string) =>
-      canMutate && a === 'Mutate' && s === 'Preferences',
+      canMutate && a === 'manage-closing-date' && s === 'Preferences',
   };
   const auth = { getAbilityForUser: jest.fn().mockResolvedValue(ability) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -53,7 +53,7 @@ describe('matchLockingRoute (A1)', () => {
 });
 
 describe('TransactionsLockingPermissionInterceptor (A1)', () => {
-  it('refuses (403) and audits a lock change without Preferences/Mutate', async () => {
+  it('refuses (403) and audits a lock change without Preferences/manage-closing-date', async () => {
     const { interceptor, audit, req } = build(false);
     const handler = { handle: jest.fn(() => of({})) };
     await expect(

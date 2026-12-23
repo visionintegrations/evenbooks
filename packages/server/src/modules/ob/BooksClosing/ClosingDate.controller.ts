@@ -26,7 +26,10 @@ export class ClosingDateController {
   }
 
   @Put()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageClosingDate,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({
     summary:
       'Set the closing date. Writes dated on or before it need a warning acknowledgement or the password.',
@@ -36,7 +39,10 @@ export class ClosingDateController {
   }
 
   @Delete()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageClosingDate,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Clear the closing date.' })
   async clear() {
     return { data: await this.closingDate.clearClosingDate() };

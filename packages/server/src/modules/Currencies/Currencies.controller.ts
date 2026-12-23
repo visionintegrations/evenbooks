@@ -40,7 +40,10 @@ export class CurrenciesController {
   constructor(private readonly currenciesApp: CurrenciesApplication) {}
 
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Create a new currency' })
   @ApiBody({ type: CreateCurrencyDto })
   @ApiCreatedResponse({
@@ -55,7 +58,10 @@ export class CurrenciesController {
   }
 
   @Put(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Edit an existing currency' })
   @ApiParam({ name: 'id', type: Number, description: 'Currency ID' })
   @ApiBody({ type: EditCurrencyDto })
@@ -72,7 +78,10 @@ export class CurrenciesController {
   }
 
   @Delete(':code')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Delete a currency by code' })
   @ApiParam({ name: 'code', type: String, description: 'Currency code' })
   @ApiOkResponse({ description: 'The currency has been successfully deleted.' })

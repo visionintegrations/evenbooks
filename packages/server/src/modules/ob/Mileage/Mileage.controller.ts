@@ -205,7 +205,7 @@ export class ObMileageSettingsController {
   }
 
   @Put()
-  @RequirePermission('Mutate', 'Preferences')
+  @RequirePermission('manage-accounting-settings', 'Preferences')
   @ApiOperation({
     operationId: 'editObMileageSettings',
     summary: 'Edit the billable mileage rate and income account.',

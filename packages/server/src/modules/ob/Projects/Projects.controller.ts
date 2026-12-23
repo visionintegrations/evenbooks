@@ -78,7 +78,7 @@ export class ObProjectsController {
   }
 
   @Put('settings')
-  @RequirePermission('Mutate', 'Preferences')
+  @RequirePermission('manage-accounting-settings', 'Preferences')
   @ApiOperation({
     operationId: 'editObProjectSettings',
     summary: 'Edit projects and time tracking settings.',

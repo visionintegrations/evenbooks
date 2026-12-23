@@ -21,7 +21,7 @@ function build(opts: {
     can: jest.fn(
       (action: string, subject: string) =>
         !!opts.canMutatePreferences &&
-        action === 'Mutate' &&
+        action === 'manage-closing-date' &&
         subject === 'Preferences',
     ),
   };
@@ -72,7 +72,7 @@ const actions = (auditLog: { record: jest.Mock }) =>
 describe('ClosingDateService.tryOverride (A1)', () => {
   const args = { transactionDate: '2026-03-10', lockingGroup: 'all' };
 
-  it('allows and audits an override by a user with Preferences/Mutate', async () => {
+  it('allows and audits an override by a user with Preferences/manage-closing-date', async () => {
     const { service, auditLog } = build({
       headers: { 'x-closing-date-acknowledge': 'true' },
       canMutatePreferences: true,
@@ -81,7 +81,7 @@ describe('ClosingDateService.tryOverride (A1)', () => {
     expect(actions(auditLog)).toEqual(['closing_date_override']);
   });
 
-  it('refuses (403) and audits an override without Preferences/Mutate', async () => {
+  it('refuses (403) and audits an override without Preferences/manage-closing-date', async () => {
     const { service, auditLog } = build({
       mode: 'password',
       headers: { 'x-closing-date-password': 's3cret-pw' },
