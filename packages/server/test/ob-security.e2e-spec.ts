@@ -14,6 +14,7 @@ import { TwoFactorPolicyService } from '../src/modules/Auth/two-factor/TwoFactor
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { ObAuthEvent } from '../src/modules/ob/Security/models/ObAuthEvent.model';
 import { TwoFactorChallengeService } from '../src/modules/Auth/two-factor/TwoFactorChallenge.service';
+import { revokeUserTokens } from '../src/modules/ob/Security/tokenRevocation';
 import { UsersTwoFactorDisableCommand } from '../src/modules/CLI/commands/UsersTwoFactorDisable.command';
 
 /**
@@ -797,5 +798,161 @@ describe('Two-step in a company: required setting, admin reset, events (e2e)', (
       .first();
     expect(anonymous.detail).toContain('email_hash');
     expect(anonymous.detail).not.toContain(unknown);
+  });
+});
+
+describe('A request still running when the access of its login is reset (e2e)', () => {
+  /**
+   * Sends the request while a reset holds the login, so that it still reads the
+   * login as it was, and lets the reset finish before the request does.
+   */
+  const whileReset = async (
+    userId: number,
+    send: () => request.Test,
+  ): Promise<request.Response> => {
+    const users = app.get<typeof SystemUser>(SystemUser.name);
+    let answer: Promise<request.Response>;
+
+    await users.transaction(async (trx) => {
+      await users.query(trx).findById(userId).forUpdate();
+      await revokeUserTokens(users, userId, trx);
+      answer = send().then((res) => res);
+      await sleep(1500);
+    });
+    return answer;
+  };
+
+  const expectSessionEnded = (res: request.Response) => {
+    expect(res.status).toBe(401);
+    expect(res.body.errors[0].type).toBe('SESSION_REVOKED');
+    expect(res.body.access_token).toBeUndefined();
+    expect(res.body.challenge_token).toBeUndefined();
+  };
+
+  const sessionOf = async (email: string) =>
+    `Bearer ${(await signin(email).expect(201)).body.access_token}`;
+
+  const sessionWithTotp = async (email: string, userId: number) => {
+    const { secret, recoveryCodes } = await enableTotp(userId);
+    const token = await pendingChallenge(email);
+    const res = await http()
+      .post('/auth/signin/2fa')
+      .send({ challenge_token: token, recovery_code: recoveryCodes[0] })
+      .expect(201);
+    return { secret, session: `Bearer ${res.body.access_token}` };
+  };
+
+  it('gets no token from a password sign-in', async () => {
+    const { email, userId } = await signup('m8a-race-signin');
+
+    expectSessionEnded(await whileReset(userId, () => signin(email)));
+    await signin(email).expect(201);
+  });
+
+  it('gets no token from a Google sign-in', async () => {
+    const { userId } = await signup('m8a-race-google');
+
+    const res = await whileReset(userId, () =>
+      http()
+        .get('/auth/google/callback')
+        .set('x-test-user-id', String(userId))
+        .redirects(0),
+    );
+    expect(res.headers.location ?? '').not.toContain('token');
+    expect(res.status).toBe(401);
+  });
+
+  it('gets no challenge for the second step', async () => {
+    const { email, userId } = await signup('m8a-race-challenge');
+    const { secret } = await enableTotp(userId);
+
+    expectSessionEnded(await whileReset(userId, () => signin(email)));
+    await expectFreshSignin(email, secret);
+  });
+
+  it('gets no token from the second step', async () => {
+    const { email, userId } = await signup('m8a-race-second-step');
+    const { secret } = await enableTotp(userId);
+    const token = await pendingChallenge(email);
+
+    const res = await whileReset(userId, () =>
+      finishChallenge(token, nextCode(secret)),
+    );
+    expect(res.status).toBe(401);
+    expect(res.body.access_token).toBeUndefined();
+  });
+
+  it('does not turn two-step on', async () => {
+    const { email, userId } = await signup('m8a-race-enable');
+    const session = await sessionOf(email);
+    const { secret } = await app.get(TwoFactorService).startSetup(userId);
+
+    expectSessionEnded(
+      await whileReset(userId, () =>
+        http()
+          .post('/auth/two-factor/setup/confirm')
+          .set('Authorization', session)
+          .send({ code: generateTotpCode(secret) }),
+      ),
+    );
+    await expect(app.get(TwoFactorService).isEnabled(userId)).resolves.toBe(
+      false,
+    );
+  });
+
+  it('does not turn two-step off, and gets no token', async () => {
+    const { email, userId } = await signup('m8a-race-disable');
+    const { secret, session } = await sessionWithTotp(email, userId);
+
+    expectSessionEnded(
+      await whileReset(userId, () =>
+        http()
+          .post('/auth/two-factor/disable')
+          .set('Authorization', session)
+          .send({ password: PASSWORD, code: nextCode(secret) }),
+      ),
+    );
+    await expect(app.get(TwoFactorService).isEnabled(userId)).resolves.toBe(
+      true,
+    );
+  });
+
+  it('gets no new recovery codes', async () => {
+    const { email, userId } = await signup('m8a-race-codes');
+    const { secret, session } = await sessionWithTotp(email, userId);
+
+    const res = await whileReset(userId, () =>
+      http()
+        .post('/auth/two-factor/recovery-codes')
+        .set('Authorization', session)
+        .send({ password: PASSWORD, code: nextCode(secret) }),
+    );
+    expectSessionEnded(res);
+    // Nine of the ten are left, as before.
+    await expect(
+      app.get(TwoFactorService).getRecoveryCodesRemaining(userId),
+    ).resolves.toBe(9);
+  });
+
+  it('creates no API key', async () => {
+    const { body } = await signin(ADMIN_EMAIL, ADMIN_PASSWORD).expect(201);
+    const name = uniqueEmail('m8a-race-key');
+    const generate = (token: string) =>
+      http()
+        .post('/api-keys/generate')
+        .set('Authorization', `Bearer ${token}`)
+        .set('organization-id', body.organization_id)
+        .send({ name });
+
+    expectSessionEnded(
+      await whileReset(Number(body.user_id), () => generate(body.access_token)),
+    );
+    const keys = await app
+      .get<Knex>(SystemKnexConnection)('api_keys')
+      .where({ name });
+    expect(keys).toHaveLength(0);
+
+    const again = await signin(ADMIN_EMAIL, ADMIN_PASSWORD).expect(201);
+    await generate(again.body.access_token).expect(201);
   });
 });

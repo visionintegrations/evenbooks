@@ -4,6 +4,12 @@ import { ApiKeyModel } from '../models/ApiKey.model';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
 import { AuthApiKeyPrefix } from '../Auth.constants';
 import { getApiKeyPrefix, hashApiKey } from '../Auth.utils';
+import { ClsService } from 'nestjs-cls';
+import { SystemUser } from '@/modules/System/models/SystemUser';
+import {
+  lockCheckedLogin,
+  sessionLogin,
+} from '@/modules/ob/Security/checkedLogin';
 
 @Injectable()
 export class GenerateApiKey {
@@ -11,6 +17,9 @@ export class GenerateApiKey {
     private readonly tenancyContext: TenancyContext,
     @Inject(ApiKeyModel.name)
     private readonly apiKeyModel: typeof ApiKeyModel,
+    @Inject(SystemUser.name)
+    private readonly systemUserModel: typeof SystemUser,
+    private readonly clsService: ClsService,
   ) {}
 
   /**
@@ -21,19 +30,24 @@ export class GenerateApiKey {
    */
   async generate(name?: string) {
     const tenant = await this.tenancyContext.getTenant();
-    const user = await this.tenancyContext.getSystemUser();
+    const login = sessionLogin(this.clsService);
 
     // Generate a secure random API key
     const key = `${AuthApiKeyPrefix}${crypto.randomBytes(48).toString('hex')}`;
     // Save the hashed API key and its displayable prefix to the database.
-    const apiKeyRecord = await this.apiKeyModel.query().insert({
-      keyHash: hashApiKey(key),
-      keyPrefix: getApiKeyPrefix(key),
-      name,
-      tenantId: tenant.id,
-      userId: user.id,
-      createdAt: new Date(),
-      revokedAt: null,
+    // Evenbooks: with the login locked, so that a reset of its access either
+    // refuses the key or revokes it with the others.
+    const apiKeyRecord = await this.apiKeyModel.transaction(async (trx) => {
+      await lockCheckedLogin(this.systemUserModel, login, trx);
+      return this.apiKeyModel.query(trx).insert({
+        keyHash: hashApiKey(key),
+        keyPrefix: getApiKeyPrefix(key),
+        name,
+        tenantId: tenant.id,
+        userId: login.id,
+        createdAt: new Date(),
+        revokedAt: null,
+      });
     });
     // Return the plain API key only once, it's never retrievable again.
     return { key, id: apiKeyRecord.id };

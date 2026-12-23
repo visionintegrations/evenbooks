@@ -68,8 +68,8 @@ export class ChangePasswordService {
     // The current-password check and the write are one atomic step: the user
     // row is locked (SELECT ... FOR UPDATE) before it is read, so a parallel
     // change or reset can't slip in between the check and the patch.
-    const signInRequired = await this.systemUserModel.transaction(
-      async (trx) => {
+    const { signInRequired, revokedAt } =
+      await this.systemUserModel.transaction(async (trx) => {
         const user = await this.systemUserModel
           .query(trx)
           .findById(userId)
@@ -97,7 +97,7 @@ export class ChangePasswordService {
           .query(trx)
           .findById(userId)
           .patch({ password: hashed } as Partial<SystemUser>);
-        await revokeUserTokens(this.systemUserModel, userId, trx);
+        const at = await revokeUserTokens(this.systemUserModel, userId, trx);
         await this.passwordResetModel
           .query(trx)
           .where('email', user.email)
@@ -111,19 +111,23 @@ export class ChangePasswordService {
           },
           trx,
         );
-        return mfaMethods.hasAnyEnrolled(userId, trx);
-      },
-    );
+        return {
+          signInRequired: await mfaMethods.hasAnyEnrolled(userId, trx),
+          revokedAt: at,
+        };
+      });
 
     if (signInRequired) {
       return { changed: true, signInRequired: true };
     }
     const signin = this.moduleRef.get(AuthSigninService, { strict: false });
-    const fresh = await this.systemUserModel.query().findById(userId);
     return {
       changed: true,
       signInRequired: false,
-      token: signin.signToken(fresh, input.rememberMe),
+      token: await signin.issueToken(
+        { id: userId, tokensValidAfter: revokedAt },
+        input.rememberMe,
+      ),
     };
   }
 }

@@ -9,6 +9,7 @@ import { Knex } from 'knex';
 import { ClsService } from 'nestjs-cls';
 import { AppModule } from '../src/modules/App/App.module';
 import { createHash, randomBytes } from 'crypto';
+import { SystemUser } from '../src/modules/System/models/SystemUser';
 import { AuthSigninService } from '../src/modules/Auth/commands/AuthSignin.service';
 import { AuthSocketAuthorizationService } from '../src/modules/Auth/commands/AuthSocketAuthorization.service';
 import { AuthSignupService } from '../src/modules/Auth/commands/AuthSignup.service';
@@ -836,7 +837,7 @@ describe('System admin API (e2e)', () => {
     it('signs a user in to a company that is not suspended', async () => {
       const pick = async () => {
         const signin = app.get(AuthSigninService, { strict: false });
-        const user = await signin.getUserForToken(member.id);
+        const user = await SystemUser.query().findById(member.id);
         const tenant = await signin.resolveSigninTenant(user!);
         return Number(tenant?.id);
       };

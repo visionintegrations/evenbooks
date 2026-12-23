@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { TransactionOrKnex } from 'objection';
 import { TwoFactorService } from '../TwoFactor.service';
+import type { CheckedLogin } from '@/modules/ob/Security/checkedLogin';
 import type {
   MfaCredential,
   MfaMethodProvider,
@@ -34,7 +35,12 @@ export class TotpMfaMethod implements MfaMethodProvider {
     return { method: this.id, ...setup };
   }
 
-  confirmSetup(userId: number, code: string): Promise<string[] | null> {
-    return this.twoFactorService.tryConfirmSetup(userId, code);
+  confirmSetup(
+    userId: number,
+    code: string,
+    _credential?: MfaCredential,
+    login?: CheckedLogin,
+  ): Promise<string[] | null> {
+    return this.twoFactorService.tryConfirmSetup(userId, code, { login });
   }
 }

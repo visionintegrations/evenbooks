@@ -27,6 +27,11 @@ import {
   OB_AUTH_EVENTS,
   ObSigninFailedPayload,
 } from '@/modules/ob/Security/Security.constants';
+import {
+  CheckedLogin,
+  recheckLogin,
+  SESSION_VALID_AFTER,
+} from '@/modules/ob/Security/checkedLogin';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { MemberAccessService } from '@/modules/ob/MemberAccess/MemberAccess.service';
 
@@ -115,12 +120,17 @@ export class AuthSigninService {
     // change or "sign out everywhere".
     assertTokenNotRevoked(payload.iat, user.tokensValidAfter, payload.iat_ms);
     this.clsService.set('userId', user.id);
+    this.clsService.set(SESSION_VALID_AFTER, user.tokensValidAfter);
     return payload;
   }
 
-  /** Evenbooks M8a: the user a fresh token is signed for. */
-  async getUserForToken(userId: number): Promise<SystemUser | undefined> {
-    return this.systemUserModel.query().findById(userId);
+  /**
+   * Evenbooks: a token for a login whose credentials were checked before.
+   * @throws when the login was closed or its access was reset since then.
+   */
+  async issueToken(login: CheckedLogin, rememberMe = false): Promise<string> {
+    const issuedAt = await recheckLogin(this.systemUserModel, login);
+    return this.signToken(login, rememberMe, issuedAt);
   }
 
   /** Evenbooks M8a: recorded in `ob_auth_events`. */
@@ -180,6 +190,9 @@ export class AuthSigninService {
     if (!tenant) {
       throw new NoActiveWorkspaceException();
     }
+    // Evenbooks: before the event, which records a sign-in that succeeded.
+    const accessToken = await this.issueToken(user, rememberMe);
+
     // Triggers `onSignIn` event.
     await this.eventEmitter.emitAsync(events.auth.signIn, {
       user,
@@ -188,7 +201,7 @@ export class AuthSigninService {
     } as IAuthSignedInEventPayload);
 
     return {
-      accessToken: this.signToken(user, rememberMe),
+      accessToken,
       organizationId: tenant.organizationId,
       tenantId: tenant.id,
       userId: user.id,
@@ -202,16 +215,21 @@ export class AuthSigninService {
   }
 
   /**
-   *
-   * @param {SystemUser} user
+   * Signs a token without looking at the login again, see `issueToken`.
+   * @param {CheckedLogin} user
    * @param {boolean} rememberMe - Extends the token lifetime when the user opted to stay signed in.
+   * @param {number} issuedAt - Issue time in milliseconds.
    * @returns {string}
    */
-  signToken(user: SystemUser, rememberMe = false): string {
+  private signToken(
+    user: CheckedLogin,
+    rememberMe: boolean,
+    issuedAt: number,
+  ): string {
     const payload = {
       sub: String(user.id),
       // Evenbooks M8a: exact issue time for session revocation.
-      [ISSUED_AT_MS_CLAIM]: Date.now(),
+      [ISSUED_AT_MS_CLAIM]: issuedAt,
     };
     const expiresIn = rememberMe ? '30d' : '1d';
     return this.jwtService.sign(payload, {

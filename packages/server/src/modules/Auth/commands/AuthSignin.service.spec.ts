@@ -25,7 +25,8 @@ describe('AuthSigninService', () => {
         return foundUser;
       },
     }));
-    const query = jest.fn(() => ({ findOne }));
+    const forShare = jest.fn(async () => foundUser);
+    const query = jest.fn(() => ({ findOne, findById: () => ({ forShare }) }));
     const systemUserModel = { query } as any;
     const clsService = { set: jest.fn() } as any;
     const jwtService = {
@@ -241,11 +242,11 @@ describe('AuthSigninService', () => {
     });
   });
 
-  describe('signToken', () => {
-    it('embeds the user id as sub with issuer/audience claims', () => {
+  describe('issueToken', () => {
+    it('embeds the user id as sub with issuer/audience claims', async () => {
       const { service, jwtService } = createService();
 
-      service.signToken(user);
+      await service.issueToken(user);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
         { sub: String(userId), iat_ms: expect.any(Number) },
@@ -257,10 +258,10 @@ describe('AuthSigninService', () => {
       );
     });
 
-    it('extends the lifetime when rememberMe is set', () => {
+    it('extends the lifetime when rememberMe is set', async () => {
       const { service, jwtService } = createService();
 
-      service.signToken(user, true);
+      await service.issueToken(user, true);
 
       expect(jwtService.sign).toHaveBeenCalledWith(
         { sub: String(userId), iat_ms: expect.any(Number) },
@@ -276,6 +277,22 @@ describe('AuthSigninService', () => {
       await expect(
         service.issueSigninResponse({ ...user, active: 0 }, false, 'mfa'),
       ).rejects.toThrow(UserInactiveException);
+      expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('gives no token when the access was reset after the credentials', async () => {
+      const { service, eventEmitter, jwtService } = createService({
+        ...user,
+        tokensValidAfter: new Date(),
+      });
+      jest
+        .spyOn(service, 'resolveSigninTenant')
+        .mockResolvedValue({ id: 7 } as any);
+
+      await expect(service.issueSigninResponse(user)).rejects.toThrow(
+        UnauthorizedException,
+      );
       expect(eventEmitter.emitAsync).not.toHaveBeenCalled();
       expect(jwtService.sign).not.toHaveBeenCalled();
     });

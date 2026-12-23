@@ -223,7 +223,7 @@ export class WebAuthnController {
     @Param('id', ParseIntPipe) id: number,
     @Body() body: WebAuthnDeleteDto,
   ): Promise<{ accessToken?: string }> {
-    const { twoFactorTurnedOff } = await this.webAuthnService.deleteCredential(
+    const { login } = await this.webAuthnService.deleteCredential(
       this.userId,
       id,
       {
@@ -235,10 +235,9 @@ export class WebAuthnController {
       },
     );
     // Evenbooks M8a: minted after the revocation, so it stays valid.
-    const user = twoFactorTurnedOff
-      ? await this.authSignin?.getUserForToken(this.userId)
-      : undefined;
-    return user ? { accessToken: this.authSignin.signToken(user) } : {};
+    return login && this.authSignin
+      ? { accessToken: await this.authSignin.issueToken(login) }
+      : {};
   }
 
   @Post('/recovery-codes/start')
