@@ -7,6 +7,7 @@ import { getAbilityForRole } from '@/modules/Roles/TenantAbilities';
 import { RoleTransformer } from '@/modules/Roles/queries/RoleTransformer';
 import { effectiveRolePermissions } from './PredefinedRoles';
 import { collectRoutes, RouteInfo } from './RouteInventory';
+import { REVIEWED_FOR_READ_ONLY } from './RoutePermissions.allowList';
 
 const accountant = getAbilityForRole({ slug: 'accountant' });
 const readOnly = getAbilityForRole({ slug: 'read-only' });
@@ -25,88 +26,6 @@ const schemaPermissions = AbilitySchema.flatMap((s) =>
 );
 const routePermissions = routes.flatMap((r) => r.permissions);
 const distinct = (values: string[]) => [...new Set(values)].sort();
-
-/**
- * Changing routes without a declared permission that a read-only member can
- * reach, each reviewed. A new route of this kind fails the test below.
- */
-const REVIEWED_FOR_READ_ONLY: Record<string, string[]> = {
-  'Own sign-in, password, sessions and notifications': [
-    'POST /auth/signup/verify/resend',
-    'POST /auth/two-factor/setup',
-    'POST /auth/two-factor/setup/confirm',
-    'POST /auth/two-factor/recovery-codes',
-    'POST /auth/two-factor/disable',
-    'POST /auth/two-factor/webauthn/reauth/google/start',
-    'POST /auth/two-factor/webauthn/register/reauth/start',
-    'POST /auth/two-factor/webauthn/register/start',
-    'POST /auth/two-factor/webauthn/register/confirm',
-    'PATCH /auth/two-factor/webauthn/:id',
-    'POST /auth/two-factor/webauthn/:id/delete/start',
-    'POST /auth/two-factor/webauthn/:id/delete',
-    'POST /auth/two-factor/webauthn/recovery-codes/start',
-    'POST /auth/two-factor/webauthn/recovery-codes/confirm',
-    'POST /ob/auth/password',
-    'POST /ob/auth/sessions/revoke',
-    'POST /notifications/:id/read',
-    'POST /notifications/read-all',
-    'POST /notifications/:id/delete',
-  ],
-  'Own list of companies: the service requires the owner of that company': [
-    'POST /workspaces',
-    'DELETE /workspaces/:organizationId',
-    'PUT /workspaces/:organizationId/inactivate',
-    'PUT /workspaces/:organizationId/activate',
-    'PUT /workspaces/default',
-    'POST /invite/join/:token',
-  ],
-  'Refused once the company is set up': ['POST /organization/build'],
-  'Operator only (SystemAdminGuard)': [
-    'PUT /ob/system/company-creation',
-    'PUT /ob/system/app-name',
-    'PUT /ob/system/companies/:id/suspend',
-    'PUT /ob/system/companies/:id/reactivate',
-    'POST /ob/system/feedback/:id/resend',
-    'POST /ob/system/mail/test',
-  ],
-  'Own feedback and own assistant conversations; the tools only read': [
-    'POST /ob/feedback',
-    'POST /ai/chat',
-    'POST /ai/conversations',
-    'PATCH /ai/conversations/:id/messages/:messageId/feedback',
-    'DELETE /ai/conversations/:id',
-  ],
-  'Only reads: a report query, a preview or a rule test': [
-    'POST /ob/reports/custom/validate',
-    'POST /ob/reports/custom/run',
-    'POST /ob/form-styles/preview',
-    'POST /ob/bank-rules/test',
-  ],
-  'The handler checks a Create, Edit or Delete permission': [
-    'PUT /settings',
-    'PATCH /contacts/:id/activate',
-    'PATCH /contacts/:id/inactivate',
-    'POST /import/file',
-    'POST /import/:import_id/mapping',
-    'POST /import/:import_id/import',
-    'PUT /ob/custom-field-values/:entityType/:entityId',
-    'PUT /integrations/external-ids',
-    'DELETE /integrations/external-ids/:id',
-    'POST /ob/migration/qbo/:resource/dry-run',
-    'POST /ob/migration/qbo/:resource/commit',
-    'POST /ob/recurring-transactions',
-    'PUT /ob/recurring-transactions/:id',
-    'DELETE /ob/recurring-transactions/:id',
-    'POST /ob/recurring-transactions/:id/pause',
-    'POST /ob/recurring-transactions/:id/resume',
-    'POST /ob/recurring-transactions/:id/use',
-    'POST /ob/recurring-transactions/:id/run',
-    'PUT /ob/payment-details/:type/:id',
-    'POST /ob/tie-out/runs',
-    'PUT /ob/tie-out/runs/:id/mappings',
-    'DELETE /ob/tie-out/runs/:id',
-  ],
-};
 
 describe('Predefined roles', () => {
   it('no route declares a permission without the guard that checks it', () => {

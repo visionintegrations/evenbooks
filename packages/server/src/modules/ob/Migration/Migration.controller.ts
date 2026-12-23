@@ -184,7 +184,8 @@ export class ObMigrationController {
     @Req() req: AbilityRequest,
   ) {
     const resource = resourceOf(resourceParam);
-    assertCan(req, ['View'], resource);
+    // The first step of an import, so it needs what adding records needs.
+    assertCan(req, ['View', 'Create'], resource);
     const { buffer, options } = readInput(file, body, req.body);
     if (isTxnResource(resource)) {
       return this.txnImport.dryRun(resource, buffer, options);

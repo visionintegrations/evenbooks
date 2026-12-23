@@ -159,7 +159,7 @@ export const ROUTE_PERMISSION_ALLOW_LIST: RoutePermissionAllowListEntry[] = [
     ],
   ),
   ...entries(
-    'Migration import: the handler checks the create permission of the resource',
+    'Migration import: the handler checks View and Create of the resource, for a commit Create and Edit',
     [
       'POST /ob/migration/qbo/:resource/dry-run',
       'POST /ob/migration/qbo/:resource/commit',
@@ -224,3 +224,88 @@ export const RECOGNISED_ADMIN_GUARDS = ['MemberManagementGuard'];
  * routes are guarded.
  */
 export const PENDING_GUARD_ROUTES: RoutePermissionAllowListEntry[] = [];
+
+/**
+ * Changing routes without a declared permission that a read-only member can
+ * reach, each reviewed. PredefinedRoles.spec.ts fails on a new route of this
+ * kind; the ob-member-roles e2e calls the ones checked in the handler.
+ */
+export const CHECKED_IN_HANDLER =
+  'The handler checks a Create, Edit or Delete permission';
+export const REVIEWED_FOR_READ_ONLY: Record<string, string[]> = {
+  'Own sign-in, password, sessions and notifications': [
+    'POST /auth/signup/verify/resend',
+    'POST /auth/two-factor/setup',
+    'POST /auth/two-factor/setup/confirm',
+    'POST /auth/two-factor/recovery-codes',
+    'POST /auth/two-factor/disable',
+    'POST /auth/two-factor/webauthn/reauth/google/start',
+    'POST /auth/two-factor/webauthn/register/reauth/start',
+    'POST /auth/two-factor/webauthn/register/start',
+    'POST /auth/two-factor/webauthn/register/confirm',
+    'PATCH /auth/two-factor/webauthn/:id',
+    'POST /auth/two-factor/webauthn/:id/delete/start',
+    'POST /auth/two-factor/webauthn/:id/delete',
+    'POST /auth/two-factor/webauthn/recovery-codes/start',
+    'POST /auth/two-factor/webauthn/recovery-codes/confirm',
+    'POST /ob/auth/password',
+    'POST /ob/auth/sessions/revoke',
+    'POST /notifications/:id/read',
+    'POST /notifications/read-all',
+    'POST /notifications/:id/delete',
+  ],
+  'Own list of companies: the service requires the owner of that company': [
+    'POST /workspaces',
+    'DELETE /workspaces/:organizationId',
+    'PUT /workspaces/:organizationId/inactivate',
+    'PUT /workspaces/:organizationId/activate',
+    'PUT /workspaces/default',
+    'POST /invite/join/:token',
+  ],
+  'Refused once the company is set up': ['POST /organization/build'],
+  'Operator only (SystemAdminGuard)': [
+    'PUT /ob/system/company-creation',
+    'PUT /ob/system/app-name',
+    'PUT /ob/system/companies/:id/suspend',
+    'PUT /ob/system/companies/:id/reactivate',
+    'POST /ob/system/feedback/:id/resend',
+    'POST /ob/system/mail/test',
+  ],
+  'Own feedback and own assistant conversations; the tools only read': [
+    'POST /ob/feedback',
+    'POST /ai/chat',
+    'POST /ai/conversations',
+    'PATCH /ai/conversations/:id/messages/:messageId/feedback',
+    'DELETE /ai/conversations/:id',
+  ],
+  'Only reads: a report query, a preview or a rule test': [
+    'POST /ob/reports/custom/validate',
+    'POST /ob/reports/custom/run',
+    'POST /ob/form-styles/preview',
+    'POST /ob/bank-rules/test',
+  ],
+  [CHECKED_IN_HANDLER]: [
+    'PUT /settings',
+    'PATCH /contacts/:id/activate',
+    'PATCH /contacts/:id/inactivate',
+    'POST /import/file',
+    'POST /import/:import_id/mapping',
+    'POST /import/:import_id/import',
+    'PUT /ob/custom-field-values/:entityType/:entityId',
+    'PUT /integrations/external-ids',
+    'DELETE /integrations/external-ids/:id',
+    'POST /ob/migration/qbo/:resource/dry-run',
+    'POST /ob/migration/qbo/:resource/commit',
+    'POST /ob/recurring-transactions',
+    'PUT /ob/recurring-transactions/:id',
+    'DELETE /ob/recurring-transactions/:id',
+    'POST /ob/recurring-transactions/:id/pause',
+    'POST /ob/recurring-transactions/:id/resume',
+    'POST /ob/recurring-transactions/:id/use',
+    'POST /ob/recurring-transactions/:id/run',
+    'PUT /ob/payment-details/:type/:id',
+    'POST /ob/tie-out/runs',
+    'PUT /ob/tie-out/runs/:id/mappings',
+    'DELETE /ob/tie-out/runs/:id',
+  ],
+};

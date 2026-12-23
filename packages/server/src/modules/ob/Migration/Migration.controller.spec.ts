@@ -92,17 +92,19 @@ describe('ObMigrationController transaction imports (G38)', () => {
     ['vendor-credits', 'VendorCredit'],
   ] as const;
 
-  it('needs View of the type to dry run and Create and Edit to commit', async () => {
+  it('needs View and Create of the type to dry run and Create and Edit to commit', async () => {
     for (const [resource, subject] of cases) {
       const { controller, qboImport, txnImport } = makeController();
-      expect(() =>
-        controller.dryRun(resource, undefined, body, req([])),
-      ).toThrow(ForbiddenException);
+      for (const granted of [[], [`View:${subject}`], [`Create:${subject}`]]) {
+        expect(() =>
+          controller.dryRun(resource, undefined, body, req(granted)),
+        ).toThrow(ForbiddenException);
+      }
       await controller.dryRun(
         resource,
         undefined,
         body,
-        req([`View:${subject}`]),
+        req([`View:${subject}`, `Create:${subject}`]),
       );
       expect(txnImport.dryRun).toHaveBeenCalledTimes(1);
       for (const granted of [[`Create:${subject}`], [`Edit:${subject}`]]) {
@@ -138,14 +140,16 @@ describe('ObMigrationController list imports (G38 slice 2)', () => {
   it('checks the engine subject and routes to the list import', async () => {
     for (const [resource, subject] of cases) {
       const { controller, listImport, txnImport } = makeController();
-      expect(() =>
-        controller.dryRun(resource, undefined, body, req([])),
-      ).toThrow(ForbiddenException);
+      for (const granted of [[], [`View:${subject}`], [`Create:${subject}`]]) {
+        expect(() =>
+          controller.dryRun(resource, undefined, body, req(granted)),
+        ).toThrow(ForbiddenException);
+      }
       await controller.dryRun(
         resource,
         undefined,
         body,
-        req([`View:${subject}`]),
+        req([`View:${subject}`, `Create:${subject}`]),
       );
       expect(() =>
         controller.commit(
