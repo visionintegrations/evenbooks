@@ -535,6 +535,11 @@ describe('One company changing a member of two (e2e)', () => {
     expect(row(first).formatted_total_assets).toBe('-');
     expect(row(second).is_access_deactivated).toBe(false);
     expect(row(second).formatted_total_assets).not.toBe('-');
+
+    // Other specs share this company, which has one owner.
+    await knex()('user_tenants')
+      .where({ userId: person.userId, tenantId: first.tenantId })
+      .update({ role: 'member' });
   });
 
   it('a company can not undo what another one decided', async () => {

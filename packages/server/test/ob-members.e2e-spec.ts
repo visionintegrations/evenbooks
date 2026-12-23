@@ -600,13 +600,20 @@ describe('Invites from a second company (e2e)', () => {
 
 describe('Last active Admin (e2e, review fix C)', () => {
   // The owner is always an active Admin, so in a consistent company the rule
-  // can't trigger. Every other active Admin (the owner and the Admins earlier
-  // tests invited) is made inactive here, and restored, so the target becomes
-  // the last active one.
+  // can't trigger. Here nobody else counts as one, until restored: the Admins
+  // earlier tests invited are made inactive. The owner, who has to stay active
+  // to send the requests, loses the accept date instead.
   const setActive = async (ids: number[], active: boolean) =>
     inTenant(async () => {
       const users = app.get(TenantUser.name, { strict: false });
       await users().query().whereIn('id', ids).patch({ active });
+    });
+  const setAccepted = async (id: number, inviteAcceptedAt: any) =>
+    inTenant(async () => {
+      const users = app.get(TenantUser.name, { strict: false });
+      const { inviteAcceptedAt: before } = await users().query().findById(id);
+      await users().query().findById(id).patch({ inviteAcceptedAt });
+      return before;
     });
   const otherActiveAdminIds = async (exceptId: number) =>
     inTenant(async () => {
@@ -623,9 +630,12 @@ describe('Last active Admin (e2e, review fix C)', () => {
 
   it('refuses demoting, deactivating or deleting the last active Admin', async () => {
     const admin = await inviteMember('p5a-last-admin', ADMIN_ROLE_ID);
-    const others = await otherActiveAdminIds(admin.tenantUserId);
-    expect(others).toContain(await tenantUserIdOf(OWNER_EMAIL));
+    const ownerId = await tenantUserIdOf(OWNER_EMAIL);
+    const active = await otherActiveAdminIds(admin.tenantUserId);
+    expect(active).toContain(ownerId);
+    const others = active.filter((id) => id !== ownerId);
     await setActive(others, false);
+    const acceptedAt = await setAccepted(ownerId, null);
     try {
       const demote = await asOwner(http().put(`/users/${admin.tenantUserId}`))
         .send({
@@ -657,9 +667,10 @@ describe('Last active Admin (e2e, review fix C)', () => {
         })
         .expect(200);
     } finally {
+      await setAccepted(ownerId, acceptedAt);
       await setActive(others, true);
     }
-    // With the owner active again, another active Admin remains.
+    // With the owner counted again, another active Admin remains.
     await asOwner(http().delete(`/users/${admin.tenantUserId}`)).expect(200);
   });
 });

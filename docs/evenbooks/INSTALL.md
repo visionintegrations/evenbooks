@@ -115,9 +115,9 @@ Set after first run or when you need them:
   server refuses to start without it (`TWO_FACTOR_REQUIRE_ENCRYPTION_KEY=false` turns that into a warning). Back it
   up with your other secrets: losing it locks every two-step user out (only recovery codes still work). If users set
   up two-step before you set the key, set it and then move their secrets to it:
-  `docker compose exec server node packages/server/dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to only count). To rotate
-  the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new one, and run the same
-  command with `--old-key-env OLD_TWO_FACTOR_KEY`.
+  `docker compose exec server node packages/server/dist/cli.js ob:two-factor:reencrypt` (add `--dry-run` to
+  only count). To rotate the key later, put the old one in another variable, e.g. `OLD_TWO_FACTOR_KEY`, set the new
+  one, and run the same command with `--old-key-env OLD_TWO_FACTOR_KEY`.
 - `TAX_ID_ENCRYPTION_KEY` (`openssl rand -base64 32`): encrypts vendor tax IDs (EIN/SSN) for 1099 tracking. There
   is no fallback key: while it is empty the server refuses to store tax IDs (it never stores them in plain text), and
   the 1099 flag and reports still work with masked or missing IDs. Keep it out of git and back it up with your other
@@ -177,9 +177,10 @@ theirs. Whoever runs the server can solve it.
    invitation or on a message from an address you don't know.
 3. Then do one of these:
 
-   - **They can sign in, and all of it is theirs.** Mark the email as proven. Try it without `--apply` first: it shows what would change and
-     saves nothing. After that they sign in as usual and accept the invitation. Their password, sessions and two-step
-     sign-in stay as they are; password reset links they haven't used stop working.
+   - **They can sign in, and all of it is theirs.** Mark the email as proven. Try it without
+     `--apply` first: it shows what would change and saves nothing. After that they sign in as usual and accept the
+     invitation. Their password, sessions and two-step sign-in stay as they are; password reset links they haven't
+     used stop working.
 
      ```bash
      docker compose exec server node packages/server/dist/cli.js users:email-proof --email ann@example.com
