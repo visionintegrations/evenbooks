@@ -45,21 +45,24 @@ const rolesQ = (companyId: number) => ({
   ...fresh,
 });
 
-/** Runs one change. Either way the list is read again, so the page shows what is true now. */
+/**
+ * Runs one change. Either way the list is read again, so the page shows what is true now. After a success the
+ * dialog stays until the list is in, so focus returns to a button that is still there.
+ */
 function useChange(run: () => Promise<unknown>, done: () => void, failed?: (e: unknown) => void) {
   const client = useQueryClient();
   const refresh = () => {
-    void client.invalidateQueries({ queryKey: ['system', 'people'] });
     void client.invalidateQueries({ queryKey: ['system', 'companies'] });
+    return client.invalidateQueries({ queryKey: ['system', 'people'] });
   };
   return useMutation({
     mutationFn: run,
-    onSuccess: () => {
-      refresh();
+    onSuccess: async () => {
+      await refresh();
       done();
     },
     onError: (e) => {
-      refresh();
+      void refresh();
       failed?.(e);
     },
   });

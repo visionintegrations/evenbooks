@@ -1,5 +1,5 @@
 /** Everyone with a login, the companies they are in, and the system administrator's changes to both. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
@@ -71,10 +71,19 @@ function PeopleList({ people }: { people: Person[] }) {
     opener.current = document.activeElement as HTMLElement | null;
     setAction(next);
   };
-  const close = () => {
-    setAction(null);
-    setTimeout(() => (opener.current?.isConnected ? opener.current : searchBox.current)?.focus(), 0);
-  };
+  const close = () => setAction(null);
+  // Only once the dialog is gone: while it is up, it pulls focus back in. The timer runs after the
+  // dialog's own focus handling.
+  useEffect(() => {
+    if (action) return;
+    const timer = setTimeout(() => {
+      const from = opener.current;
+      if (!from) return;
+      opener.current = null;
+      (from.isConnected && !from.matches(':disabled') ? from : searchBox.current)?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [action]);
 
   const shown = filterPeople(people, search);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));

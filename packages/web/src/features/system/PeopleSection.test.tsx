@@ -395,3 +395,40 @@ describe('people logic', () => {
     ]);
   });
 });
+
+describe('People: focus after a change', () => {
+  it('goes to the search box when the button that opened the dialog leaves with the change', async () => {
+    let companies = [link(10, 'Birch Cafe')];
+    engine(() => [person(1, 'Ann', { companies })], {
+      'PUT /api/ob/system/people/1/companies/10/remove': () => {
+        companies = [];
+        return ok();
+      },
+    });
+    open();
+    const user = userEvent.setup();
+    await click('Remove Ann Doe from Birch Cafe');
+    await user.type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+    await user.click(submit('Remove from company'));
+    await waitFor(() => expect(screen.getByLabelText('Search by name or email')).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Remove Ann Doe from Birch Cafe' })).toBeNull();
+  });
+
+  it('stays on the button that took the opener’s place', async () => {
+    let active = true;
+    engine(() => [person(1, 'Ann', { active })], {
+      'PUT /api/ob/system/people/1/deactivate': () => {
+        active = false;
+        return ok();
+      },
+    });
+    open();
+    const user = userEvent.setup();
+    await click('Deactivate the login of Ann Doe');
+    await user.type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+    await user.click(submit('Deactivate login'));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Activate the login of Ann Doe' })).toHaveFocus(),
+    );
+  });
+});
