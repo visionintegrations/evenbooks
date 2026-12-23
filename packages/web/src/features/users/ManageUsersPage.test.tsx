@@ -153,4 +153,36 @@ describe('Manage users', () => {
     expect(within(pendingRow).getByText('Invitation sent')).toBeInTheDocument();
     expect(within(pendingRow).queryByText('Invitation expired')).toBeNull();
   });
+
+  it('shows how the user is after a delete that failed halfway', async () => {
+    let active = true;
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/dashboard/boot') return { body: { abilities: [{ subject: 'all', action: 'manage' }] } };
+      if (p === '/api/auth/account')
+        return { body: { id: 10, first_name: 'Pat', last_name: 'X', email: 'me@example.test' } };
+      if (p === '/api/users') return { body: [USERS[0], { ...USERS[1], active }] };
+      if (p === '/api/roles') return { body: [] };
+      if (p === '/api/ob/users/security') return { body: { users: [] } };
+      if (p === '/api/users/2' && req.method === 'DELETE') {
+        active = false;
+        return { status: 500, body: { message: 'Internal server error' } };
+      }
+      return undefined;
+    });
+    renderRoute(ManageUsersPage, { routePath: '/settings/users' });
+    const pat2 = await screen.findByTestId('user-row-pat2@example.test');
+    expect(within(pat2).getByText('Active')).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(within(pat2).getByRole('button', { name: 'More actions for Pat Member2' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete user' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Delete user' }));
+
+    expect(await within(pat2).findByText('Inactive')).toBeInTheDocument();
+    // The dialog stays, with the reason, to try again.
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Delete user' })).toBeEnabled();
+  });
 });
