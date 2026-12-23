@@ -5,9 +5,9 @@
  * model. `sds()` returns the engine source for signed-in sessions; in sample sessions the modules report as not
  * installed, so the menus hide them, and any call fails with a clear message.
  */
-import { getSession } from '@/lib/auth/session';
 import { ApiError } from '@/lib/api/errors';
 import type { Cents } from '@/lib/money';
+import { isSampleData } from './source';
 import type { InvoiceLineInput } from './types';
 import { engineSalesDocs } from './engine/sales-docs';
 
@@ -250,5 +250,5 @@ const sampleSalesDocs: SalesDocsSource = new Proxy({} as SalesDocsSource, {
 });
 
 export function sds(): SalesDocsSource {
-  return getSession()?.mode === 'api' ? engineSalesDocs : sampleSalesDocs;
+  return isSampleData() ? sampleSalesDocs : engineSalesDocs;
 }

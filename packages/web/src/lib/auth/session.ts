@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { clearClassicCookies, writeClassicCookies } from './classic-cookies';
+import { takeSigninNotice } from './two-step';
 
 /**
  * The signed-in session.
@@ -44,13 +45,15 @@ export const PASSWORD_CHANGED_KEY = 'evenbooks.password-changed';
 export const PENDING_COMPANY_KEY = 'evenbooks.pendingCompanyName';
 const listeners = new Set<() => void>();
 let cached: Session | null | undefined;
+let endedByEngine = false;
 
 function read(): Session | null {
   if (cached !== undefined) return cached;
   try {
     const raw = localStorage.getItem(KEY);
     const parsed = raw ? (JSON.parse(raw) as Session) : null;
-    cached = parsed && parsed.token && parsed.organizationId ? parsed : null;
+    const known = parsed?.mode === 'api' || parsed?.mode === 'demo';
+    cached = parsed && known && parsed.token && parsed.organizationId ? parsed : null;
   } catch {
     cached = null;
   }
@@ -61,9 +64,10 @@ export function getSession(): Session | null {
   return read();
 }
 
-export function setSession(session: Session | null): void {
+export function setSession(session: Session | null, opts: { endedByEngine?: boolean } = {}): void {
   const previous = read();
   cached = session;
+  endedByEngine = session === null && opts.endedByEngine === true;
   try {
     if (session) localStorage.setItem(KEY, JSON.stringify(session));
     else localStorage.removeItem(KEY);
@@ -72,6 +76,8 @@ export function setSession(session: Session | null): void {
   }
   if (session) writeClassicCookies(session);
   else clearClassicCookies();
+  // Why the last session ended no longer matters once signed in again.
+  if (session && !previous) takeSigninNotice();
   // Sign-out, or signing in as someone else, must not leave the last person's pending company name behind.
   const otherUser =
     session !== null &&
@@ -103,8 +109,14 @@ export function setSession(session: Session | null): void {
   if (current) writeClassicCookies(current);
 }
 
-export function signOut(): void {
-  setSession(null);
+/** Sign out. `endedByEngine`: the engine stopped accepting the session, the user did not ask for it. */
+export function signOut(opts: { endedByEngine?: boolean } = {}): void {
+  setSession(null, opts);
+}
+
+/** True when signed out because the engine ended the session, so signing in should return to the same page. */
+export function sessionEndedByEngine(): boolean {
+  return endedByEngine;
 }
 
 /** Listen for sign-in / sign-out. Returns an unsubscribe function. */

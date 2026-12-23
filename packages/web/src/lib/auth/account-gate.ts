@@ -11,7 +11,8 @@
 import { redirect } from '@tanstack/react-router';
 import { currentOrganization, getAccount } from '@/data/engine/onboarding';
 import { ApiError } from '@/lib/api/errors';
-import { getSession, signOut, subscribeSession, type Session } from './session';
+import { endSession } from './end-session';
+import { getSession, subscribeSession, type Session } from './session';
 
 export type AccountStatus = 'ready' | 'verify-email' | 'setup';
 
@@ -54,7 +55,7 @@ export async function accountStatus(): Promise<AccountStatus> {
         return status;
       })
       .catch((e: unknown) => {
-        if (e instanceof ApiError && e.status === 401) signOut();
+        if (e instanceof ApiError && e.status === 401) endSession();
         throw e;
       })
       .finally(() => {
@@ -68,14 +69,14 @@ export async function accountStatus(): Promise<AccountStatus> {
 /**
  * Route guard for the app and form layouts (after `requireSession`). Redirects to `/verify-email` or `/setup`
  * when the account is not ready. If the engine can't be reached the route loads anyway: its own error states
- * apply, and the gate checks again on the next navigation.
+ * apply, and the gate checks again on the next navigation. `returnTo` is where a new sign-in goes back to.
  */
-export async function requireReadyAccount(): Promise<void> {
+export async function requireReadyAccount(returnTo?: string): Promise<void> {
   let status: AccountStatus;
   try {
     status = await accountStatus();
   } catch {
-    if (!getSession()) throw redirect({ to: '/login' });
+    if (!getSession()) throw redirect({ to: '/login', search: returnTo ? { redirect: returnTo } : {} });
     return;
   }
   if (status === 'verify-email') throw redirect({ to: '/verify-email' });

@@ -64,6 +64,7 @@ const pending = (purpose: 'verify' | 'setup' = 'verify') =>
 const session = { access_token: 'tok', organization_id: 'org', tenant_id: 1, user_id: 2 };
 
 describe('sign-in second step (M8b)', () => {
+  beforeEach(() => setSession(null)); // a signed-out page
   afterEach(() => {
     vi.unstubAllGlobals();
     setSession(null);

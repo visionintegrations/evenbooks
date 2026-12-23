@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -50,6 +50,7 @@ const expectNoSecretsInHistory = (router: ReturnType<typeof renderAt>) => {
 };
 
 describe('<GoogleCallbackPage /> (G37)', () => {
+  beforeEach(() => setSession(null)); // a signed-out page
   afterEach(() => {
     vi.unstubAllGlobals();
     setSession(null);

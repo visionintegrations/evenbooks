@@ -428,9 +428,9 @@ export interface DataSource {
   paymentFxPreview(req: FxPaymentPreviewRequest): Promise<FxPaymentPreview>;
 }
 
-/** True when the screens read sample data (demo session or signed out). */
+/** True when the screens read sample data: only in a demo session, never when signed out. */
 export function isSampleData(): boolean {
-  return getSession()?.mode !== 'api';
+  return getSession()?.mode === 'demo';
 }
 
 export function ds(): DataSource {

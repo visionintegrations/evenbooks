@@ -1,7 +1,8 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from '@bigcapital/sdk-ts/schema';
-import { getSession, signOut } from '@/lib/auth/session';
-import { NOTICES, setSigninNotice } from '@/lib/auth/two-step';
+import { endSession } from '@/lib/auth/end-session';
+import { getSession } from '@/lib/auth/session';
+import { NOTICES } from '@/lib/auth/two-step';
 
 /**
  * Typed engine API client. Paths and bodies are checked against the OpenAPI spec generated from the
@@ -40,15 +41,12 @@ const authMiddleware: Middleware = {
     // now requires two-step ends this session wherever it happens; the sign-in page says why.
     const code = await errorCode(response);
     if (code === 'SESSION_REVOKED' || code === 'TWO_FACTOR_SETUP_REQUIRED') {
-      if (getSession()?.mode === 'api') {
-        setSigninNotice(code === 'SESSION_REVOKED' ? NOTICES.revoked : NOTICES.setupRequired);
-        signOut();
-      }
+      endSession(code === 'SESSION_REVOKED' ? NOTICES.revoked : NOTICES.setupRequired);
       return response;
     }
-    // Any other 401 outside the auth routes (an expired token) signs the user out; the route guard then sends
-    // them to /login. Auth routes answer 401 for a wrong code or an expired sign-in, which is not a sign-out.
-    if (!new URL(request.url).pathname.startsWith('/api/auth/')) signOut();
+    // Any other 401 outside the auth routes (an expired token) ends the session; `RequireSession` then
+    // opens /login. Auth routes answer 401 for a wrong code or an expired sign-in, which is not a sign-out.
+    if (!new URL(request.url).pathname.startsWith('/api/auth/')) endSession();
     return response;
   },
 };

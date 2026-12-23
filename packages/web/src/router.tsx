@@ -98,7 +98,7 @@ const requireSession = ({ location }: { location: { href: string } }) => {
  */
 const requireReadySession = async (ctx: { location: { href: string } }) => {
   requireSession(ctx);
-  await requireReadyAccount();
+  await requireReadyAccount(ctx.location.href);
 };
 
 const appLayout = createRoute({

@@ -46,12 +46,12 @@ describe('api client sign-out rules (M8b)', () => {
     expect(getSession()?.token).toBe('tok');
   });
 
-  it('still signs out on a plain 401 outside the auth routes', async () => {
+  it('signs out as expired on a plain 401 outside the auth routes', async () => {
     signedIn();
     vi.stubGlobal('fetch', answer401({ message: 'Unauthorized' }));
     await untypedGet('/api/ob/users/security');
     expect(getSession()).toBeNull();
-    expect(takeSigninNotice()).toBeNull();
+    expect(takeSigninNotice()).toBe(NOTICES.sessionExpired);
   });
 
   it('keeps the session when a 401 answers a request sent with an older token', async () => {

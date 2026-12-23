@@ -8,6 +8,7 @@ import { TopBar } from './TopBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { HelpPanel } from './HelpPanel';
 import { useShell } from './shell-state';
+import { RequireSession } from './RequireSession';
 import { SuspendedGate } from './SuspendedGate';
 
 /** Global navigation shortcuts (spec 9.1). Form-scoped ones are registered by the forms. */
@@ -33,9 +34,11 @@ export function useGlobalShortcuts() {
 /** Authenticated layout: sidebar + top bar + routed page. */
 export function AppShell() {
   return (
-    <SuspendedGate>
-      <Shell />
-    </SuspendedGate>
+    <RequireSession>
+      <SuspendedGate>
+        <Shell />
+      </SuspendedGate>
+    </RequireSession>
   );
 }
 
@@ -80,9 +83,11 @@ function Shell() {
 /** Full-screen layout for transaction forms (they slide over the app in QBO). Shortcuts still work. */
 export function FormLayout() {
   return (
-    <SuspendedGate>
-      <FormFrame />
-    </SuspendedGate>
+    <RequireSession>
+      <SuspendedGate>
+        <FormFrame />
+      </SuspendedGate>
+    </RequireSession>
   );
 }
 

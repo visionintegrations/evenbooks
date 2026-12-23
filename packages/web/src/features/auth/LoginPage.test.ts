@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loginSchema } from './LoginPage';
 import { signin, SigninError } from '@/lib/auth/signin';
 import { getSession, setSession } from '@/lib/auth/session';
 
 describe('login', () => {
+  beforeEach(() => setSession(null)); // a signed-out page
   afterEach(() => {
     vi.unstubAllGlobals();
     setSession(null);

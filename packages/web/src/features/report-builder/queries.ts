@@ -1,12 +1,11 @@
 /** Data seam of the report builder: the engine for signed-in sessions, the in-memory sample otherwise. */
 import { queryOptions } from '@tanstack/react-query';
-import { getSession } from '@/lib/auth/session';
+import { isSampleData } from '@/data/source';
 import { reportBuilderEngine } from './engine';
 import { reportBuilderSample } from './mocks';
 import type { ReportBuilderSource, ReportSpec, Source } from './types';
 
-export const rbs = (): ReportBuilderSource =>
-  getSession()?.mode === 'api' ? reportBuilderEngine : reportBuilderSample;
+export const rbs = (): ReportBuilderSource => (isSampleData() ? reportBuilderSample : reportBuilderEngine);
 
 export const RB_KEY = ['report-builder'] as const;
 

@@ -1,12 +1,12 @@
 /** Data seam of report schedules: the engine for signed-in sessions, the in-memory sample otherwise. */
 import { queryOptions } from '@tanstack/react-query';
-import { getSession } from '@/lib/auth/session';
+import { isSampleData } from '@/data/source';
 import { reportSchedulesEngine } from './engine';
 import { reportSchedulesSample } from './mocks';
 import type { ReportSchedulesSource } from './types';
 
 export const rss = (): ReportSchedulesSource =>
-  getSession()?.mode === 'api' ? reportSchedulesEngine : reportSchedulesSample;
+  isSampleData() ? reportSchedulesSample : reportSchedulesEngine;
 
 export const RS_KEY = ['report-schedules'] as const;
 

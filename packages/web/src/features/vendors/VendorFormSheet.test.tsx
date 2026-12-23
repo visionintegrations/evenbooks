@@ -19,6 +19,7 @@ const saveVendor = vi.fn<(id: string | null, input: VendorInput) => Promise<{ id
 vi.mock('@/data/source', async () => {
   const { mockSource } = await import('@/mocks/api');
   return {
+    isSampleData: () => true,
     ds: () => ({
       ...mockSource,
       saveVendor: (id: string | null, input: VendorInput) => saveVendor(id, input),
