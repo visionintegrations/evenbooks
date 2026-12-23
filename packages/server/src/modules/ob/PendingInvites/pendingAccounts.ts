@@ -53,3 +53,30 @@ export const moveOtherInvites = async (
       .patch({ userId: accounts.get(key) });
   }
 };
+
+/**
+ * Of accounts that are in no company any more, the ones to delete. One that the
+ * system admin deactivated is kept: its email could otherwise be used for a new
+ * account. It has an accept date from now on, so it is not a pending invitation.
+ *
+ * The caller holds the lock on the accounts.
+ */
+export const withoutDeactivated = async (
+  userIds: number[],
+  trx: Knex.Transaction,
+): Promise<number[]> => {
+  if (!userIds.length) return [];
+  const rows = await SystemUser.query(trx)
+    .select('id')
+    .whereIn('id', userIds)
+    .whereNotNull('deactivatedByOperatorAt')
+    .forUpdate();
+  const kept = rows.map(({ id }) => Number(id));
+  if (!kept.length) return userIds;
+
+  await SystemUser.query(trx)
+    .whereIn('id', kept)
+    .whereNull('inviteAcceptedAt')
+    .patch({ inviteAcceptedAt: new Date() } as any);
+  return userIds.filter((id) => !kept.includes(Number(id)));
+};

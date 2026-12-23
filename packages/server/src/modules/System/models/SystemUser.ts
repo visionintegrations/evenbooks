@@ -18,6 +18,8 @@ export class SystemUser extends BaseModel {
   public tokensValidAfter?: Date | null;
   /** Evenbooks: when the owner last proved that they read this email. */
   public emailProvenAt?: Date | null;
+  /** Evenbooks: when the system admin closed the login; only they open it. */
+  public deactivatedByOperatorAt?: Date | null;
 
   static get tableName() {
     return 'users';

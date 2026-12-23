@@ -49,7 +49,8 @@ export class SystemPeopleWritesService {
     private readonly apiKeyModel: typeof ApiKeyModel,
   ) {}
 
-  /** Closes the login everywhere and ends its sessions and API keys. */
+  /** Closes the login everywhere and ends its sessions and API keys. A company
+   * can't undo it. */
   async deactivate(
     actor: SystemAdminActor,
     personId: string,
@@ -76,7 +77,7 @@ export class SystemPeopleWritesService {
         await this.systemUserModel
           .query(trx)
           .where('id', person.id)
-          .patch({ active: false });
+          .patch({ active: false, deactivatedByOperatorAt: new Date() });
         await revokeUserTokens(this.systemUserModel, person.id, trx);
         await revokeUserApiKeys(this.apiKeyModel, person.id, trx);
         return { id: Number(person.id), companies };
@@ -102,7 +103,7 @@ export class SystemPeopleWritesService {
         await this.systemUserModel
           .query(trx)
           .where('id', person.id)
-          .patch({ active: true });
+          .patch({ active: true, deactivatedByOperatorAt: null });
         return Number(person.id);
       },
       SYSTEM_ONLY,

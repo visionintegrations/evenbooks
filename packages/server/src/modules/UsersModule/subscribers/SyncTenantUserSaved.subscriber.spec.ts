@@ -63,7 +63,7 @@ describe('SyncTenantUserMutateSubscriber', () => {
       expect(membershipQuery.where).toHaveBeenCalledWith({
         userId: systemUserId,
       });
-      expect(systemUserQuery.where).toHaveBeenCalledWith('id', systemUserId);
+      expect(systemUserQuery.where).toHaveBeenCalledWith({ id: systemUserId });
       expect(systemUserQuery.patch).toHaveBeenCalledWith({
         firstName: 'New',
         lastName: 'Name',
@@ -135,8 +135,9 @@ describe('SyncTenantUserMutateSubscriber', () => {
       await subscriber.syncSystemUserOnceActivated(payload);
       expect(systemUserQuery.patch).toHaveBeenLastCalledWith({ active: true });
       expect(systemUserQuery.where.mock.calls).toEqual([
-        ['id', systemUserId],
-        ['id', systemUserId],
+        [{ id: systemUserId }],
+        // Not one that the system admin deactivated.
+        [{ id: systemUserId, deactivatedByOperatorAt: null }],
       ]);
       expect(inviteAccounts.remove).not.toHaveBeenCalled();
     });

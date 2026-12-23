@@ -10,6 +10,8 @@ It has these calls:
 - `GET` and `PUT /api/ob/system/company-creation`: whether new companies can be created (see below).
 - `GET` and `PUT /api/ob/system/app-name`: the program display name (see "Program name" below).
 - `PUT /api/ob/system/companies/:id/suspend` and `/reactivate`: stop and restore access to one company (see below).
+- `GET /api/ob/system/people` and the changes under it: every login, its companies and whether it can sign in (see "People"
+  below).
 - `GET /api/ob/system/feedback` and `POST /api/ob/system/feedback/:id/resend`: the messages users sent, and sending one
   to GitHub again (see below).
 - `GET /api/ob/system/mail` and `POST /api/ob/system/mail/test`: how email is set up, the last failures, and a test
@@ -160,6 +162,28 @@ in the system database, never its books, and a plan must stay correct during a s
 
 Stripe's `account.updated` is not held either. It only reports whether a connected Stripe account can take card
 payments: it is about the connection, not about a payment, and posts nothing to the books.
+
+## People
+
+`GET /api/ob/system/people` lists every login with its companies, its role in each and its default company. Somebody who was
+only invited is not in it. `member_state` is `unknown` when the company is not set up, is being deleted or cannot be read.
+`GET /api/ob/system/companies/:id/roles` lists the roles of one company.
+
+Every change takes an optional `reason`, answers `{ "person": ... }`, is recorded and is safe to repeat:
+
+- `PUT /api/ob/system/people/:id/deactivate` with `{ "confirm": "their email" }` closes the login in all companies at once. It
+  ends their sessions, API keys and live dashboards. You cannot deactivate yourself, nor the only Admin of a company who can
+  sign in (`LAST_ADMIN_REQUIRED`). When a company's database cannot be read, the answer is `COMPANY_NOT_READABLE`.
+- `PUT /api/ob/system/people/:id/activate` opens it again. Old sessions and API keys stay ended.
+- `PUT /api/ob/system/people/:id/default-company` with `{ "company_id": 12 }` sets where they start after signing in, or
+  `null` clears it. The company must be set up, not closed or suspended, and have them as an active member; otherwise the
+  answer is `COMPANY_NOT_USABLE`. The same rule holds when they choose their own default.
+
+A company cannot open a login that you deactivated. Such a login is also kept when its last company removes the person or is
+deleted, so its email cannot be used for a new account.
+
+A company that demotes, deactivates or removes an Admin must keep another one who can sign in. That is checked under the same
+lock as your changes, so two changes at once cannot leave a company without one.
 
 ## Feedback
 

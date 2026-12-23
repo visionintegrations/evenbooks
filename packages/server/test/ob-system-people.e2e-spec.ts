@@ -382,6 +382,35 @@ describe('System admin: people across companies (e2e)', () => {
     await items().expect(401);
   });
 
+  it('keeps a company from opening a login that the admin deactivated', async () => {
+    const someone = await person([first]);
+    const url = `/api/users/${someone.memberIds[0]}`;
+    await deactivate(someone).expect(200);
+    await as(owner, first, http().put(`${url}/inactivate`)).expect(200);
+    await as(owner, first, http().put(`${url}/activate`)).expect(200);
+    expect((await signinAs(someone.email)).status).toBeGreaterThanOrEqual(400);
+    expect((await loginOf(someone)).active).toBe(0);
+
+    // Nor by removing and inviting them again.
+    await as(owner, first, http().delete(url)).expect(200);
+    const { token } = await invite(first, someone.email, 'staff');
+    const accepted = await http()
+      .post(`/api/invite/accept/${token}`)
+      .send({ firstName: 'New', lastName: 'Person', password: PASSWORD });
+    expect(accepted.status).toBeGreaterThanOrEqual(400);
+    expect(await knex('users').where({ email: someone.email })).toMatchObject([
+      { id: someone.id, active: 0 },
+    ]);
+    expect((await signinAs(someone.email)).status).toBeGreaterThanOrEqual(400);
+
+    // The admin still can.
+    await activate(someone).expect(200);
+    expect(await loginOf(someone)).toMatchObject({
+      active: 1,
+      deactivatedByOperatorAt: null,
+    });
+  });
+
   it('refuses your own login and one that does not exist', async () => {
     expect(result(await deactivate(admin))).toEqual([
       409,
@@ -410,6 +439,41 @@ describe('System admin: people across companies (e2e)', () => {
     });
     expect((await loginOf(owner)).active).toBe(1);
   });
+
+  it.each(['demote', 'inactivate', 'delete'])(
+    'keeps an admin when a company (%s) and the system admin act at once',
+    async (action) => {
+      const other = await person([first], 'admin');
+      const url = `/api/users/${other.memberIds[0]}`;
+      const change = {
+        demote: () =>
+          http().put(url).send({
+            firstName: 'New',
+            lastName: 'Person',
+            email: other.email,
+            roleId: first.roles.staff,
+          }),
+        inactivate: () => http().put(`${url}/inactivate`),
+        delete: () => http().delete(url),
+      }[action]!;
+
+      // The system admin's side, held open after it took the company's lock.
+      const trx = await knex.transaction();
+      let pending: Promise<request.Response>;
+      try {
+        await trx('tenants').where({ id: first.tenantId }).forUpdate();
+        await trx('users').where({ id: owner.id }).update({ active: false });
+        pending = as(owner, first, change()).then((res) => res);
+        await sleep(1500);
+        await trx.commit();
+        expect(result(await pending)).toEqual([400, 'LAST_ADMIN_REQUIRED']);
+      } finally {
+        if (!trx.isCompleted()) await trx.rollback();
+        await knex('users').where({ id: owner.id }).update({ active: true });
+      }
+      await as(owner, first, change()).expect(200);
+    },
+  );
 
   describe('the default company', () => {
     it('is where they start, until it is cleared', async () => {
