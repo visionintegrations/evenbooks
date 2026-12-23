@@ -1,10 +1,9 @@
 import { EventEmitter2, EventEmitterModule } from '@nestjs/event-emitter';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ClsService } from 'nestjs-cls';
 import type Stripe from 'stripe';
 import { events } from '@/common/events/events';
-import { SystemUser } from '@/modules/System/models/SystemUser';
+import { ActingUserService } from '@/modules/ob/ActingUser/ActingUser.service';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { CreatePaymentReceiveStripePayment } from '../CreatePaymentReceivedStripePayment';
 import { HeldWebhooksService } from '@/modules/ob/TenantSuspension/HeldWebhooks.service';
@@ -14,6 +13,7 @@ import { StripeWebhooksSubscriber } from './StripeWebhooksSubscriber';
 describe('Stripe invoice payment checkout webhook', () => {
   const createPaymentReceived = jest.fn();
   const hold = jest.fn();
+  const actAs = jest.fn();
   const findTenant = jest.fn();
   const checkoutSession = {
     id: 'cs_invoice',
@@ -28,12 +28,8 @@ describe('Stripe invoice payment checkout webhook', () => {
   beforeEach(async () => {
     createPaymentReceived.mockReset();
     hold.mockReset().mockResolvedValue(false);
+    actAs.mockReset().mockResolvedValue(undefined);
     findTenant.mockReset().mockResolvedValue({ id: 13, organizationId: 'org' });
-    const userQuery = {
-      findOne: jest.fn().mockReturnThis(),
-      modify: jest.fn().mockReturnThis(),
-      throwIfNotFound: jest.fn().mockResolvedValue({ id: 7 }),
-    };
 
     module = await Test.createTestingModule({
       imports: [EventEmitterModule.forRoot()],
@@ -43,8 +39,7 @@ describe('Stripe invoice payment checkout webhook', () => {
           provide: CreatePaymentReceiveStripePayment,
           useValue: { createPaymentReceived },
         },
-        { provide: ClsService, useValue: { set: jest.fn() } },
-        { provide: SystemUser.name, useValue: { query: () => userQuery } },
+        { provide: ActingUserService, useValue: { actAs } },
         {
           provide: TenantModel.name,
           useValue: { query: () => ({ findOne: findTenant }) },
@@ -73,6 +68,7 @@ describe('Stripe invoice payment checkout webhook', () => {
   it('passes provider identifiers to the payment write', async () => {
     await emitCheckout(checkoutSession);
 
+    expect(actAs).toHaveBeenCalledWith({ id: 13, organizationId: 'org' });
     expect(createPaymentReceived).toHaveBeenCalledWith({
       saleInvoiceId: 42,
       paidAmount: 12.5,

@@ -11,8 +11,7 @@ import { TrackingCategoriesModule } from '@/modules/TrackingCategories/TrackingC
 import { BranchesModule } from '@/modules/Branches/Branches.module';
 import { AutoIncrementOrdersModule } from '@/modules/AutoIncrementOrders/AutoIncrementOrders.module';
 import { FeaturesModule } from '@/modules/Features/Features.module';
-import { InjectSystemModel } from '@/modules/System/SystemModels/SystemModels.module';
-import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { ObActingUserModule } from '@/modules/ob/ActingUser/ActingUser.module';
 import { RecurringJournal } from './models/RecurringJournal';
 import { RecurringJournalEntry } from './models/RecurringJournalEntry';
 import { RecurringJournalEntryTrackingCategory } from './models/RecurringJournalEntryTrackingCategory';
@@ -48,6 +47,7 @@ const models = [
     ...models,
     TenancyModule,
     TenancyDatabaseModule,
+    ObActingUserModule,
     DynamicListModule,
     ManualJournalsModule,
     TrackingCategoriesModule,
@@ -62,7 +62,6 @@ const models = [
   ],
   controllers: [RecurringJournalsController],
   providers: [
-    InjectSystemModel(UserTenant),
     RecurringJournalValidators,
     RecurringJournalDTOTransformer,
     CreateRecurringJournal,

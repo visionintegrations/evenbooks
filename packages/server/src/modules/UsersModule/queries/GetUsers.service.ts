@@ -1,3 +1,4 @@
+import { InviteExpiryService } from '@/modules/ob/PendingInvites/InviteExpiry.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { TenantUser } from '@/modules/Tenancy/TenancyModels/models/TenantUser.model';
 import { TransformerInjectable } from '@/modules/Transformer/TransformerInjectable.service';
@@ -9,6 +10,7 @@ export class GetUsersService {
     @Inject(TenantUser.name)
     private readonly tenantUserModel: TenantModelProxy<typeof TenantUser>,
     private readonly transformerInjectable: TransformerInjectable,
+    private readonly inviteExpiry: InviteExpiryService,
   ) {}
 
   /**
@@ -17,6 +19,8 @@ export class GetUsersService {
    */
   public async getUsers() {
     const users = await this.tenantUserModel().query().withGraphFetched('role');
+
+    await this.inviteExpiry.flag(users);
 
     return this.transformerInjectable.transform(users, new UserTransformer());
   }

@@ -278,6 +278,15 @@ describe('mappers', () => {
     expect(mapTeamUser({ id: 1, email: 'a@example.test' }).status).toBe('invited');
   });
 
+  it('reads a pending invitation whose link has run out as expired, never an accepted one', () => {
+    const pendingUser = { id: 1, email: 'a@example.test', isInviteAccepted: false };
+    expect(mapTeamUser({ ...pendingUser, isInviteExpired: true }).status).toBe('invite-expired');
+    expect(mapTeamUser({ ...pendingUser, isInviteExpired: false }).status).toBe('invited');
+    expect(
+      mapTeamUser({ id: 1, email: 'a@example.test', isInviteAccepted: true, isInviteExpired: true }).status,
+    ).toBe('active');
+  });
+
   it('names subjects by their engine key and tidies translated ability labels', () => {
     expect(
       mapSchema([

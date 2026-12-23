@@ -80,6 +80,9 @@ describe('Google error wording', () => {
     );
     expect(googleErrorMessage('no_active_workspace')).toBe('This account is not part of a company yet.');
     expect(googleErrorMessage('access_denied')).toBe('Google sign-in was cancelled.');
+    expect(googleErrorMessage('invitation_pending')).toBe(
+      'You have an invitation waiting. Open the link in your invitation email to join. If it has expired, ask the person who invited you to send a new one.',
+    );
     expect(googleErrorMessage('google_auth_failed')).toBe(
       'Google sign-in did not work. Try again or use your password.',
     );

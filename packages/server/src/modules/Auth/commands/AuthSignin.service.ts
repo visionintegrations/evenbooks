@@ -3,6 +3,7 @@ import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { ModelObject } from 'objection';
@@ -62,6 +63,7 @@ export class AuthSigninService {
       user = await this.systemUserModel
         .query()
         .findOne({ email })
+        .modify(withoutPendingInvites)
         .throwIfNotFound();
     } catch (_err) {
       await this.emitSigninFailed({ email, reason: 'credentials' });

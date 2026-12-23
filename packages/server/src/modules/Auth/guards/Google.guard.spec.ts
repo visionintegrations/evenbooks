@@ -1,3 +1,4 @@
+import { InvitationPendingException } from '../exceptions/InvitationPending.exception';
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -75,6 +76,20 @@ describe('GoogleAuthGuard', () => {
 
     expect(response.redirect).toHaveBeenCalledWith(
       'http://localhost:4000/auth/login?error=account_inactive',
+    );
+  });
+
+  it('reports an unaccepted invitation with its own code', () => {
+    const { context, response } = createContext();
+
+    createGuard().handleRequest(
+      new InvitationPendingException(),
+      null,
+      null,
+      context,
+    );
+    expect(response.redirect).toHaveBeenCalledWith(
+      'http://localhost:4000/auth/login?error=invitation_pending',
     );
   });
 

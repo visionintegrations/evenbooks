@@ -112,6 +112,8 @@ const GOOGLE_ERROR_TEXT: Record<string, string> = {
   account_inactive: 'This account is turned off. Ask your company admin.',
   no_active_workspace: 'This account is not part of a company yet.',
   access_denied: 'Google sign-in was cancelled.',
+  invitation_pending:
+    'You have an invitation waiting. Open the link in your invitation email to join. If it has expired, ask the person who invited you to send a new one.',
   [NOT_STARTED_ERROR]: 'Sign-in could not be completed. Start again.',
 };
 const GENERIC_TEXT = 'Google sign-in did not work. Try again or use your password.';

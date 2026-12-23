@@ -9,6 +9,7 @@ import { PaymentLink } from '@/modules/PaymentLinks/models/PaymentLink';
 import { PaymentsReceivedModule } from '@/modules/PaymentReceived/PaymentsReceived.module';
 import { AuditLogsModule } from '@/modules/EE/AuditLogs/AuditLogs.module';
 import { SettingsModule } from '@/modules/Settings/Settings.module';
+import { ObActingUserModule } from '../ActingUser/ActingUser.module';
 import { ObBankDepositsModule } from '../BankDeposits/BankDeposits.module';
 import { ObVoidModule } from '../Void/Void.module';
 import { ObPaymentIntent } from './models/ObPaymentIntent.model';
@@ -55,6 +56,7 @@ const models = [
   imports: [
     TenancyModule,
     ObTenantSuspensionModule,
+    ObActingUserModule,
     SettingsModule,
     LedgerModule,
     AuditLogsModule,

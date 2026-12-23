@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { resetAbilities } from '@/data/engine/abilities';
 import { setSession } from '@/lib/auth/session';
 import { renderRoute } from '@/test/render-route';
@@ -115,5 +116,41 @@ describe('Manage users', () => {
     expect(screen.getByRole('tab', { name: 'Roles' })).toBeInTheDocument();
     const pat2 = screen.getByTestId('user-row-pat2@example.test');
     expect(within(pat2).getByText('Off')).toBeInTheDocument();
+  });
+
+  it('shows an expired invitation as its own status, and Invited again after a resend', async () => {
+    let expired = true;
+    stubEngine((req) => {
+      const p = path(req);
+      if (p === '/api/dashboard/boot') return { body: { abilities: [{ subject: 'all', action: 'manage' }] } };
+      if (p === '/api/auth/account')
+        return { body: { id: 10, first_name: 'Pat', last_name: 'X', email: 'me@example.test' } };
+      if (p === '/api/users') return { body: [USERS[0], { ...USERS[2], is_invite_expired: expired }] };
+      if (p === '/api/roles') return { body: [] };
+      if (p === '/api/ob/users/security') return { body: { users: [] } };
+      if (p.startsWith('/api/invite/')) {
+        expired = false;
+        return { body: {} };
+      }
+      return undefined;
+    });
+    renderRoute(ManageUsersPage, { routePath: '/settings/users' });
+    const pendingRow = await screen.findByTestId('user-row-invited@example.test');
+    expect(within(pendingRow).getByText('Invitation expired')).toBeInTheDocument();
+    expect(within(pendingRow).getByText('The invitation link no longer works')).toBeInTheDocument();
+    expect(within(pendingRow).queryByText('Active')).toBeNull();
+    expect(within(pendingRow).queryByText('Invited')).toBeNull();
+    expect(within(pendingRow).queryByText('Off')).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(
+      within(pendingRow).getByRole('button', { name: 'More actions for invited@example.test' }),
+    );
+    expect(screen.getByRole('menuitem', { name: 'Cancel invitation' })).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Resend invitation' }));
+
+    expect(await within(pendingRow).findByText('Invited')).toBeInTheDocument();
+    expect(within(pendingRow).getByText('Invitation sent')).toBeInTheDocument();
+    expect(within(pendingRow).queryByText('Invitation expired')).toBeNull();
   });
 });

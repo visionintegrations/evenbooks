@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { AuthGoogleSigninService } from './AuthGoogleSignin.service';
 import { AuthSignupService } from './AuthSignup.service';
+import { onlyPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 
 describe('AuthGoogleSigninService', () => {
   const profile = {
@@ -14,22 +15,42 @@ describe('AuthGoogleSigninService', () => {
     existingUser,
     updatedUser,
     createdUser,
+    pendingUser,
   }: {
     linkedUser?: any;
     existingUser?: any;
     updatedUser?: any;
     createdUser?: any;
+    pendingUser?: any;
   }) => {
-    const findOne = jest
-      .fn()
-      .mockImplementation((where: any) =>
-        Promise.resolve('googleId' in where ? linkedUser : existingUser),
-      );
+    const findOne = jest.fn().mockImplementation((where: any) => {
+      const found = 'googleId' in where ? linkedUser : existingUser;
+      // Only the lookup of an unaccepted invitation uses `onlyPendingInvites`.
+      return Object.assign(Promise.resolve(found), {
+        modify: (modifier: unknown) =>
+          Promise.resolve(
+            modifier === onlyPendingInvites ? pendingUser : found,
+          ),
+      });
+    });
     const patchAndFetchById = jest
       .fn()
       .mockImplementation(() => Promise.resolve(updatedUser));
+    const clearLink = jest.fn();
+    const patch = jest.fn((values: any) => ({
+      where: (where: any) => ({
+        modify: async (modifier: unknown) => clearLink(values, where, modifier),
+      }),
+    }));
+    const trx = {};
+    const query = jest.fn((_trx?: unknown) => ({
+      findOne,
+      patchAndFetchById,
+      patch,
+    }));
     const systemUserModel = {
-      query: jest.fn(() => ({ findOne, patchAndFetchById })),
+      query,
+      transaction: jest.fn((work: any) => work(trx)),
     } as any;
     const signUpWithGoogle = jest
       .fn()
@@ -42,7 +63,15 @@ describe('AuthGoogleSigninService', () => {
       systemUserModel,
       authSignupService,
     );
-    return { service, findOne, patchAndFetchById, signUpWithGoogle };
+    return {
+      service,
+      findOne,
+      patchAndFetchById,
+      signUpWithGoogle,
+      clearLink,
+      query,
+      trx,
+    };
   };
 
   it('returns the account already linked to the Google id', async () => {
@@ -54,6 +83,70 @@ describe('AuthGoogleSigninService', () => {
     await expect(service.validateGoogleProfile(profile)).resolves.toBe(user);
     expect(findOne).toHaveBeenCalledWith({ googleId: profile.id });
     expect(signUpWithGoogle).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['linked', { linkedUser: { id: 3, active: true, googleId: 'google-123' } }],
+    ['unlinked', {}],
+  ])('refuses an unaccepted invitation, %s', async (_name, found) => {
+    const { service, patchAndFetchById, signUpWithGoogle } = createService({
+      ...found,
+      pendingUser: { id: 3 },
+    });
+
+    await expect(service.validateGoogleProfile(profile)).rejects.toMatchObject({
+      response: { errors: [{ type: 'INVITATION_PENDING' }] },
+    });
+    expect(patchAndFetchById).not.toHaveBeenCalled();
+    expect(signUpWithGoogle).not.toHaveBeenCalled();
+  });
+
+  it('moves the Google id from an unaccepted invitation to the account', async () => {
+    const existingUser = { id: 2, active: true, email: 'user@example.com' };
+    const updatedUser = { ...existingUser, googleId: profile.id };
+    const { service, patchAndFetchById, clearLink, query, trx } = createService(
+      {
+        linkedUser: { id: 3, active: true, googleId: profile.id },
+        pendingUser: { id: 3 },
+        existingUser,
+        updatedUser,
+      },
+    );
+
+    await expect(service.validateGoogleProfile(profile)).resolves.toBe(
+      updatedUser,
+    );
+    expect(clearLink).toHaveBeenCalledWith(
+      { googleId: null },
+      { googleId: profile.id },
+      onlyPendingInvites,
+    );
+    expect(patchAndFetchById).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ googleId: profile.id }),
+    );
+    // The Google id is unique: cleared first, and both or neither are saved.
+    expect(clearLink.mock.invocationCallOrder[0]).toBeLessThan(
+      patchAndFetchById.mock.invocationCallOrder[0],
+    );
+    expect(query.mock.calls.slice(-2)).toEqual([[trx], [trx]]);
+  });
+
+  it.each([
+    ['suspended', { active: false }],
+    ['linked to another Google id', { active: true, googleId: 'google-9' }],
+  ])('keeps the link when the account is %s', async (_name, account) => {
+    const { service, patchAndFetchById, clearLink } = createService({
+      linkedUser: { id: 3, active: true, googleId: profile.id },
+      pendingUser: { id: 3 },
+      existingUser: { id: 2, ...account },
+    });
+
+    await expect(service.validateGoogleProfile(profile)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(clearLink).not.toHaveBeenCalled();
+    expect(patchAndFetchById).not.toHaveBeenCalled();
   });
 
   it('links the Google id to an existing account with the same email', async () => {
