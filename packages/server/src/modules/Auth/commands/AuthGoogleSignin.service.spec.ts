@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { AuthGoogleSigninService } from './AuthGoogleSignin.service';
 import { AuthSignupService } from './AuthSignup.service';
+import { onlyPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 
 describe('AuthGoogleSigninService', () => {
   const profile = {
@@ -14,17 +15,24 @@ describe('AuthGoogleSigninService', () => {
     existingUser,
     updatedUser,
     createdUser,
+    pendingUser,
   }: {
     linkedUser?: any;
     existingUser?: any;
     updatedUser?: any;
     createdUser?: any;
+    pendingUser?: any;
   }) => {
-    const findOne = jest
-      .fn()
-      .mockImplementation((where: any) =>
-        Promise.resolve('googleId' in where ? linkedUser : existingUser),
-      );
+    const findOne = jest.fn().mockImplementation((where: any) => {
+      const found = 'googleId' in where ? linkedUser : existingUser;
+      // Only the lookup of an unaccepted invitation uses `onlyPendingInvites`.
+      return Object.assign(Promise.resolve(found), {
+        modify: (modifier: unknown) =>
+          Promise.resolve(
+            modifier === onlyPendingInvites ? pendingUser : found,
+          ),
+      });
+    });
     const patchAndFetchById = jest
       .fn()
       .mockImplementation(() => Promise.resolve(updatedUser));
@@ -53,6 +61,22 @@ describe('AuthGoogleSigninService', () => {
 
     await expect(service.validateGoogleProfile(profile)).resolves.toBe(user);
     expect(findOne).toHaveBeenCalledWith({ googleId: profile.id });
+    expect(signUpWithGoogle).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['linked', { linkedUser: { id: 3, active: true, googleId: 'google-123' } }],
+    ['unlinked', {}],
+  ])('refuses an unaccepted invitation, %s', async (_name, found) => {
+    const { service, patchAndFetchById, signUpWithGoogle } = createService({
+      ...found,
+      pendingUser: { id: 3 },
+    });
+
+    await expect(service.validateGoogleProfile(profile)).rejects.toMatchObject({
+      response: { errors: [{ type: 'INVITATION_PENDING' }] },
+    });
+    expect(patchAndFetchById).not.toHaveBeenCalled();
     expect(signUpWithGoogle).not.toHaveBeenCalled();
   });
 

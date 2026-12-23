@@ -19,6 +19,13 @@ export class UserDto {
   @ApiProperty({ description: 'Whether the user is active', example: true })
   active: boolean;
 
+  @ApiProperty({
+    description:
+      'Whether the invitation is still unaccepted and its link no longer works',
+    example: false,
+  })
+  isInviteExpired: boolean;
+
   @ApiProperty({ description: 'The system user ID', example: 10 })
   systemUserId: number;
 

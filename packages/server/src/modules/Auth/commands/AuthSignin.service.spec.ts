@@ -16,6 +16,7 @@ describe('AuthSigninService', () => {
     suspendedIds: number[] = [],
   ) => {
     const findOne = jest.fn(() => ({
+      modify: jest.fn().mockReturnThis(),
       throwIfNotFound: async () => {
         if (!foundUser) {
           throw new Error('User not found');

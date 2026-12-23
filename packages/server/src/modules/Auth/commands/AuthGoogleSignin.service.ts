@@ -1,8 +1,13 @@
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Profile } from 'passport-google-oauth20';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import {
+  onlyPendingInvites,
+  withoutPendingInvites,
+} from '@/modules/ob/PendingInvites/pendingInvites';
 import { AuthSignupService } from './AuthSignup.service';
 import { UserInactiveException } from '../exceptions/UserInactive.exception';
+import { InvitationPendingException } from '../exceptions/InvitationPending.exception';
 
 /**
  * Resolves a Google OAuth profile to a system user.
@@ -44,12 +49,16 @@ export class AuthGoogleSigninService {
     const linkedUser = await this.systemUserModel.query().findOne({ googleId });
 
     if (linkedUser) {
+      await this.assertInviteAccepted({ id: linkedUser.id });
       this.assertUserIsActive(linkedUser);
       return linkedUser;
     }
 
     // 2. Existing account with the same email: link the Google id.
-    const existingUser = await this.systemUserModel.query().findOne({ email });
+    const existingUser = await this.systemUserModel
+      .query()
+      .findOne({ email })
+      .modify(withoutPendingInvites);
 
     if (existingUser) {
       this.assertUserIsActive(existingUser);
@@ -71,6 +80,8 @@ export class AuthGoogleSigninService {
       return linkedUser as SystemUser;
     }
 
+    await this.assertInviteAccepted({ email });
+
     // 3. Create a new account (respecting sign-up restrictions).
     return this.authSignupService.signUpWithGoogle({
       googleId,
@@ -78,6 +89,22 @@ export class AuthGoogleSigninService {
       firstName: profile.name?.givenName ?? '',
       lastName: profile.name?.familyName ?? '',
     });
+  }
+
+  /**
+   * Evenbooks: an invited person joins with the invitation link first.
+   */
+  private async assertInviteAccepted(
+    where: { id: number } | { email: string },
+  ): Promise<void> {
+    const pending = await this.systemUserModel
+      .query()
+      .findOne(where)
+      .modify(onlyPendingInvites);
+
+    if (pending) {
+      throw new InvitationPendingException();
+    }
   }
 
   /**

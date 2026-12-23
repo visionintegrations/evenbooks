@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { OnEvent } from '@nestjs/event-emitter';
 import { ClsService } from 'nestjs-cls';
 import { CreatePaymentReceiveStripePayment } from '../CreatePaymentReceivedStripePayment';
@@ -113,6 +114,7 @@ export class StripeWebhooksSubscriber {
         tenantId: tenant.id,
       })
       .modify('active')
+      .modify(withoutPendingInvites)
       .throwIfNotFound();
 
     this.clsService.set('organizationId', tenant.organizationId);

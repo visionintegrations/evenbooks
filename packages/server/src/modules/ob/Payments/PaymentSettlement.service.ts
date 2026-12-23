@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
 import { Knex } from 'knex';
@@ -305,6 +306,7 @@ export class PaymentSettlementService {
       .query()
       .where({ tenantId: tenant.id })
       .modify('active')
+      .modify(withoutPendingInvites)
       .orderBy('id', 'asc')
       .first();
     if (!owner) {

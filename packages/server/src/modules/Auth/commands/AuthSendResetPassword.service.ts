@@ -7,6 +7,7 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PasswordReset } from '../models/PasswordReset';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { events } from '@/common/events/events';
 
 @Injectable()
@@ -31,7 +32,11 @@ export class AuthSendResetPasswordService {
    * @param {string} email - Email address.
    */
   async sendResetPassword(email: string): Promise<void> {
-    const user = await this.systemUserModel.query().findOne({ email });
+    // Evenbooks: an invitation nobody accepted is answered like an unknown email.
+    const user = await this.systemUserModel
+      .query()
+      .findOne({ email })
+      .modify(withoutPendingInvites);
 
     if (!user) return;
 

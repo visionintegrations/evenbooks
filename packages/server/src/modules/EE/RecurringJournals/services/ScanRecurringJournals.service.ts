@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { TenantModel } from '@/modules/System/models/TenantModel';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
@@ -82,6 +83,7 @@ export class ScanRecurringJournals {
       .query()
       .where('tenantId', tenantId)
       .modify('active')
+      .modify(withoutPendingInvites)
       .orderBy('id', 'ASC')
       .first();
   }

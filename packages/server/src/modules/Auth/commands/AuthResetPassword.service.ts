@@ -2,6 +2,7 @@ import * as moment from 'moment';
 import { ConfigService } from '@nestjs/config';
 import { Inject, Injectable } from '@nestjs/common';
 import { SystemUser } from '@/modules/System/models/SystemUser';
+import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
 import { PasswordReset } from '../models/PasswordReset';
 import { ServiceError } from '@/modules/Items/ServiceError';
 import { ERRORS } from '../Auth.constants';
@@ -63,10 +64,13 @@ export class AuthResetPasswordService {
     }
     const user = await this.systemUserModel
       .query()
-      .findOne({ email: tokenModel.email });
+      .findOne({ email: tokenModel.email })
+      .modify(withoutPendingInvites);
 
+    // Evenbooks: also an invitation nobody accepted; its link sets the password.
     if (!user) {
-      throw new ServiceError(ERRORS.USER_NOT_FOUND);
+      await this.deletePasswordResetToken(tokenModel.email);
+      throw new ServiceError(ERRORS.TOKEN_INVALID);
     }
     const hashedPassword = await hashPassword(password);
 
