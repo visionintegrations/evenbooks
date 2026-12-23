@@ -808,6 +808,8 @@ export interface JournalSummary {
   memo: string;
   /** Total debits in cents. */
   total: Cents;
+  /** False for a draft, which has not posted to the books. */
+  published: boolean;
 }
 
 export interface JournalDetail extends JournalSummary {

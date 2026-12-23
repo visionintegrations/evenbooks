@@ -44,6 +44,12 @@ async function bootstrap() {
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('swagger', app, documentFactory);
 
+  // Evenbooks: Node closes idle connections after 5 s, but Envoy reuses them for longer and answers 503 when it
+  // picks one Node just closed. Keep them open longer than Envoy's 60 s upstream idle timeout.
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 75_000;
+  server.headersTimeout = 80_000;
+
   await app.listen(process.env.PORT ?? 3000);
 }
 bootstrap();
