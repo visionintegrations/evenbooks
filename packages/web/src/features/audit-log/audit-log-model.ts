@@ -1,4 +1,4 @@
-import type { AuditFilterOption, AuditLogQuery } from '@/data/lists/types';
+import type { AuditFilterOption, AuditLogQuery, AuditLogRow } from '@/data/lists/types';
 import { toIso } from '@/lib/dates';
 
 /** Catalogue key; the report has its own screen, not the engine-plan viewer. */
@@ -24,7 +24,16 @@ export function pageSummary(page: number, pageSize: number, total: number): stri
   return `Showing ${first}–${last} of ${total}`;
 }
 
-export const pageCount = (pageSize: number, total: number) => Math.max(1, Math.ceil(total / pageSize));
+/** The engine pages through the newest entries only, up to this many. */
+export const MAX_AUDIT_DEPTH = 10_000;
+
+export const pageCount = (pageSize: number, total: number) =>
+  Math.max(1, Math.ceil(Math.min(total, MAX_AUDIT_DEPTH) / pageSize));
+
+/** Who did it. An id without a name is a person who is no longer in the company, never the system. */
+export function userLabel(row: Pick<AuditLogRow, 'userId' | 'userName' | 'userEmail'>): string {
+  return row.userName || row.userEmail || (row.userId === null ? 'System' : 'Former or removed user');
+}
 
 /** Label of a subject or action key, falling back to the key with spaces. */
 export function optionLabel(options: AuditFilterOption[] | undefined, key: string): string {

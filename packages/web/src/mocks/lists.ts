@@ -30,6 +30,7 @@ const AUDIT: AuditLogRow[] = [
   {
     id: 'a3',
     createdAt: '2026-12-10T15:42:00.000Z',
+    userId: 1,
     userName: 'Alex Rivera',
     userEmail: 'alex@example.test',
     action: 'created',
@@ -37,10 +38,12 @@ const AUDIT: AuditLogRow[] = [
     subjectId: 1042,
     summary: 'Invoice INV-1042 created',
     metadata: { invoiceNumber: 'INV-1042' },
+    ip: '203.0.113.7',
   },
   {
     id: 'a2',
     createdAt: '2026-12-09T11:05:00.000Z',
+    userId: 1,
     userName: 'Alex Rivera',
     userEmail: 'alex@example.test',
     action: 'edited',
@@ -48,10 +51,12 @@ const AUDIT: AuditLogRow[] = [
     subjectId: 7,
     summary: 'Customer Maple Street Bakery edited',
     metadata: null,
+    ip: '203.0.113.7',
   },
   {
     id: 'a1',
     createdAt: '2026-12-08T09:30:00.000Z',
+    userId: 2,
     userName: 'Sam Okafor',
     userEmail: 'sam@example.test',
     action: 'created',
@@ -59,6 +64,7 @@ const AUDIT: AuditLogRow[] = [
     subjectId: 88,
     summary: 'Expense created',
     metadata: null,
+    ip: '203.0.113.7',
   },
 ];
 
