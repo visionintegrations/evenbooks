@@ -29009,7 +29009,7 @@
     "/api/audit-logs": {
       "get": {
         "operationId": "AuditLogsController_getAuditLogs",
-        "summary": "List financial audit log entries for the tenant.",
+        "summary": "List the audit log of the company, newest first: changes to the books and, for administrators, sign-ins and security events.",
         "parameters": [
           {
             "name": "Authorization",
@@ -29034,6 +29034,7 @@
             "name": "page",
             "required": false,
             "in": "query",
+            "description": "page x pageSize can be at most 10000.",
             "schema": {
               "minimum": 1,
               "default": 1,
@@ -74247,7 +74248,16 @@
         "properties": {
           "id": {
             "type": "number",
-            "example": 1
+            "example": 1,
+            "description": "Unique within its source."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "books",
+              "security"
+            ],
+            "description": "Whether the entry is a change to the books or a sign-in or security event."
           },
           "userId": {
             "type": "number",
@@ -74304,6 +74314,7 @@
         },
         "required": [
           "id",
+          "source",
           "action",
           "subject",
           "summary",

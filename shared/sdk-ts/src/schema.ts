@@ -6137,7 +6137,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List financial audit log entries for the tenant. */
+        /** List the audit log of the company, newest first: changes to the books and, for administrators, sign-ins and security events. */
         get: operations["AuditLogsController_getAuditLogs"];
         put?: never;
         post?: never;
@@ -25462,8 +25462,16 @@ export interface components {
             actions: components["schemas"]["AuditLogFilterOptionDto"][];
         };
         AuditLogListItemDto: {
-            /** @example 1 */
+            /**
+             * @description Unique within its source.
+             * @example 1
+             */
             id: number;
+            /**
+             * @description Whether the entry is a change to the books or a sign-in or security event.
+             * @enum {string}
+             */
+            source: "books" | "security";
             /** @example 5 */
             userId?: number | null;
             /** @example John Doe */
@@ -45707,6 +45715,7 @@ export interface operations {
     AuditLogsController_getAuditLogs: {
         parameters: {
             query?: {
+                /** @description page x pageSize can be at most 10000. */
                 page?: number;
                 pageSize?: number;
                 subject?: Record<string, never>[][];
