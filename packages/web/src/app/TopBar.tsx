@@ -315,8 +315,9 @@ function UserMenu() {
   const notifications = useQuery(q.notifications()).data ?? [];
   // The signed-in person's name (sample data: the fixture user); the email until it loads.
   const me = useQuery(membersQ.me());
-  const firstName = me.data?.firstName ?? (session?.mode === 'api' ? '' : CURRENT_USER.firstName);
-  const lastName = me.data?.lastName ?? (session?.mode === 'api' ? '' : CURRENT_USER.lastName);
+  const sample = useIsSampleData();
+  const firstName = me.data?.firstName ?? (sample ? CURRENT_USER.firstName : '');
+  const lastName = me.data?.lastName ?? (sample ? CURRENT_USER.lastName : '');
   const fullName = `${firstName} ${lastName}`.trim();
   const initials =
     `${firstName.charAt(0)}${lastName.charAt(0)}`.toUpperCase() ||
@@ -339,7 +340,7 @@ function UserMenu() {
             <p className="font-semibold" data-testid="profile-menu-name">
               {fullName || session?.email}
             </p>
-            <p className="text-xs text-muted">{session?.email ?? CURRENT_USER.email}</p>
+            <p className="text-xs text-muted">{session?.email}</p>
           </div>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => void navigate({ to: '/account/profile' })}>

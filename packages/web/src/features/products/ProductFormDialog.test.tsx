@@ -19,6 +19,7 @@ const saveItem = vi.fn<(id: string | null, input: ItemInput) => Promise<Item>>()
 vi.mock('@/data/source', async () => {
   const { mockSource } = await import('@/mocks/api');
   return {
+    isSampleData: () => true,
     ds: () => ({ ...mockSource, saveItem: (id: string | null, input: ItemInput) => saveItem(id, input) }),
   };
 });

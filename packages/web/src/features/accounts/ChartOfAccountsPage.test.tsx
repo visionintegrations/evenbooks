@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockSource } from '@/mocks/api';
 import { renderRoute } from '@/test/render-route';
@@ -21,5 +21,35 @@ describe('<ChartOfAccountsPage /> opened by id (M8 P6 search)', () => {
     // The same search result again (same /:id) opens the form again.
     await router.navigate({ to: `/chart-of-accounts/${account.id}` });
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('<ChartOfAccountsPage /> account status', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows a Status column and filters by it', async () => {
+    const accounts = (await mockSource.accounts()).slice(0, 2);
+    vi.spyOn(mockSource, 'accounts').mockResolvedValue([
+      { ...accounts[0]!, name: 'Open account', parentId: null, active: true },
+      { ...accounts[1]!, name: 'Closed account', parentId: null, active: false },
+    ]);
+    const user = userEvent.setup();
+    renderRoute(() => <ChartOfAccountsPage />);
+    const table = await screen.findByRole('table', { name: 'Chart of accounts' });
+    const row = (name: string) => within(table).queryByText(name)?.closest('tr') ?? null;
+    expect(within(table).getByRole('columnheader', { name: 'Status' })).toBeInTheDocument();
+
+    const status = screen.getByLabelText('Status');
+    expect(screen.getByText('Status', { selector: 'label' })).toBeVisible();
+    expect(within(row('Open account')!).getByText('Active')).toBeInTheDocument();
+    expect(row('Closed account')).toBeNull();
+
+    await user.selectOptions(status, 'All');
+    expect(within(row('Open account')!).getByText('Active')).toBeInTheDocument();
+    expect(within(row('Closed account')!).getByText('Inactive')).toBeInTheDocument();
+
+    await user.selectOptions(status, 'Inactive');
+    expect(row('Open account')).toBeNull();
+    expect(row('Closed account')).not.toBeNull();
   });
 });

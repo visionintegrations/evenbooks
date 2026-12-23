@@ -1,12 +1,11 @@
 /** Data seam of custom fields: the engine for signed-in sessions, the in-memory sample otherwise. */
 import { queryOptions } from '@tanstack/react-query';
-import { getSession } from '@/lib/auth/session';
+import { isSampleData } from '@/data/source';
 import { customFieldsEngine } from './engine';
 import { customFieldsSample } from './mocks';
 import type { CustomFieldEntityType, CustomFieldsSource } from './types';
 
-export const cfs = (): CustomFieldsSource =>
-  getSession()?.mode === 'api' ? customFieldsEngine : customFieldsSample;
+export const cfs = (): CustomFieldsSource => (isSampleData() ? customFieldsSample : customFieldsEngine);
 
 export const CF_KEY = ['custom-fields'] as const;
 

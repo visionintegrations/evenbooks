@@ -30,13 +30,13 @@ export class GetAuditLogListTransformer extends Transformer {
 
   /**
    * Displays the localized system label only for an explicit null user ID.
-   * If the audit row still references a user whose record is missing, the
-   * name stays null so the action retains its original attribution.
+   * A user ID that no longer resolves is labelled as a removed user, never as
+   * the system.
    */
   protected userName = (item: Record<string, any>): string | null => {
     if (item.userId === null)
       return this.context.i18n.t('audit_log.actor.system');
-    if (!item.tenantUser) return null;
+    if (!item.tenantUser) return this.context.i18n.t('audit_log.actor.removed');
     const u = item.tenantUser as Record<string, string>;
     const firstName = u.firstName || u.first_name || '';
     const lastName = u.lastName || u.last_name || '';
@@ -67,6 +67,8 @@ export class GetAuditLogListTransformer extends Transformer {
   };
 
   protected summary = (item: Record<string, any>): string => {
+    // Evenbooks: sign-in and security events come with their own summary.
+    if (typeof item.summary === 'string') return item.summary;
     return formatMetadataSummary(
       item.metadata,
       item.subject,

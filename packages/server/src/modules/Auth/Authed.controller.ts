@@ -19,7 +19,6 @@ import { AuthedAccountResponseDto } from './dtos/AuthedAccountResponse.dto';
 @ApiExtraModels(AuthedAccountResponseDto)
 @TenantAgnosticRoute()
 @IgnoreUserVerifiedRoute()
-@AuthThrottle()
 export class AuthedController {
   constructor(
     private readonly getAuthedAccountService: GetAuthenticatedAccount,
@@ -27,6 +26,7 @@ export class AuthedController {
   ) {}
 
   @Post('/signup/verify/resend')
+  @AuthThrottle()
   @ApiOperation({ summary: 'Resend the signup confirmation message' })
   @ApiBody({
     schema: {
