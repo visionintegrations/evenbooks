@@ -69,7 +69,7 @@ describe('Audit log report', () => {
     renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
     const table = await screen.findByRole('table', { name: 'Audit log' });
     expect(within(table).getByText('Invoice 1001 created')).toBeInTheDocument();
-    expect(await within(table).findAllByText('Invoice created')).toHaveLength(20);
+    expect(await within(table.querySelector('tbody')!).findAllByText('Invoice created')).toHaveLength(20);
     expect(screen.getByTestId('audit-summary')).toHaveTextContent('Showing 1–20 of 21');
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText('Invoice 1021 created')).toBeInTheDocument();
@@ -135,6 +135,24 @@ describe('Audit log report', () => {
     engine({ rows: [row(1)], total: 12_000 });
     renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
     expect(await screen.findByTestId('audit-depth')).toHaveTextContent('newest 10,000 events');
+  });
+
+  it('filters the columns of the loaded page only, and says so', async () => {
+    engine();
+    const user = userEvent.setup();
+    renderRoute(() => <AuditLogReportPage />, { routePath: '/reports/audit-log' });
+    const table = await screen.findByRole('table', { name: 'Audit log' });
+    expect(screen.getByTestId('audit-page-only')).toHaveTextContent('only the events on this page');
+    await user.type(within(table).getByLabelText('Filter Name'), '1003');
+    expect(within(table).getByText('Invoice 1003 created')).toBeInTheDocument();
+    expect(within(table).queryByText('Invoice 1001 created')).toBeNull();
+    expect(screen.getByText('1 of 20 rows match')).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
+    await user.click(within(table).getByRole('button', { name: 'Name' }));
+    expect(within(table).getByRole('columnheader', { name: 'Name' })).toHaveAttribute(
+      'aria-sort',
+      'ascending',
+    );
   });
 
   it('summarises a page', () => {

@@ -82,6 +82,10 @@ export interface DataTableProps<T> {
   compact?: boolean;
   /** Inline editor under a row (bank feed). */
   renderExpanded?: (row: Row<T>) => ReactNode;
+  /** Which rows `renderExpanded` has something for. All of them without it. */
+  canExpand?: (row: T) => boolean;
+  /** Off when the page pages the list itself (`data` is all the table shows). */
+  pager?: boolean;
   expanded?: ExpandedState;
   onExpandedChange?: (e: ExpandedState) => void;
   onRowClick?: (row: T) => void;
@@ -130,6 +134,8 @@ export function DataTable<T>({
   pageSize = 50,
   compact,
   renderExpanded,
+  canExpand,
+  pager: showPager = true,
   expanded,
   onExpandedChange,
   onRowClick,
@@ -239,14 +245,17 @@ export function DataTable<T>({
       if (onExpandedChange) onExpandedChange(next);
       else setLocalExpanded(next);
     },
-    getRowCanExpand: () => Boolean(renderExpanded),
+    getRowCanExpand: (row) => Boolean(renderExpanded) && (canExpand?.(row.original) ?? true),
     enableRowSelection: Boolean(selectable),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     initialState: {
-      pagination: { pageSize: serverPage ? Math.max(data.length, 1) : pageSize, pageIndex: 0 },
+      pagination: {
+        pageSize: serverPage ? Math.max(data.length, 1) : showPager ? pageSize : Number.MAX_SAFE_INTEGER,
+        pageIndex: 0,
+      },
     },
     ...(serverPage ? { manualPagination: true } : {}),
   });
@@ -605,7 +614,7 @@ export function DataTable<T>({
                       );
                     })}
                   </tr>
-                  {row.getIsExpanded() && renderExpanded ? (
+                  {row.getIsExpanded() && row.getCanExpand() && renderExpanded ? (
                     <tr className="border-b border-border bg-surface-2">
                       <td colSpan={visibleCount} className="px-3 pb-4 pt-1 max-md:p-0">
                         <div
@@ -623,46 +632,48 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
-      <nav
-        aria-label="Pagination"
-        className="mt-2 flex items-center justify-end gap-3 text-[13px] text-muted"
-      >
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canPrev}
-          onClick={pager.first}
+      {showPager ? (
+        <nav
+          aria-label="Pagination"
+          className="mt-2 flex items-center justify-end gap-3 text-[13px] text-muted"
         >
-          First
-        </button>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canPrev}
-          onClick={pager.prev}
-        >
-          Previous
-        </button>
-        <span className="num text-fg">
-          {from}–{to} of {total}
-        </span>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canNext}
-          onClick={pager.next}
-        >
-          Next
-        </button>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canNext}
-          onClick={pager.last}
-        >
-          Last
-        </button>
-      </nav>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canPrev}
+            onClick={pager.first}
+          >
+            First
+          </button>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canPrev}
+            onClick={pager.prev}
+          >
+            Previous
+          </button>
+          <span className="num text-fg">
+            {from}–{to} of {total}
+          </span>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canNext}
+            onClick={pager.next}
+          >
+            Next
+          </button>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canNext}
+            onClick={pager.last}
+          >
+            Last
+          </button>
+        </nav>
+      ) : null}
     </div>
   );
 }
