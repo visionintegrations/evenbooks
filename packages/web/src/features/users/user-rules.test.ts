@@ -6,6 +6,7 @@ import {
   OWNER_ONLY_ACTIVATION,
   OWNER_PROTECTED,
   ROLE_IN_USE,
+  STATUS_LABELS,
   canManage,
   roleActions,
   roleUserCounts,
@@ -95,6 +96,13 @@ describe('rowActions', () => {
   it('pending invite: no Edit, resend and cancel', () => {
     expect(rowActions(pending, adminViewer).edit).toBeNull();
     expect(menu(pending, adminViewer)).toEqual(['resend:on', 'cancel:on']);
+  });
+
+  it('expired invite: same actions as a pending one', () => {
+    const expired = u(6, { status: 'invite-expired', systemUserId: null, fullName: '' });
+    expect(rowActions(expired, adminViewer).edit).toBeNull();
+    expect(menu(expired, adminViewer)).toEqual(['resend:on', 'cancel:on']);
+    expect(STATUS_LABELS['invite-expired']).toBe('Invitation expired');
   });
 
   it('owner row: never deleted or deactivated; a non-owner admin cannot edit it, role locked', () => {

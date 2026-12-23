@@ -4,7 +4,7 @@
  * what will be refused, but the engine stays the authority and still checks every request.
  */
 import type { Can } from '@/lib/permissions';
-import type { TeamRole, TeamUser } from '@/data/members/types';
+import { isInvitePending, type TeamRole, type TeamUser } from '@/data/members/types';
 
 export const ADMIN_ONLY = 'Only an admin can add or change users.';
 export const OWNER_ONLY_ACTIVATION = 'Only the company owner can make users active or inactive.';
@@ -62,7 +62,7 @@ export function rowActions(row: TeamUser, v: Viewer): RowActions {
   if (self) {
     return { self, edit: { kind: 'profile', enabled: !v.loading, roleLocked: true }, menu: [] };
   }
-  if (row.status === 'invited') {
+  if (isInvitePending(row.status)) {
     return {
       self,
       edit: null,
@@ -105,6 +105,7 @@ export const MENU_LABELS: Record<MenuKind, string> = {
 export const STATUS_LABELS: Record<TeamUser['status'], string> = {
   active: 'Active',
   invited: 'Invited',
+  'invite-expired': 'Invitation expired',
   inactive: 'Inactive',
 };
 

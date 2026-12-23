@@ -23,14 +23,15 @@ export interface RawTeamUser {
   invitedAt?: string | null;
   inviteAcceptedAt?: string | null;
   isInviteAccepted?: boolean | null;
+  isInviteExpired?: boolean | null;
   isOwner?: boolean | null;
 }
 
 export function userStatus(
-  r: Pick<RawTeamUser, 'active' | 'isInviteAccepted' | 'inviteAcceptedAt'>,
+  r: Pick<RawTeamUser, 'active' | 'isInviteAccepted' | 'inviteAcceptedAt' | 'isInviteExpired'>,
 ): TeamUserStatus {
   const accepted = r.isInviteAccepted ?? Boolean(r.inviteAcceptedAt);
-  if (!accepted) return 'invited';
+  if (!accepted) return r.isInviteExpired ? 'invite-expired' : 'invited';
   return r.active === false || r.active === 0 ? 'inactive' : 'active';
 }
 

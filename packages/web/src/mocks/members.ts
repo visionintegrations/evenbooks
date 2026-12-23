@@ -3,7 +3,13 @@
  * engine's main member rules (self, owner, built-in roles, roles in use) so the screens behave the same.
  */
 import type { MembersSource } from '@/data/members/source';
-import type { CurrentUser, PermissionSubject, TeamRole, TeamUser } from '@/data/members/types';
+import {
+  isInvitePending,
+  type CurrentUser,
+  type PermissionSubject,
+  type TeamRole,
+  type TeamUser,
+} from '@/data/members/types';
 import { ApiError } from '@/lib/api/errors';
 import { CURRENT_USER } from './fixtures/company';
 
@@ -97,7 +103,7 @@ const user = (
   isOwner = false,
 ): TeamUser => ({
   id,
-  systemUserId: status === 'invited' ? null : id,
+  systemUserId: isInvitePending(status) ? null : id,
   firstName,
   lastName,
   fullName: `${firstName} ${lastName}`.trim(),
@@ -117,6 +123,7 @@ const seedUsers = (): TeamUser[] => [
   user(2, 'Jordan', 'Pike', 'jordan.pike@example.com', roles[2]!, 'active'),
   user(3, 'Casey', 'Lund', 'casey.lund@example.com', roles[1]!, 'inactive'),
   user(4, '', '', 'new.helper@example.com', roles[1]!, 'invited'),
+  user(5, '', '', 'old.invite@example.com', roles[1]!, 'invite-expired'),
 ];
 let users = seedUsers();
 let nextId = 10;
@@ -175,11 +182,17 @@ export const mockMembers: MembersSource = {
     users = [...users, user(nextId++, '', '', input.email.trim(), role, 'invited')];
     return latency(undefined);
   },
-  resendInvite: () =>
-    refuse(
-      'USER_RECENTLY_INVITED',
-      'The invitation was sent a moment ago. Wait a few minutes, then send it again.',
-    ),
+  resendInvite: (id) => {
+    const u = findUser(id);
+    // An expired invitation can be sent again at once; a fresh one can't.
+    if (u?.status !== 'invite-expired')
+      return refuse(
+        'USER_RECENTLY_INVITED',
+        'The invitation was sent a moment ago. Wait a few minutes, then send it again.',
+      );
+    u.status = 'invited';
+    return latency(undefined);
+  },
   listRoles: () => latency(roles),
   getRole: (id) => {
     const r = roles.find((x) => x.id === id);
