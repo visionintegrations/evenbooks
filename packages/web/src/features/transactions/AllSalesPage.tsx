@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -273,6 +274,13 @@ export function AllSalesPage() {
             ) : (
               <DataTable
                 ariaLabel="Sales transactions"
+                caps={[
+                  { loaded: invoices.data?.length ?? 0, cap: LIST_LIMIT, noun: 'invoices' },
+                  { loaded: payments.data?.length ?? 0, cap: LIST_LIMIT, noun: 'payments' },
+                  { loaded: receipts.data?.length ?? 0, cap: LIST_LIMIT, noun: 'sales receipts' },
+                  { loaded: refunds.data?.length ?? 0, cap: LIST_LIMIT, noun: 'refund receipts' },
+                  { loaded: memos.data?.length ?? 0, cap: LIST_LIMIT, noun: 'credit memos' },
+                ]}
                 data={rows}
                 columns={columns}
                 getRowId={(r) => r.key}

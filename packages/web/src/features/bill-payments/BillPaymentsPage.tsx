@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -82,6 +83,7 @@ export function BillPaymentsPage() {
           <div className="mt-3">
             <DataTable
               ariaLabel="Bill payments"
+              caps={[{ loaded: payments.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bill payments' }]}
               data={rows}
               columns={columns}
               getRowId={(p) => p.id}

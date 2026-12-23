@@ -2,6 +2,7 @@
  * M7-3c purchase orders (`/api/ob/purchase-orders`), the purchase orders a saved bill or expense received, and the
  * receipt lines sent with a bill or expense save (`/api/ob/bills`, `/api/ob/expenses`). Responses arrive camelised.
  */
+import { PURCHASE_ORDER_LIST_LIMIT } from '../types';
 import { ApiError } from '@/lib/api/errors';
 import { bool, centsToNumber, str, toCents } from '@/lib/api/normalize';
 import { lineAmount } from '@/lib/money';
@@ -192,7 +193,7 @@ export async function listPurchaseOrders(
 ): Promise<PurchaseOrderDetail[]> {
   const [res, dims] = await Promise.all([
     request<{ data: RawPurchaseOrder[] }>('GET', '/api/ob/purchase-orders', {
-      query: { vendor_id: opts.vendorId, status: opts.status, page: 1, page_size: 200 },
+      query: { vendor_id: opts.vendorId, status: opts.status, page: 1, page_size: PURCHASE_ORDER_LIST_LIMIT },
     }),
     dimensions(),
   ]);

@@ -408,6 +408,8 @@ export function BankTransactionsPage() {
 
       <div className="mt-3">
         <DataTable
+          // Each tab keeps its own sort and filters.
+          key={tab}
           ariaLabel={`${tab} transactions`}
           data={rows}
           columns={columns}

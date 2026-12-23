@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { DEPOSIT_LIST_LIMIT } from '@/data/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -213,6 +214,7 @@ export function CustomerDepositsPage() {
               <DataTable
                 onFilteredIds={onFilteredIds}
                 ariaLabel="Customer deposits"
+                caps={[{ loaded: deposits.data?.length ?? 0, cap: DEPOSIT_LIST_LIMIT, noun: 'deposits' }]}
                 data={rows}
                 columns={columns}
                 getRowId={(d) => d.id}

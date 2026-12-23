@@ -1,4 +1,5 @@
 /** B1 customer deposits / retainers (`/api/ob/customer-deposits`, design/b1-deposits-retainers.md). */
+import { DEPOSIT_LIST_LIMIT } from '../types';
 import { centsToNumber, str, toCents } from '@/lib/api/normalize';
 import type {
   ApplyDepositInput,
@@ -116,7 +117,7 @@ export async function listCustomerDeposits(
   const res = await request<{ deposits: RawDeposit[] }>('GET', '/api/ob/customer-deposits', {
     query: {
       page: 1,
-      page_size: 200,
+      page_size: DEPOSIT_LIST_LIMIT,
       customer_id: opts.customerId,
       only_open: opts.onlyOpen ? true : undefined,
     },

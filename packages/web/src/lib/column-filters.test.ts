@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inferFilterKind, isFilterActive, matchesFilter } from './column-filters';
+import { inferFilterKind, isFilterActive, matchesFilter, parseBound } from './column-filters';
 
 describe('inferFilterKind', () => {
   it('uses a declared kind first', () => {
@@ -58,5 +58,18 @@ describe('matchesFilter', () => {
     expect(isFilterActive({ kind: 'text', value: '  ' })).toBe(false);
     expect(isFilterActive({ kind: 'date', from: '', to: '' })).toBe(false);
     expect(isFilterActive({ kind: 'money', from: '', to: '1' })).toBe(true);
+  });
+});
+
+describe('duration bounds', () => {
+  it('takes h:mm or decimal hours, as minutes', () => {
+    expect(parseBound('duration', '1:30')).toBe(90);
+    expect(parseBound('duration', '1.5')).toBe(90);
+    expect(parseBound('duration', ':45')).toBe(45);
+    expect(parseBound('duration', '0.1')).toBe(6);
+    expect(parseBound('duration', '1:75')).toBeNull();
+    expect(parseBound('duration', '1:')).toBeNull();
+    expect(matchesFilter({ kind: 'duration', from: '1:30', to: '1.5' }, 90)).toBe(true);
+    expect(matchesFilter({ kind: 'duration', from: '1:31', to: '' }, 90)).toBe(false);
   });
 });

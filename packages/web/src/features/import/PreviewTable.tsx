@@ -58,7 +58,7 @@ export function PreviewTable({
         id: 'row',
         header: 'Row #',
         accessorFn: (r) => r.row,
-        meta: { width: '70px', align: 'right' },
+        meta: { width: '70px', align: 'right', filter: 'number' },
       },
       {
         id: 'key',

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table';
 import { describe, expect, it, vi } from 'vitest';
 import { DataTable, type DataTableProps } from './data-table';
@@ -156,5 +156,85 @@ describe('DataTable column filters', () => {
     expect(screen.queryByRole('button', { name: 'Filters' })).toBeNull();
     rerender(<Table columnFilters={false} />);
     expect(screen.queryByLabelText('Filter Name')).toBeNull();
+  });
+});
+
+describe('DataTable rendering', () => {
+  // The header counts renders and throws if they run away: the old loop went round in microtasks, so a
+  // test that only waited would never have timed out.
+  let renders = 0;
+  const COUNTED: ColumnDef<Row, unknown>[] = [
+    {
+      id: 'name',
+      header: () => {
+        renders += 1;
+        if (renders > 200) throw new Error('DataTable is re-rendering without end');
+        return 'Name';
+      },
+      accessorFn: (r) => r.name,
+      meta: { filter: 'text', filterLabel: 'Name' },
+    },
+  ];
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 30)));
+
+  it.each([
+    ['a stable list', () => DATA],
+    ['a list built while rendering', () => DATA.filter(Boolean)],
+  ])('comes to rest after a sort and a filter, with %s', async (_, data) => {
+    renders = 0;
+    function Inline() {
+      return <DataTable ariaLabel="Things" data={data()} columns={COUNTED} getRowId={(r) => r.id} />;
+    }
+    render(<Inline />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    await settle();
+    type('Filter Name', 'a');
+    await settle();
+    expect(renders).toBeLessThan(20);
+  });
+
+  it('goes back to the first page when sorted or given other rows, not when re-rendered', async () => {
+    const page = () => screen.getByRole('navigation', { name: 'Pagination' }).textContent;
+    const view = render(<Table data={DATA.filter(Boolean)} pageSize={2} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    view.rerender(<Table data={DATA.filter(Boolean)} pageSize={2} />);
+    await settle();
+    expect(page()).toContain('3–4 of 4');
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(page()).toContain('1–2 of 4');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    view.rerender(<Table data={DATA.slice(0, 3)} pageSize={2} />);
+    await settle();
+    expect(page()).toContain('1–2 of 3');
+  });
+});
+
+describe('DataTable capped lists, blanks and print', () => {
+  const notice = () => screen.queryByRole('status', { name: 'Partial list' });
+
+  it('says that sorting and filters cover only the first rows of a capped list', () => {
+    const view = render(<Table caps={[{ loaded: 999, cap: 1000, noun: 'bills' }]} />);
+    expect(notice()).toBeNull();
+    view.rerender(<Table caps={[{ loaded: 1000, cap: 1000, noun: 'bills' }]} />);
+    expect(notice()).toHaveTextContent('Sorting and filters cover only the first 1,000 bills.');
+  });
+
+  it('offers a (Blank) choice only when a column has blanks', () => {
+    const rows = [...DATA, { ...DATA[0]!, id: '5', name: 'Elm', status: '' }];
+    const view = render(<Table />);
+    expect(screen.queryByRole('option', { name: '(Blank)' })).toBeNull();
+    view.rerender(<Table data={rows} />);
+    fireEvent.change(screen.getByLabelText('Filter Status'), {
+      target: { value: screen.getByRole<HTMLOptionElement>('option', { name: '(Blank)' }).value },
+    });
+    expect(names()).toEqual(['Elm']);
+  });
+
+  it('names the filters for the printed page', () => {
+    render(<Table />);
+    type('Filter Status', 'Paid');
+    type('Filter Amount from', '300');
+    expect(screen.getByText('Filtered by Status is Paid; Amount from 300.')).toBeInTheDocument();
   });
 });

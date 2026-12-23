@@ -4,17 +4,20 @@ import { parseMoney } from './money';
  * The column filters of `DataTable`. `money` values are integer cents and the bounds are typed in dollars;
  * `date` values are ISO strings, compared as calendar dates (never through `Date`, so no time-zone shift).
  */
-export type FilterKind = 'text' | 'choice' | 'money' | 'number' | 'date';
+export type FilterKind = 'text' | 'choice' | 'money' | 'number' | 'duration' | 'date';
 
 export type ColumnFilter =
   | { kind: 'text' | 'choice'; value: string }
-  | { kind: 'money' | 'number' | 'date'; from: string; to: string };
+  | { kind: 'money' | 'number' | 'duration' | 'date'; from: string; to: string };
 
 /** Most distinct values a column can have and still get a choice list on its own. */
 const MAX_CHOICES = 8;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}($|T| )/;
 
-const isBlank = (v: unknown) => v === null || v === undefined || v === '';
+/** The choice-list value that matches empty cells. */
+export const BLANK_CHOICE = '__blank__';
+
+export const isBlank = (v: unknown) => v === null || v === undefined || v === '';
 
 /**
  * The control for a column: the declared one, else from its values. Right-aligned numbers are money (the list
@@ -35,13 +38,20 @@ export function inferFilterKind(
   return distinct <= MAX_CHOICES && distinct * 2 <= present.length ? 'choice' : 'text';
 }
 
-/** A typed bound as a comparable number (cents for money), or null while it is empty or not a number. */
-export function parseBound(kind: 'money' | 'number', input: string): number | null {
+/**
+ * A typed bound as a comparable number (cents for money, minutes for a duration typed as h:mm or decimal
+ * hours), or null while it is empty or not a number.
+ */
+export function parseBound(kind: 'money' | 'number' | 'duration', input: string): number | null {
   const s = input.trim();
   if (!s) return null;
   if (kind === 'money') return parseMoney(s);
+  const clock = kind === 'duration' ? /^(\d*):([0-5]\d)$/.exec(s) : null;
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
   const n = Number(s.replace(/,/g, ''));
-  return Number.isFinite(n) ? n : null;
+  if (!Number.isFinite(n)) return null;
+  // Hours to minutes, to two places so that 0.1 is exactly 6.
+  return kind === 'duration' ? Math.round(n * 6000) / 100 : n;
 }
 
 export function isFilterActive(f: ColumnFilter): boolean {
@@ -56,7 +66,7 @@ export function matchesFilter(f: ColumnFilter, value: unknown): boolean {
     return String(value ?? '')
       .toLowerCase()
       .includes(f.value.trim().toLowerCase());
-  if ('value' in f) return String(value ?? '') === f.value;
+  if ('value' in f) return f.value === BLANK_CHOICE ? isBlank(value) : String(value ?? '') === f.value;
   if (f.kind === 'date') {
     if (typeof value !== 'string' || !value) return false;
     const day = value.slice(0, 10);
@@ -66,4 +76,15 @@ export function matchesFilter(f: ColumnFilter, value: unknown): boolean {
   const from = parseBound(f.kind, f.from);
   const to = parseBound(f.kind, f.to);
   return (from === null || value >= from) && (to === null || value <= to);
+}
+
+/** An active filter in words, for the printed page. */
+export function describeFilter(column: string, f: ColumnFilter): string {
+  if ('value' in f) {
+    if (f.kind === 'text') return `${column} contains "${f.value.trim()}"`;
+    return `${column} is ${f.value === BLANK_CHOICE ? '(Blank)' : f.value}`;
+  }
+  const from = f.from.trim();
+  const to = f.to.trim();
+  return [column, from && `from ${from}`, to && `to ${to}`].filter(Boolean).join(' ');
 }

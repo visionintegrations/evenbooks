@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -191,6 +192,7 @@ export function BillsPage() {
             ) : (
               <DataTable
                 ariaLabel="Bills"
+                caps={[{ loaded: bills.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bills' }]}
                 data={rows}
                 columns={columns}
                 getRowId={(b) => b.id}

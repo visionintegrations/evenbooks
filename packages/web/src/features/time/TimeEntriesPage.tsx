@@ -1,6 +1,6 @@
 /** Time entries (hub "Time"): every time activity with date, name and billing-status filters. */
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { Combobox } from '@/components/ui/combobox';
@@ -44,7 +44,11 @@ export function TimeEntriesPage() {
   const [to, setTo] = useState(todayIso());
   const [worker, setWorker] = useState('');
   const [status, setStatus] = useState<TimeStatus | 'all'>('all');
-  const entries = useQuery(q.timeActivities({ from: from || undefined, to: to || undefined }));
+  // The old rows stay while new dates load, so the table (and its column filters) is not thrown away.
+  const entries = useQuery({
+    ...q.timeActivities({ from: from || undefined, to: to || undefined }),
+    placeholderData: keepPreviousData,
+  });
   const view = useMemo(
     () => filterTime(entries.data?.rows ?? [], worker, status),
     [entries.data, worker, status],

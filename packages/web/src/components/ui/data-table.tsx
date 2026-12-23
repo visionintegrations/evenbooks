@@ -2,6 +2,7 @@ import {
   Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -26,7 +27,10 @@ import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Checkbox } from './checkbox';
 import { cn } from '@/lib/cn';
 import {
+  BLANK_CHOICE,
+  describeFilter,
   inferFilterKind,
+  isBlank,
   isFilterActive,
   matchesFilter,
   parseBound,
@@ -46,6 +50,14 @@ declare module '@tanstack/react-table' {
     /** Names the filter when `header` is not a string. */
     filterLabel?: string;
   }
+}
+
+/** A list the page loaded at most `cap` rows of: with `loaded` at the cap, there may be more. */
+export interface ListCap {
+  loaded: number;
+  cap: number;
+  /** Plural, e.g. "bills". */
+  noun: string;
 }
 
 export interface DataTableProps<T> {
@@ -82,6 +94,8 @@ export interface DataTableProps<T> {
    * that a page can total what is shown. Pass a stable function.
    */
   onFilteredIds?: (ids: string[] | null) => void;
+  /** The capped lists `data` comes from. A notice says when sorting and filters cover only part of one. */
+  caps?: ListCap[];
 }
 
 /**
@@ -108,6 +122,7 @@ export function DataTable<T>({
   onPageRowIds,
   columnFilters = true,
   onFilteredIds,
+  caps,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
@@ -119,11 +134,18 @@ export function DataTable<T>({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [unselected, setUnselected] = useState(0);
   // A hidden column's filter would hide rows with no control in sight, so it does not apply.
-  const activeFilters = filterable
-    ? Object.entries(filters)
-        .filter(([id, f]) => columnVisibility?.[id] !== false && isFilterActive(f))
-        .map(([id, value]) => ({ id, value }))
-    : [];
+  // The table recomputes its rows whenever this array is a new one, so it changes only with its content.
+  const filtersKey = JSON.stringify(
+    filterable
+      ? Object.entries(filters)
+          .filter(([id, f]) => columnVisibility?.[id] !== false && isFilterActive(f))
+          .map(([id, value]) => ({ id, value }))
+      : [],
+  );
+  const activeFilters = useMemo(
+    () => JSON.parse(filtersKey) as { id: string; value: ColumnFilter }[],
+    [filtersKey],
+  );
   const filtering = activeFilters.length > 0;
   const setSelection = (next: RowSelectionState) => {
     if (onRowSelectionChange) onRowSelectionChange(next);
@@ -174,7 +196,13 @@ export function DataTable<T>({
         return matchesFilter(filter, get ? get(row.original) : row.getValue(id));
       },
     },
-    onSortingChange: setSorting,
+    onSortingChange: (updater) => {
+      setSorting(updater);
+      table.setPageIndex(0);
+    },
+    // The built-in reset runs whenever `data` is a new array, and re-renders: a page that builds `data` while
+    // rendering would loop for ever. The page is reset below, and on sort and filter changes.
+    autoResetPageIndex: false,
     onRowSelectionChange: (updater) => {
       setUnselected(0);
       setSelection(typeof updater === 'function' ? updater(selection) : updater);
@@ -195,6 +223,14 @@ export function DataTable<T>({
     },
     ...(serverPage ? { manualPagination: true } : {}),
   });
+
+  // Other rows (search, tab, new data) start at the first page.
+  const rowsKey = serverPage ? '' : JSON.stringify(data.map(getRowId));
+  useEffect(() => {
+    if (!serverPage && table.getState().pagination.pageIndex) table.setPageIndex(0);
+    // Only when the rows change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsKey]);
 
   const { pageIndex } = table.getState().pagination;
   const size = serverPage?.pageSize ?? pageSize;
@@ -272,7 +308,10 @@ export function DataTable<T>({
 
     if (kind === 'choice') {
       const value = current && 'value' in current ? current.value : '';
-      const options = [...new Set([...values.map((v) => String(v ?? '')), value])].filter(Boolean).sort();
+      const options = [...new Set([...values.map((v) => String(v ?? '')), value])]
+        .filter((o) => o && o !== BLANK_CHOICE)
+        .sort();
+      const blanks = value === BLANK_CHOICE || values.some(isBlank);
       return (
         <select
           aria-label={label}
@@ -281,6 +320,7 @@ export function DataTable<T>({
           onChange={(e) => set({ kind, value: e.target.value })}
         >
           <option value="">All</option>
+          {blanks ? <option value={BLANK_CHOICE}>(Blank)</option> : null}
           {options.map((o) => (
             <option key={o} value={o}>
               {o}
@@ -311,7 +351,8 @@ export function DataTable<T>({
             <input
               key={end}
               type={kind === 'date' ? 'date' : 'text'}
-              inputMode={kind === 'date' ? undefined : 'decimal'}
+              // A phone's decimal keypad has no colon for h:mm.
+              inputMode={kind === 'date' || kind === 'duration' ? undefined : 'decimal'}
               aria-label={`${label} ${end}`}
               aria-invalid={invalid || undefined}
               placeholder={end === 'from' ? 'From' : 'To'}
@@ -351,11 +392,28 @@ export function DataTable<T>({
     ro.observe(el);
     return () => ro.disconnect();
   }, [renderExpanded]);
+  const capped = serverPage ? [] : (caps ?? []).filter((c) => c.loaded >= c.cap);
+  const filterNames = activeFilters.map(({ id, value }) => {
+    const def = table.getColumn(id)?.columnDef;
+    const title = def?.meta?.filterLabel ?? (typeof def?.header === 'string' ? def.header : id);
+    return describeFilter(title, value);
+  });
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;
 
   return (
     <div>
+      {capped.length ? (
+        <p
+          role="status"
+          aria-label="Partial list"
+          className="mb-2 rounded-md border border-border bg-surface px-4 py-2 text-sm"
+        >
+          Sorting and filters cover only the first{' '}
+          {capped.map((c) => `${c.cap.toLocaleString('en-US')} ${c.noun}`).join(' and the first ')}. There may
+          be more that are not shown here.
+        </p>
+      ) : null}
       {hasControls || filtering || unselected ? (
         <div
           className={cn(
@@ -378,6 +436,7 @@ export function DataTable<T>({
               <span role="status" className="num text-muted">
                 {matching.length} of {data.length} rows match
               </span>
+              <span className="hidden print:inline">Filtered by {filterNames.join('; ')}.</span>
               <button
                 type="button"
                 className="text-primary hover:underline print:hidden"

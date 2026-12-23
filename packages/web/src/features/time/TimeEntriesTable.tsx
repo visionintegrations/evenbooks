@@ -67,9 +67,8 @@ export function TimeEntriesTable({
         header: 'Duration',
         accessorFn: (t) => t.minutes,
         meta: {
-          filter: 'number',
+          filter: 'duration',
           filterLabel: 'Duration in hours',
-          filterValue: (t) => t.minutes / 60,
           align: 'right',
           width: '90px',
         },
