@@ -4,6 +4,7 @@ import { Dialog, SheetContent } from '@/components/ui/dialog';
 import { useIsDesktop } from '@/lib/use-media-query';
 import { useShortcutHandler } from '@/lib/shortcuts/provider';
 import { useWriteLock } from '@/lib/write-lock';
+import { AddScreenGate } from '@/lib/write-lock-gate';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
@@ -79,7 +80,9 @@ function Shell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />
         <main id="main" className="min-h-0 flex-1 overflow-y-auto">
-          <Outlet />
+          <AddScreenGate>
+            <Outlet />
+          </AddScreenGate>
         </main>
       </div>
       <ShortcutsDialog />
@@ -103,7 +106,9 @@ function FormFrame() {
   useGlobalShortcuts();
   return (
     <div className="h-full">
-      <Outlet />
+      <AddScreenGate>
+        <Outlet />
+      </AddScreenGate>
       <ShortcutsDialog />
       <HelpPanel />
     </div>

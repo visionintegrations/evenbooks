@@ -552,9 +552,12 @@ function ReviewAction({ row, onAccept }: { row: Row<FeedLine>; onAccept: (id: st
   const s = f.suggestion;
   const ready = !!s && (s.action !== 'add' || s.split || !!s.accountName);
   const label = !s ? 'View' : s.action === 'exclude' ? 'Exclude' : 'Add';
+  // A view-only role keeps View and the chevron, which only open the details.
+  const locked = useWriteLock();
   return (
     <span className="inline-flex items-center gap-1">
       <button
+        hidden={locked && !!s}
         type="button"
         className="text-sm font-semibold text-primary hover:underline"
         onClick={(e) => {

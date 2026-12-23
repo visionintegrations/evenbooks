@@ -189,6 +189,7 @@ function HistoryTable({
                   <span className="inline-flex gap-3">
                     {r.status === 'in_progress' ? (
                       <Link
+                        hidden={locked}
                         to="/reconcile/$id"
                         params={{ id: r.id }}
                         className="text-sm font-medium text-primary hover:underline"

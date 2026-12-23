@@ -46,6 +46,10 @@ export function writeLocked(pathname: string, role: Role): boolean {
   return !OWN_SCREENS.includes(screen) && isViewOnly(role);
 }
 
+/** Screens that only add a record. A statement is a report to a view-only role, so it stays. */
+export const isAddScreen = (pathname: string) =>
+  !pathname.startsWith('/statements/') && /\/new\/?$|^\/(receive-payment|pay-bills)\/?$/.test(pathname);
+
 const WriteLockContext = createContext(false);
 export const useWriteLock = () => useContext(WriteLockContext);
 

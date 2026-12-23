@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { fxQ, q } from '@/data/queries';
 import type { BillSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { useWriteLock } from '@/lib/write-lock';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar } from '@/features/customers/MoneyBar';
@@ -24,6 +25,7 @@ type Segment = BillSegment;
 
 /** Bills (spec 4.6): Unpaid (Overdue / Due later) and Paid, then Payee, Due date, Bill amount, Open balance, Status. */
 export function BillsPage() {
+  const locked = useWriteLock();
   const bills = useQuery(q.bills());
   const navigate = useNavigate();
   const sample = useIsSampleData();
@@ -107,7 +109,7 @@ export function BillsPage() {
         enableSorting: false,
         meta: { align: 'right', width: '140px' },
         cell: ({ row: { original: b } }) =>
-          b.balance > 0 ? (
+          b.balance > 0 && !locked ? (
             <Link
               to="/pay-bills"
               search={{ billId: b.id }}
@@ -128,7 +130,7 @@ export function BillsPage() {
           ),
       },
     ],
-    [today, approvals],
+    [today, approvals, locked],
   );
 
   return (

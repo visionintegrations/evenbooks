@@ -28,6 +28,7 @@ import type { CustomerDetail, InvoiceDetail, PickedCharge, Preferences, Product 
 import { useIsSampleData } from '@/data/use-sample-data';
 import { emptyCustomer, formToCustomerInput } from '@/features/customers/customer-schema';
 import { MakeRecurringButton } from '@/features/recurring/MakeRecurring';
+import { useWriteLock } from '@/lib/write-lock';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
 import { applyDateKey, formatDate } from '@/lib/dates';
@@ -185,6 +186,7 @@ function InvoiceForm({
   initialCustomerId?: string;
   fromEstimate?: SourceEstimate;
 }) {
+  const locked = useWriteLock();
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
@@ -722,7 +724,7 @@ function InvoiceForm({
               <p className="num text-[34px] font-semibold leading-tight tracking-tight" aria-live="polite">
                 {formatMoney(balanceDue, { symbol: true })}
               </p>
-              {saved && saved.balance > 0 ? (
+              {saved && saved.balance > 0 && !locked ? (
                 <Link
                   to="/receive-payment"
                   search={{ customerId: saved.customerId, invoiceId: saved.id }}
