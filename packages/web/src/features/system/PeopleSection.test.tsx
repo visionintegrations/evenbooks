@@ -375,7 +375,15 @@ describe('people logic', () => {
       expect(text, code).not.toMatch(/raw server|[A-Z]_[A-Z]/);
       expect(text.length, code).toBeGreaterThan(20);
     }
-    expect(peopleErrorMessage(new ApiError('raw server text', 500))).toContain('nothing was changed');
+    for (const status of [500, 502, 503, 504]) {
+      const text = peopleErrorMessage(new ApiError('raw server text', status));
+      expect(text, String(status)).toContain('may or may not have been saved');
+      expect(text, String(status)).toContain('Reload the page and check');
+      expect(text, String(status)).not.toContain('nothing was changed');
+    }
+    const read = peopleErrorMessage(new ApiError('raw server text', 500), 'read');
+    expect(read).toContain('couldn’t be loaded');
+    expect(read).not.toMatch(/saved|changed|raw server/);
   });
 
   it('counts another Admin only when their login is active too', () => {
@@ -430,5 +438,134 @@ describe('People: focus after a change', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Activate the login of Ann Doe' })).toHaveFocus(),
     );
+  });
+});
+
+/** A removal that ends half done: access is gone, so the list no longer shows the company. */
+async function removeHalfway() {
+  await click('Remove Ann Doe from Birch Cafe');
+  await userEvent.setup().type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+  await userEvent.setup().click(submit('Remove from company'));
+  await screen.findByText('In no company.');
+  await userEvent.setup().click(submit('Cancel'));
+}
+
+describe('People: an unfinished removal and access given back', () => {
+  const setup = (addAnswer: () => { body: unknown }, listShowsAdd: boolean) => {
+    let companies = [link(10, 'Birch Cafe')];
+    let fail = false;
+    engine([], {
+      'GET /api/ob/system/people': () =>
+        fail ? err(500, 'X') : { body: { people: [person(7, 'Ann', { companies })] } },
+      'PUT /api/ob/system/people/7/companies/10/remove': () => {
+        companies = [];
+        return err(503, 'REMOVAL_NOT_FINISHED');
+      },
+      'POST /api/ob/system/people/7/companies': () => {
+        if (listShowsAdd) companies = [link(10, 'Birch Cafe')];
+        else fail = true;
+        return addAnswer();
+      },
+    });
+  };
+  const addBack = async () => {
+    await click('Add Ann Doe to a company');
+    await choose('Company', 'Birch Cafe');
+    await choose('Role', 'Staff');
+    await userEvent.setup().click(submit('Add to company'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+
+  it('forgets the removal once the person is added back, even if the list can’t be read', async () => {
+    setup(ok, false);
+    open();
+    await removeHalfway();
+    expect(screen.getByRole('button', { name: 'Finish removing' })).toBeInTheDocument();
+    await addBack();
+    expect(screen.queryByRole('button', { name: 'Finish removing' })).toBeNull();
+  });
+
+  it('forgets the removal when a fresh list shows the membership again', async () => {
+    // The add fails here, but the list read after it shows somebody else gave the access back.
+    setup(() => err(409, 'ALREADY_MEMBER') as never, true);
+    open();
+    await removeHalfway();
+    await click('Add Ann Doe to a company');
+    await choose('Company', 'Birch Cafe');
+    await choose('Role', 'Staff');
+    await userEvent.setup().click(submit('Add to company'));
+    expect(await dialog().findByRole('alert')).toHaveTextContent('already belongs');
+    await userEvent.setup().click(submit('Cancel'));
+    await screen.findByRole('list', { name: 'Companies of Ann Doe' });
+    expect(screen.queryByRole('button', { name: 'Finish removing' })).toBeNull();
+  });
+});
+
+describe('People: a list that can’t be reloaded', () => {
+  it('says it may be out of date, and reads it again on Retry', async () => {
+    let fail = false;
+    let active = true;
+    engine([], {
+      'GET /api/ob/system/people': () =>
+        fail ? err(500, 'X') : { body: { people: [person(1, 'Ann', { active })] } },
+      'PUT /api/ob/system/people/1/deactivate': () => {
+        active = false;
+        fail = true;
+        return ok();
+      },
+    });
+    open();
+    const user = userEvent.setup();
+    await click('Deactivate the login of Ann Doe');
+    await user.type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+    await user.click(submit('Deactivate login'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn’t be reloaded.*out of date/);
+    fail = false;
+    await click('Retry');
+    expect(await screen.findByText('Login deactivated')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Search by name or email')).toHaveFocus();
+  });
+});
+
+describe('People: somebody or something already gone', () => {
+  it('says the person has no login any more when the reload drops them', async () => {
+    let people = [person(1, 'Ann'), person(2, 'Bea')];
+    engine(() => people, {
+      'PUT /api/ob/system/people/1/deactivate': () => {
+        people = [person(2, 'Bea')];
+        return err(404, 'PERSON_NOT_FOUND');
+      },
+    });
+    open();
+    const user = userEvent.setup();
+    await click('Deactivate the login of Ann Doe');
+    await user.type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+    await user.click(submit('Deactivate login'));
+    expect(await screen.findByText(/Ann Doe no longer has a login/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(screen.getByLabelText('Search by name or email')).toHaveFocus());
+    // The old action is gone: somebody coming back doesn't reopen the dialog.
+    await click('Deactivate the login of Bea Doe');
+    expect(screen.queryByText(/no longer has a login/)).toBeNull();
+  });
+
+  it('says they were already not a member, and keeps focus', async () => {
+    let companies = [link(10, 'Birch Cafe')];
+    engine(() => [person(1, 'Ann', { companies })], {
+      'PUT /api/ob/system/people/1/companies/10/remove': () => {
+        companies = [];
+        return err(404, 'NOT_A_MEMBER');
+      },
+    });
+    open();
+    const user = userEvent.setup();
+    await click('Remove Ann Doe from Birch Cafe');
+    await user.type(dialog().getByLabelText(/Type their email/), 'ann@example.test');
+    await user.click(submit('Remove from company'));
+    expect(await screen.findByText(/Ann Doe was already not a member of Birch Cafe/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Search by name or email')).toHaveFocus());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

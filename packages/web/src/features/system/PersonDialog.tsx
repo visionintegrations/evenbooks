@@ -49,7 +49,11 @@ const rolesQ = (companyId: number) => ({
  * Runs one change. Either way the list is read again, so the page shows what is true now. After a success the
  * dialog stays until the list is in, so focus returns to a button that is still there.
  */
-function useChange(run: () => Promise<unknown>, done: () => void, failed?: (e: unknown) => void) {
+function useChange(
+  run: () => Promise<unknown>,
+  done: () => void,
+  failed?: (e: unknown, reloaded: Promise<unknown>) => unknown,
+) {
   const client = useQueryClient();
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['system', 'companies'] });
@@ -62,8 +66,9 @@ function useChange(run: () => Promise<unknown>, done: () => void, failed?: (e: u
       done();
     },
     onError: (e) => {
-      void refresh();
-      failed?.(e);
+      // Read first: an optional call would skip its arguments when there is no handler.
+      const reloaded = refresh();
+      return failed?.(e, reloaded);
     },
   });
 }
@@ -112,7 +117,12 @@ const Note = ({ children }: { children: ReactNode }) => (
   <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-sm">{children}</p>
 );
 
-export function AddDialog({ person, onClose, companyId }: DialogProps & { companyId?: number }) {
+export function AddDialog({
+  person,
+  onClose,
+  companyId,
+  onAdded,
+}: DialogProps & { companyId?: number; onAdded: (companyId: number) => void }) {
   const companies = useQuery({
     queryKey: ['system', 'companies'],
     queryFn: listSystemCompanies,
@@ -129,7 +139,10 @@ export function AddDialog({ person, onClose, companyId }: DialogProps & { compan
   const roleId = roles.data?.some((r) => r.id === role) ? role : 0;
   const m = useChange(
     () => addToCompany(person.id, { companyId: chosen, roleId, acceptUnconfirmedEmail: anyway }, reason),
-    onClose,
+    () => {
+      onAdded(chosen);
+      onClose();
+    },
   );
   // Somebody already in the company needs no confirmed email to get access back.
   const askAnyway = hasCode(m.error, 'EMAIL_NOT_CONFIRMED') || (!person.emailConfirmed && !member);
@@ -146,9 +159,9 @@ export function AddDialog({ person, onClose, companyId }: DialogProps & { compan
         m.isError
           ? peopleErrorMessage(m.error)
           : companies.isError
-            ? peopleErrorMessage(companies.error)
+            ? peopleErrorMessage(companies.error, 'read')
             : roles.isError
-              ? peopleErrorMessage(roles.error)
+              ? peopleErrorMessage(roles.error, 'read')
               : null
       }
       confirmLabel={existing ? 'Give access' : 'Add to company'}
@@ -228,7 +241,13 @@ export function RoleDialog({ person, people, company, onClose }: DialogProps & {
     <ActionDialog
       title={`Change the role of ${personName(person)}`}
       description={`In ${personCompanyName(company)}.`}
-      error={m.isError ? peopleErrorMessage(m.error) : roles.isError ? peopleErrorMessage(roles.error) : null}
+      error={
+        m.isError
+          ? peopleErrorMessage(m.error)
+          : roles.isError
+            ? peopleErrorMessage(roles.error, 'read')
+            : null
+      }
       confirmLabel="Change role"
       pending={m.isPending}
       canSubmit={Boolean(roles.data) && role > 0 && role !== company.role?.id && !losesLastAdmin}
@@ -270,12 +289,14 @@ export function RemoveDialog({
   unfinished,
   onUnfinished,
   onDone,
+  onAlreadyGone,
 }: DialogProps & {
   company: PersonCompany;
   /** Access has ended, but the removal has to be repeated. */
   unfinished: boolean;
   onUnfinished: () => void;
   onDone: () => void;
+  onAlreadyGone: () => void;
 }) {
   const [confirm, setConfirm] = useState('');
   const [reason, setReason] = useState('');
@@ -287,10 +308,14 @@ export function RemoveDialog({
   const m = useChange(
     () => removeFromCompany(person.id, company.id, confirm.trim(), reason),
     finish,
-    (e) => {
+    (e, reloaded) => {
       if (hasCode(e, 'REMOVAL_NOT_FINISHED')) onUnfinished();
-      // Somebody else finished it, or an earlier try did.
-      if (hasCode(e, 'NOT_A_MEMBER')) finish();
+      // Somebody else finished it, or an earlier try did. Closed once the list is in, as after a success.
+      if (hasCode(e, 'NOT_A_MEMBER'))
+        return reloaded.then(() => {
+          onAlreadyGone();
+          finish();
+        });
     },
   );
   const lastAdmin = !unfinished && isOnlyAdmin(person, company.id, people, roles.data);

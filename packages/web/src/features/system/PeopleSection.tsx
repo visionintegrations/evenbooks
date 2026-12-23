@@ -31,6 +31,8 @@ import { PAGE_SIZE } from './system-logic';
 interface Unfinished {
   personId: number;
   company: PersonCompany;
+  /** When the list on screen at that moment was read: only a later one says anything about access. */
+  listAt: number;
 }
 
 export function PeopleSection() {
@@ -52,23 +54,45 @@ export function PeopleSection() {
       ) : people.isError && !people.data ? (
         <LoadError error={people.error} onRetry={() => void people.refetch()} />
       ) : (
-        <PeopleList people={people.data} />
+        <PeopleList
+          people={people.data}
+          readAt={people.dataUpdatedAt}
+          stale={people.isError}
+          onReload={() => people.refetch()}
+        />
       )}
     </section>
   );
 }
 
-function PeopleList({ people }: { people: Person[] }) {
+function PeopleList({
+  people,
+  readAt,
+  stale,
+  onReload,
+}: {
+  people: Person[];
+  readAt: number;
+  /** The last reload failed, so the list may be out of date. */
+  stale: boolean;
+  onReload: () => Promise<{ isSuccess: boolean }>;
+}) {
   const session = useSession();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [action, setAction] = useState<PersonAction | null>(null);
   const [unfinished, setUnfinished] = useState<Unfinished[]>([]);
+  /** What happened, once the dialog that would have said it is gone. */
+  const [notice, setNotice] = useState<string | null>(null);
   // Focus goes back to the button that opened the dialog, or to the search box if it is gone.
   const opener = useRef<HTMLElement | null>(null);
   const searchBox = useRef<HTMLInputElement>(null);
+  // The person of the open dialog, kept for a message after they have left the list.
+  const [opened, setOpened] = useState<Person | null>(null);
   const open = (next: PersonAction) => {
+    setOpened(people.find((p) => p.id === next.personId) ?? null);
     opener.current = document.activeElement as HTMLElement | null;
+    setNotice(null);
     setAction(next);
   };
   const close = () => setAction(null);
@@ -92,6 +116,21 @@ function PeopleList({ people }: { people: Person[] }) {
   const person = action ? people.find((p) => p.id === action.personId) : undefined;
   const sameRemoval = (u: Unfinished) =>
     action?.kind === 'remove' && u.personId === action.personId && u.company.id === action.company.id;
+  const forget = (personId: number, companyId: number) =>
+    setUnfinished((list) => list.filter((u) => u.personId !== personId || u.company.id !== companyId));
+  // Access was given back: finishing the old removal now would take it away again.
+  const restored = unfinished.find(
+    (u) =>
+      readAt > u.listAt &&
+      people.some((p) => p.id === u.personId && p.companies.some((c) => c.id === u.company.id)),
+  );
+  if (restored) forget(restored.personId, restored.company.id);
+  // A reload no longer has the person of the open dialog.
+  if (action && !person) {
+    const name = opened ? personName(opened) : 'That person';
+    setAction(null);
+    setNotice(`${name} no longer has a login. The list has been reloaded.`);
+  }
 
   return (
     <>
@@ -107,6 +146,28 @@ function PeopleList({ people }: { people: Person[] }) {
             setPage(0);
           }}
         />
+      </div>
+      {stale ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-warning-soft px-3 py-2 text-sm"
+        >
+          <span className="flex-1">The list of people couldn’t be reloaded and may be out of date.</span>
+          <Button
+            size="sm"
+            onClick={() =>
+              // This button leaves with the message.
+              void onReload().then((r) => (r.isSuccess ? searchBox.current?.focus() : undefined))
+            }
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      <div aria-live="polite">
+        {notice ? (
+          <p className="rounded-md border border-border bg-warning-soft px-3 py-2 text-sm">{notice}</p>
+        ) : null}
       </div>
       {unfinished.map((u) => {
         const who = people.find((p) => p.id === u.personId);
@@ -151,7 +212,13 @@ function PeopleList({ people }: { people: Person[] }) {
       ) : null}
       {action && person ? (
         action.kind === 'add' ? (
-          <AddDialog person={person} people={people} companyId={action.companyId} onClose={close} />
+          <AddDialog
+            person={person}
+            people={people}
+            companyId={action.companyId}
+            onClose={close}
+            onAdded={(companyId) => forget(person.id, companyId)}
+          />
         ) : action.kind === 'role' ? (
           <RoleDialog person={person} people={people} company={action.company} onClose={close} />
         ) : action.kind === 'remove' ? (
@@ -164,10 +231,15 @@ function PeopleList({ people }: { people: Person[] }) {
             onUnfinished={() =>
               setUnfinished((list) => [
                 ...list.filter((u) => !sameRemoval(u)),
-                { personId: action.personId, company: action.company },
+                { personId: action.personId, company: action.company, listAt: readAt },
               ])
             }
-            onDone={() => setUnfinished((list) => list.filter((u) => !sameRemoval(u)))}
+            onDone={() => forget(action.personId, action.company.id)}
+            onAlreadyGone={() =>
+              setNotice(
+                `${personName(person)} was already not a member of ${personCompanyName(action.company)}. There was nothing to remove.`,
+              )
+            }
           />
         ) : action.kind === 'deactivate' ? (
           <DeactivateDialog person={person} people={people} onClose={close} />

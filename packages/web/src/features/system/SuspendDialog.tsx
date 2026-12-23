@@ -34,6 +34,7 @@ export function SuspendDialog({
     mutationFn: () => (suspend ? suspendCompany : reactivateCompany)(company.id, reason.trim(), confirm),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['system', 'companies'] });
+      void client.invalidateQueries({ queryKey: ['system', 'people'] });
       onClose();
     },
     onError: (e) => {

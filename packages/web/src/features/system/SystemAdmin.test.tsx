@@ -198,6 +198,8 @@ describe('System page: suspend and reactivate', () => {
     await user.click(go);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ reason: 'Unpaid', confirm: 'Birch Cafe' });
+    // The People section shows company states, so it is read again.
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/ob/system/people')).toHaveLength(2));
   });
 
   it('asks for the id when a company has no name', async () => {

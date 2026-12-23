@@ -141,11 +141,15 @@ const PEOPLE_ERRORS: Record<string, string> = {
   COMPANY_NOT_USABLE: 'This person can’t use that company right now. Choose another company.',
 };
 
-export function peopleErrorMessage(err: unknown): string {
+/** `read`: the request only loaded something. */
+export function peopleErrorMessage(err: unknown, kind: 'write' | 'read' = 'write'): string {
   if (err instanceof ApiError) {
     for (const code of err.codes) if (PEOPLE_ERRORS[code]) return PEOPLE_ERRORS[code]!;
-    // The server puts the company back; nothing was saved.
-    if (err.status >= 500) return 'Something went wrong and nothing was changed. Try again.';
+    // Without a code that says what happened (a failed commit, a gateway timeout), a change may have landed.
+    if (err.status >= 500)
+      return kind === 'read'
+        ? 'Something went wrong and this couldn’t be loaded. Close this and try again.'
+        : 'Something went wrong. The change may or may not have been saved. Reload the page and check before trying again.';
   }
   return adminErrorMessage(err);
 }
