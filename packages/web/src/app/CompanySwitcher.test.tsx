@@ -155,6 +155,17 @@ describe('the user’s own default company', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ organizationId: 'org-b' });
   });
 
+  it('keeps focus in the row after its button has gone', async () => {
+    setSession(API);
+    engine();
+    const user = userEvent.setup();
+    open();
+    await user.click(await screen.findByRole('button', { name: 'Make Birch Cafe your default company' }));
+    await screen.findByRole('button', { name: 'Make Alder Street Bakery your default company' });
+    const row = screen.getByText('Birch Cafe', { selector: 'li span' }).closest('li')!;
+    await waitFor(() => expect(row.contains(document.activeElement)).toBe(true));
+  });
+
   it('says what to do when the company can’t be used', async () => {
     setSession(API);
     engine(true);

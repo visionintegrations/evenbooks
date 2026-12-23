@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Check, Plus } from 'lucide-react';
 import { useCompanies } from '@/app/CompanySwitcher';
@@ -18,6 +19,15 @@ export function SwitchCompanyPage() {
     // Either way, read the list again: it says which one is the default now.
     onSettled: () => client.invalidateQueries({ queryKey: ['companies'] }),
   });
+  // Its button is disabled while saving and gone afterwards, which drops focus. Put it back in the same row.
+  const rows = useRef<HTMLUListElement>(null);
+  const { status, variables } = makeDefault;
+  useEffect(() => {
+    if (status !== 'success' && status !== 'error') return;
+    if (document.activeElement !== document.body) return;
+    const row = rows.current?.querySelector<HTMLElement>(`[data-company="${variables}"]`);
+    (row?.querySelector<HTMLElement>('button:not(:disabled)') ?? row)?.focus();
+  }, [status, variables]);
   // With one company there is nothing to choose.
   const choosable = !sample && companies.length > 1;
   return (
@@ -40,45 +50,53 @@ export function SwitchCompanyPage() {
         <Loading label="Loading your companies…" />
       ) : (
         <ul
+          ref={rows}
           className="mt-5 divide-y divide-border rounded-md border border-border bg-surface"
           aria-label="Your companies"
         >
           {companies.map((c) => {
             const isOpen = c.id === currentId;
             return (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <li
+                key={c.id}
+                data-company={c.id}
+                tabIndex={-1}
+                className="flex flex-wrap items-center gap-3 px-4 py-3"
+              >
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary-soft text-primary">
                   <Building2 className="size-4" />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="min-w-36 flex-1 break-words">
                   <span className="block font-medium">{c.name}</span>
                   {c.baseCurrency ? (
                     <span className="block text-xs text-subtle">Home currency {c.baseCurrency}</span>
                   ) : null}
                 </span>
-                {choosable && c.isDefault ? <Badge tone="positive">Default</Badge> : null}
-                {choosable && !c.isDefault && !c.accessDeactivated ? (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={makeDefault.isPending}
-                    onClick={() => makeDefault.mutate(c.id)}
-                    aria-label={`Make ${c.name} your default company`}
-                  >
-                    Make default
-                  </Button>
-                ) : null}
-                {c.accessDeactivated ? (
-                  <span className="text-sm text-muted">Not available</span>
-                ) : isOpen ? (
-                  <span className="flex items-center gap-1 text-sm text-muted">
-                    <Check className="size-4 text-primary" /> Open now
-                  </span>
-                ) : (
-                  <Button size="sm" onClick={() => open(c.id)} aria-label={`Open ${c.name}`}>
-                    Open
-                  </Button>
-                )}
+                <span className="ml-auto flex items-center gap-3">
+                  {choosable && c.isDefault ? <Badge tone="positive">Default</Badge> : null}
+                  {choosable && !c.isDefault && !c.accessDeactivated ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={makeDefault.isPending}
+                      onClick={() => makeDefault.mutate(c.id)}
+                      aria-label={`Make ${c.name} your default company`}
+                    >
+                      Make default
+                    </Button>
+                  ) : null}
+                  {c.accessDeactivated ? (
+                    <span className="text-sm text-muted">Not available</span>
+                  ) : isOpen ? (
+                    <span className="flex items-center gap-1 text-sm text-muted">
+                      <Check className="size-4 text-primary" /> Open now
+                    </span>
+                  ) : (
+                    <Button size="sm" onClick={() => open(c.id)} aria-label={`Open ${c.name}`}>
+                      Open
+                    </Button>
+                  )}
+                </span>
               </li>
             );
           })}
