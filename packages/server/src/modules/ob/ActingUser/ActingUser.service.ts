@@ -9,7 +9,7 @@ import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvite
 
 /**
  * Evenbooks: the user that work nobody signed in for runs as, such as a payment
- * webhook.
+ * webhook or a recurring invoice.
  *
  * Membership decides: `users.tenant_id` is only the company a user started in,
  * so the owner of a second company isn't found through it.
@@ -56,15 +56,23 @@ export class ActingUserService {
   }
 
   /**
-   * Switches the context to the company and its first candidate that is also
-   * active in the company's own users table, which roles and "created by" use.
+   * The first candidate that is also active in the company's own users table,
+   * which roles and "created by" use. Leaves the caller's context as it is.
    */
-  async actAs(tenant: TenantModel): Promise<void> {
+  async find(tenant: TenantModel): Promise<SystemUser | undefined> {
     const candidates = await this.candidates(tenant.id);
+    if (!candidates.length) return undefined;
+
+    return this.cls.run(async () => {
+      this.cls.set('organizationId', tenant.organizationId);
+      return this.firstInCompany(candidates);
+    });
+  }
+
+  /** Switches the context to the company and the user found for it. */
+  async actAs(tenant: TenantModel): Promise<void> {
+    const user = await this.find(tenant);
     this.cls.set('organizationId', tenant.organizationId);
-    const user = candidates.length
-      ? await this.firstInCompany(candidates)
-      : undefined;
     if (!user) {
       throw new Error(
         `Organization ${tenant.organizationId} has no active user to act as.`,

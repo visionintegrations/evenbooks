@@ -18,6 +18,10 @@ import { TenantModel } from '../src/modules/System/models/TenantModel';
 import { ActingUserService } from '../src/modules/ob/ActingUser/ActingUser.service';
 import { HeldWebhookApplyService } from '../src/modules/ob/HeldWebhooks/HeldWebhookApply.service';
 import { PaymentSettlementService } from '../src/modules/ob/Payments/PaymentSettlement.service';
+import { ScanRecurringInvoices } from '../src/modules/RecurringInvoices/services/ScanRecurringInvoices.service';
+import { RecurringInvoicesQueue } from '../src/modules/RecurringInvoices/services/RecurringInvoicesQueue.service';
+import { ScanRecurringJournals } from '../src/modules/EE/RecurringJournals/services/ScanRecurringJournals.service';
+import { RecurringJournalsQueue } from '../src/modules/EE/RecurringJournals/services/RecurringJournalsQueue.service';
 import { StripeWebhooksSubscriber } from '../src/modules/StripePayment/subscribers/StripeWebhooksSubscriber';
 import {
   app,
@@ -79,6 +83,32 @@ describe('The user a company acts as (e2e)', () => {
     });
     expect(stripe).toBe(settlement);
     return settlement;
+  };
+  /** The user the recurring invoices and journals scans queue a company with. */
+  const recurringUsers = async (tenant: TenantModel) => {
+    const scans = [
+      [ScanRecurringInvoices, RecurringInvoicesQueue],
+      [ScanRecurringJournals, RecurringJournalsQueue],
+    ] as [Type<{ scan(): Promise<void> }>, Type<any>][];
+    const users: number[][] = [];
+    for (const [scan, queue] of scans) {
+      const enqueue = jest
+        .spyOn(app.get(queue, { strict: false }), 'enqueueTenant')
+        .mockResolvedValue(undefined);
+      try {
+        const service = await resolve(scan);
+        await run(() => service.scan());
+        users.push(
+          enqueue.mock.calls
+            .map(([job]: any[]) => job)
+            .filter((job) => job.organizationId === tenant.organizationId)
+            .map((job) => Number(job.userId)),
+        );
+      } finally {
+        enqueue.mockRestore();
+      }
+    }
+    return users;
   };
   const invite = async () => {
     const email = `acting-${faker.string.alphanumeric(12).toLowerCase()}@example.com`;
@@ -280,6 +310,7 @@ describe('The user a company acts as (e2e)', () => {
 
     await withoutOwner(async () => {
       expect(await actingUser(second)).toBe(member);
+      expect(await recurringUsers(second)).toEqual([[member], [member]]);
     });
   });
 
@@ -298,6 +329,13 @@ describe('The user a company acts as (e2e)', () => {
 
     await withoutOwner(async () => {
       await expect(actingUser(second)).rejects.toThrow('no active user');
+      const systemOwner = () => knex()('users').where({ id: ownerId });
+      await systemOwner().update({ active: false });
+      try {
+        expect(await recurringUsers(second)).toEqual([[], []]);
+      } finally {
+        await systemOwner().update({ active: true });
+      }
     });
     const service = await resolve(ActingUserService);
     const candidates = await service.candidates(second.id);
@@ -309,6 +347,7 @@ describe('The user a company acts as (e2e)', () => {
     await knex()('user_tenants').where({ userId: user }).delete();
     await withoutOwner(async () => {
       expect(await actingUser(second)).toBe(user);
+      expect(await recurringUsers(second)).toEqual([[user], [user]]);
     });
   });
 
@@ -317,5 +356,7 @@ describe('The user a company acts as (e2e)', () => {
       organizationId: orgainzationId,
     });
     expect(await actingUser(first)).toBe(ownerId);
+    expect(await recurringUsers(first)).toEqual([[ownerId], [ownerId]]);
+    expect(await recurringUsers(second)).toEqual([[ownerId], [ownerId]]);
   });
 });

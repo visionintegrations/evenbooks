@@ -1,8 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { withoutPendingInvites } from '@/modules/ob/PendingInvites/pendingInvites';
-import { TenantModel } from '@/modules/System/models/TenantModel';
+import { ActingUserService } from '@/modules/ob/ActingUser/ActingUser.service';
 import { SystemUser } from '@/modules/System/models/SystemUser';
-import { UserTenant } from '@/modules/System/models/UserTenant.model';
+import { TenantModel } from '@/modules/System/models/TenantModel';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
 import { RecurringJournalsQueue } from './RecurringJournalsQueue.service';
 
@@ -16,11 +15,7 @@ export class ScanRecurringJournals {
     @Inject(TenantModel.name)
     private readonly tenantModel: typeof TenantModel,
 
-    @Inject(SystemUser.name)
-    private readonly systemUserModel: typeof SystemUser,
-
-    @Inject(UserTenant.name)
-    private readonly userTenantModel: typeof UserTenant,
+    private readonly actingUser: ActingUserService,
     private readonly suspensions: TenantSuspensionService,
   ) {}
 
@@ -41,7 +36,7 @@ export class ScanRecurringJournals {
 
     // Evenbooks: a suspended company catches up after it is reactivated.
     for (const tenant of await this.suspensions.withoutSuspended(tenants)) {
-      const user = await this.findTenantUser(tenant.id);
+      const user = await this.findTenantUser(tenant);
 
       if (!user) {
         this.logger.warn(
@@ -58,33 +53,20 @@ export class ScanRecurringJournals {
   }
 
   /**
-   * Finds an active user for the tenant, preferring the workspace owner.
-   * Falls back to the legacy `users.tenant_id` link for older tenants.
+   * Finds the user to run as, preferring the workspace owner. A company that
+   * can't be read is skipped, so the others are still queued.
    */
-  private async findTenantUser(tenantId: number): Promise<SystemUser | null> {
-    const membership = await this.userTenantModel
-      .query()
-      .where('tenantId', tenantId)
-      .orderByRaw("CASE WHEN role = 'owner' THEN 0 ELSE 1 END")
-      .first();
-
-    if (membership) {
-      const user = await this.systemUserModel
-        .query()
-        .findById(membership.userId)
-        .modify('active');
-
-      if (user) {
-        return user;
-      }
+  private async findTenantUser(
+    tenant: TenantModel,
+  ): Promise<SystemUser | undefined> {
+    try {
+      return await this.actingUser.find(tenant);
+    } catch (error) {
+      this.logger.error(
+        `Recurring journals scan failed for tenant ${tenant.organizationId}.`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return undefined;
     }
-
-    return this.systemUserModel
-      .query()
-      .where('tenantId', tenantId)
-      .modify('active')
-      .modify(withoutPendingInvites)
-      .orderBy('id', 'ASC')
-      .first();
   }
 }
