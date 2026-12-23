@@ -1,0 +1,449 @@
+import request = require('supertest');
+import { faker } from '@faker-js/faker';
+import { Knex } from 'knex';
+import { ClsService } from 'nestjs-cls';
+import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
+import { allow } from './_utils/restricted-user';
+import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
+import { TenantUser } from '../src/modules/Tenancy/TenancyModels/models/TenantUser.model';
+
+/**
+ * Evenbooks: an email has one account, whichever companies invite it. Its
+ * owner joins another company by signing in, never through the link alone, and
+ * the inviting company isn't told that the account exists.
+ *
+ * Two real companies, both owned by the shared e2e user: the first is the
+ * shared one, the second is added here.
+ */
+const PASSWORD = 'Multi-company-pass-1';
+const OTHER_PASSWORD = 'Somebody-elses-pass-2';
+const HOUR = 60 * 60 * 1000;
+const UNKNOWN_TOKEN = 'f'.repeat(64);
+
+const http = () => request(app.getHttpServer());
+const knex = () => app.get<Knex>(SystemKnexConnection);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const newEmail = () =>
+  `multi-${faker.string.alphanumeric(12).toLowerCase()}@example.com`;
+const errorType = (res: request.Response) => res.body?.errors?.[0]?.type;
+
+type Permission = 'items' | 'accounts';
+interface Company {
+  organizationId: string;
+  tenantId: number;
+  /** A role that reads items only, and one that reads accounts only. */
+  roles: Record<Permission, number>;
+}
+let first: Company;
+let second: Company;
+
+const asOwner = (company: Pick<Company, 'organizationId'>, req: request.Test) =>
+  req
+    .set('Authorization', AuthorizationHeader)
+    .set('organization-id', company.organizationId);
+
+const signin = async (email: string, password = PASSWORD) => {
+  const res = await http()
+    .post('/auth/signin')
+    .send({ email, password })
+    .expect(201);
+  return String(res.body.access_token);
+};
+const as = (token: string, company: Company, req: request.Test) =>
+  req
+    .set('Authorization', `Bearer ${token}`)
+    .set('organization-id', company.organizationId);
+
+const usersOf = (email: string) => knex()('users').where({ email });
+const membershipsOf = async (userId: number): Promise<number[]> => {
+  const rows = await knex()('user_tenants').where({ userId });
+  return rows
+    .map((row: any) => Number(row.tenantId))
+    .sort((a: number, b: number) => a - b);
+};
+const invitesOf = (company: Company, email: string) =>
+  knex()('user_invites').where({ tenantId: company.tenantId, email });
+
+/** Invites the email; returns the response, tenant user id and mailed token. */
+const invite = async (
+  company: Company,
+  email: string,
+  role: Permission = 'items',
+) => {
+  const res = await asOwner(company, http().patch('/invite'))
+    .send({ email, roleId: company.roles[role] })
+    .expect(200);
+  const invites = await invitesOf(company, email);
+  expect(invites).toHaveLength(1);
+  return {
+    body: res.body,
+    id: Number(res.body.invited_user.id),
+    token: String(invites[0].token),
+  };
+};
+const accept = (token: string, password = PASSWORD) =>
+  http()
+    .post(`/invite/accept/${token}`)
+    .send({ firstName: 'New', lastName: 'Person', password });
+const join = (token: string, session?: string) => {
+  const req = http().post(`/invite/join/${token}`);
+  return session ? req.set('Authorization', `Bearer ${session}`) : req;
+};
+const listed = async (company: Company, id: number) => {
+  const res = await asOwner(company, http().get('/users')).expect(200);
+  return res.body.find((row: any) => Number(row.id) === id);
+};
+const remove = (company: Company, id: number) =>
+  asOwner(company, http().delete(`/users/${id}`)).expect(200);
+
+/** Somebody with an account, who belongs to the first company. */
+const member = async (role: Permission = 'items') => {
+  const email = newEmail();
+  const { token, id } = await invite(first, email, role);
+  await accept(token).expect(201);
+  const [user] = await usersOf(email);
+  return {
+    email,
+    tenantUserId: id,
+    userId: Number(user.id),
+    session: await signin(email),
+  };
+};
+
+/** What the person may read in the company shows which role they have. */
+const expectRole = async (
+  session: string,
+  company: Company,
+  role: Permission,
+) => {
+  const items = await as(session, company, http().get('/items'));
+  const accounts = await as(session, company, http().get('/accounts'));
+  expect({ items: items.status, accounts: accounts.status }).toEqual(
+    role === 'items'
+      ? { items: 200, accounts: 403 }
+      : { items: 403, accounts: 200 },
+  );
+};
+const expectNoAccess = async (session: string, company: Company) => {
+  await as(session, company, http().get('/items')).expect(401);
+  await as(session, company, http().get('/accounts')).expect(401);
+};
+
+const createRole = async (
+  organizationId: string,
+  permissions: ReturnType<typeof allow>,
+) => {
+  const res = await asOwner({ organizationId }, http().post('/roles')).send({
+    roleName: `Multi ${faker.string.alphanumeric(8)}`,
+    roleDescription: 'e2e: multi-company invite',
+    permissions,
+  });
+  expect(res.status).toBe(201);
+  return Number(res.body.data?.id ?? res.body.id);
+};
+const company = async (organizationId: string): Promise<Company> => ({
+  organizationId,
+  tenantId: Number(
+    (await knex()('tenants').where({ organizationId }).first()).id,
+  ),
+  roles: {
+    items: await createRole(organizationId, allow('Item', ['View'])),
+    accounts: await createRole(organizationId, allow('Account', ['View'])),
+  },
+});
+
+/** Adds a company for the shared e2e user and waits until it is built. */
+const addCompany = async (): Promise<string> => {
+  const limit = process.env.EVENBOOKS_MAX_COMPANIES_PER_USER;
+  process.env.EVENBOOKS_MAX_COMPANIES_PER_USER = '0';
+  let res: request.Response;
+  try {
+    res = await http()
+      .post('/workspaces')
+      .set('Authorization', AuthorizationHeader)
+      .send({
+        name: 'Second Inviting Company',
+        baseCurrency: 'USD',
+        location: 'US',
+        language: 'en',
+        fiscalYear: 'january',
+        timezone: 'America/New_York',
+      });
+  } finally {
+    if (limit === undefined)
+      delete process.env.EVENBOOKS_MAX_COMPANIES_PER_USER;
+    else process.env.EVENBOOKS_MAX_COMPANIES_PER_USER = limit;
+  }
+  expect(res.status).toBe(200);
+
+  for (let i = 0; i < 300; i++) {
+    const job = await http()
+      .get(`/workspaces/build/${res.body.job_id}`)
+      .set('Authorization', AuthorizationHeader)
+      .expect(200);
+    if (job.body.is_failed)
+      throw new Error(`build failed: ${JSON.stringify(job.body)}`);
+    if (job.body.is_completed) return String(res.body.organization_id);
+    await sleep(1000);
+  }
+  throw new Error('The second company was not built in time.');
+};
+
+beforeAll(async () => {
+  first = await company(orgainzationId);
+  second = await company(await addCompany());
+}, 600_000);
+
+describe('Inviting somebody who has an account (e2e)', () => {
+  it('creates no second account and leaves the existing one as it was', async () => {
+    const person = await member();
+    const before = await usersOf(person.email);
+    const { token } = await invite(second, person.email);
+
+    expect(await usersOf(person.email)).toEqual(before);
+    expect(before).toHaveLength(1);
+    expect(await membershipsOf(person.userId)).toEqual([first.tenantId]);
+    // Only the reader of the mailed link is told to sign in.
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body.requires_signin).toBe(true);
+  });
+
+  it('tells the inviting company nothing about the account', async () => {
+    const person = await member();
+    const known = await invite(second, person.email);
+    const unknown = await invite(second, newEmail());
+
+    /** The parts that differ between any two invitations. */
+    const comparable = (user: any) => {
+      expect(user).toBeTruthy();
+      const { id, email, ...rest } = user;
+      Object.keys(rest)
+        .filter((key) => /_at(_|$)|_at$/.test(key) && rest[key])
+        .forEach((key) => (rest[key] = 'a date'));
+      return JSON.parse(
+        JSON.stringify(rest).split(email).join('the email') || '{}',
+      );
+    };
+    const views = async ({ id, body }: typeof known) => ({
+      response: { ...body, invited_user: comparable(body.invited_user) },
+      list: comparable(await listed(second, id)),
+      one: comparable(
+        (await asOwner(second, http().get(`/users/${id}`)).expect(200)).body,
+      ),
+    });
+    const seen = await views(known);
+    expect(seen).toEqual(await views(unknown));
+    expect(seen.list.system_user_id ?? null).toBeNull();
+    expect(seen.one.system_user_id ?? null).toBeNull();
+    expect(seen.response.invited_user.system_user_id ?? null).toBeNull();
+
+    // Resending says no more than inviting did.
+    const cls = app.get(ClsService);
+    await cls.runWith(
+      { organizationId: second.organizationId } as any,
+      async () => {
+        await cls.resolveProxyProviders();
+        const users = app.get(TenantUser.name, { strict: false });
+        await users()
+          .query()
+          .whereIn('id', [known.id, unknown.id])
+          .patch({ invitedAt: new Date(Date.now() - HOUR) });
+      },
+    );
+    const resend = async (id: number) => {
+      const res = await asOwner(
+        second,
+        http().post(`/invite/users/${id}/resend`),
+      );
+      return {
+        status: res.status,
+        message: res.body.message,
+        user: comparable(res.body.user),
+      };
+    };
+    const resent = await resend(known.id);
+    expect([200, 201]).toContain(resent.status);
+    expect(resent).toEqual(await resend(unknown.id));
+    expect(resent.user.system_user_id ?? null).toBeNull();
+    // The link was replaced, and still leads to the one account.
+    const [current] = await invitesOf(second, person.email);
+    expect(current.token).not.toBe(known.token);
+    expect(Number(current.userId)).toBe(person.userId);
+  });
+
+  it('refuses the public accept and leaves the password alone', async () => {
+    const person = await member();
+    const { token } = await invite(second, person.email);
+    const before = await usersOf(person.email);
+
+    const res = await accept(token, OTHER_PASSWORD);
+    expect(res.status).toBe(400);
+    expect(errorType(res)).toBe('INVITE_SIGNIN_REQUIRED');
+
+    expect(await usersOf(person.email)).toEqual(before);
+    expect(await membershipsOf(person.userId)).toEqual([first.tenantId]);
+    await signin(person.email);
+    await http()
+      .post('/auth/signin')
+      .send({ email: person.email, password: OTHER_PASSWORD })
+      .expect(401);
+    // The invitation is still there for its owner.
+    await join(token, person.session).expect(200);
+  });
+});
+
+describe('Joining as the signed-in user (e2e)', () => {
+  it('gives access only once joined, with the right role in each company', async () => {
+    const person = await member('items');
+    const { token, id } = await invite(second, person.email, 'accounts');
+    await expectRole(person.session, first, 'items');
+    await expectNoAccess(person.session, second);
+
+    const res = await join(token, person.session).expect(200);
+    expect(res.body).toEqual({ organization_id: second.organizationId });
+    expect(await membershipsOf(person.userId)).toEqual(
+      [first.tenantId, second.tenantId].sort((a, b) => a - b),
+    );
+    expect(await usersOf(person.email)).toHaveLength(1);
+    expect(await invitesOf(second, person.email)).toHaveLength(0);
+    expect(await listed(second, id)).toMatchObject({
+      is_invite_accepted: true,
+      system_user_id: person.userId,
+    });
+
+    // The same session, back and forth, then a new one.
+    await expectRole(person.session, second, 'accounts');
+    await expectRole(person.session, first, 'items');
+    await expectRole(person.session, second, 'accounts');
+    const later = await signin(person.email);
+    await expectRole(later, first, 'items');
+    await expectRole(later, second, 'accounts');
+
+    // The link works once.
+    const again = await join(token, person.session);
+    expect(again.status).toBe(400);
+    expect(errorType(again)).toBe('INVITE_TOKEN_INVALID');
+  });
+
+  it('refuses somebody else, a signed-out reader and an API key', async () => {
+    const person = await member();
+    const other = await member();
+    const { token } = await invite(second, person.email);
+
+    const refused = await join(token, other.session);
+    expect(refused.status).toBe(403);
+    expect(errorType(refused)).toBe('INVITE_OTHER_ACCOUNT');
+    await join(token).expect(401);
+    const key = await asOwner(first, http().post('/api-keys/generate'))
+      .send({ name: 'Multi-company invite key' })
+      .expect(201);
+    await join(token, String(key.body.key)).expect(403);
+
+    await expectNoAccess(other.session, second);
+    await expectNoAccess(person.session, second);
+    expect(await membershipsOf(other.userId)).toEqual([first.tenantId]);
+    expect(await membershipsOf(person.userId)).toEqual([first.tenantId]);
+    // None of that used the invitation up.
+    await join(token, person.session).expect(200);
+  });
+
+  it('refuses a new person nobody has made an account for yet', async () => {
+    const other = await member();
+    const { token } = await invite(second, newEmail());
+    const res = await join(token, other.session);
+    expect(res.status).toBe(403);
+    expect(errorType(res)).toBe('INVITE_OTHER_ACCOUNT');
+    await accept(token).expect(201);
+  });
+
+  it('refuses an expired invitation', async () => {
+    const person = await member();
+    const { token } = await invite(second, person.email);
+    await invitesOf(second, person.email).update({
+      createdAt: new Date(Date.now() - 25 * HOUR),
+    });
+    const res = await join(token, person.session);
+    expect(res.status).toBe(400);
+    expect(errorType(res)).toBe('INVITE_TOKEN_INVALID');
+    await expectNoAccess(person.session, second);
+  });
+
+  it('refuses a cancelled invitation, which leaves the account alone', async () => {
+    const person = await member();
+    const { token, id } = await invite(second, person.email);
+    const before = await usersOf(person.email);
+    await remove(second, id);
+
+    const res = await join(token, person.session);
+    expect(res.status).toBe(400);
+    expect(errorType(res)).toBe('INVITE_TOKEN_INVALID');
+    expect(errorType(await join(UNKNOWN_TOKEN, person.session))).toBe(
+      'INVITE_TOKEN_INVALID',
+    );
+    await expectNoAccess(person.session, second);
+    expect(await usersOf(person.email)).toEqual(before);
+    await expectRole(await signin(person.email), first, 'items');
+  });
+});
+
+describe('Two companies and one person (e2e)', () => {
+  it('two companies inviting one new email share one account', async () => {
+    const email = newEmail();
+    const early = await invite(first, email, 'items');
+    const late = await invite(second, email, 'accounts');
+    expect(await usersOf(email)).toHaveLength(1);
+    const check = await http().get(`/invite/check/${late.token}`).expect(200);
+    expect(check.body.requires_signin).toBe(false);
+
+    // The one invited later is accepted first; the other stays open.
+    await accept(late.token).expect(201);
+    const [user] = await usersOf(email);
+    expect(await membershipsOf(user.id)).toEqual([second.tenantId]);
+    expect(await invitesOf(first, email)).toHaveLength(1);
+    const session = await signin(email);
+    await expectRole(session, second, 'accounts');
+    await expectNoAccess(session, first);
+
+    const refused = await accept(early.token, OTHER_PASSWORD);
+    expect(errorType(refused)).toBe('INVITE_SIGNIN_REQUIRED');
+    await join(early.token, session).expect(200);
+
+    expect(await usersOf(email)).toHaveLength(1);
+    await expectRole(session, first, 'items');
+    await expectRole(session, second, 'accounts');
+  });
+
+  it('cancelling one of two invitations keeps the other', async () => {
+    const email = newEmail();
+    const kept = await invite(first, email);
+    const cancelled = await invite(second, email);
+    await remove(second, cancelled.id);
+
+    expect(errorType(await accept(cancelled.token))).toBe(
+      'INVITE_TOKEN_INVALID',
+    );
+    await accept(kept.token).expect(201);
+    const session = await signin(email);
+    await expectRole(session, first, 'items');
+    await expectNoAccess(session, second);
+  });
+
+  it('somebody removed and invited again gets the new role', async () => {
+    const person = await member('items');
+    const before = await invite(second, person.email, 'items');
+    await join(before.token, person.session).expect(200);
+    // This caches the old role.
+    await expectRole(person.session, second, 'items');
+
+    await remove(second, before.id);
+    await expectNoAccess(person.session, second);
+    await expectRole(person.session, first, 'items');
+
+    const again = await invite(second, person.email, 'accounts');
+    await expectNoAccess(person.session, second);
+    await join(again.token, person.session).expect(200);
+    await expectRole(person.session, second, 'accounts');
+    await expectRole(person.session, first, 'items');
+    expect(await usersOf(person.email)).toHaveLength(1);
+  });
+});
