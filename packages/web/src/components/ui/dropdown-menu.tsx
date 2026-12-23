@@ -1,5 +1,6 @@
 import { DropdownMenu as M } from 'radix-ui';
 import { cn } from '@/lib/cn';
+import { isChangingCommand, useWriteLock } from '@/lib/write-lock';
 
 export const DropdownMenu = M.Root;
 export const DropdownMenuTrigger = M.Trigger;
@@ -25,7 +26,8 @@ export function DropdownMenuContent({
   );
 }
 
-export function DropdownMenuItem({ className, ...props }: React.ComponentProps<typeof M.Item>) {
+export function DropdownMenuItem({ className, disabled, ...props }: React.ComponentProps<typeof M.Item>) {
+  const { menus } = useWriteLock();
   return (
     <M.Item
       className={cn(
@@ -33,6 +35,7 @@ export function DropdownMenuItem({ className, ...props }: React.ComponentProps<t
         className,
       )}
       {...props}
+      disabled={disabled || (menus && isChangingCommand(props.children))}
     />
   );
 }

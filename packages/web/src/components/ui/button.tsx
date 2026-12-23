@@ -1,7 +1,8 @@
-import { forwardRef, type ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
+import { useWriteLock } from '@/lib/write-lock';
 
 export const buttonVariants = cva(
   'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
@@ -38,6 +39,23 @@ export interface ButtonProps
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ({ className, variant, size, asChild, type, ...props }, ref) => {
+    const { buttons } = useWriteLock();
+    const acts = ['primary', 'cta', 'footer-primary', 'danger'].includes(variant ?? '') || type === 'submit';
+    if (buttons && acts) {
+      // A link can't be disabled, so it becomes a disabled button with the same label.
+      const child = props.children as ReactElement<{ children?: ReactNode }>;
+      return (
+        <button
+          ref={ref}
+          type="button"
+          className={cn(buttonVariants({ variant, size }), className)}
+          aria-label={props['aria-label']}
+          disabled
+        >
+          {asChild ? child.props.children : props.children}
+        </button>
+      );
+    }
     const Comp = asChild ? Slot.Root : 'button';
     return (
       <Comp
