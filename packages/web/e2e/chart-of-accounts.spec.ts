@@ -81,7 +81,7 @@ test('chart of accounts: create, sub-account, edit, inactive', async ({ page, re
   await page.getByRole('menuitem', { name: 'Make inactive' }).click();
   await expect(page.getByText('Fuel is now inactive.')).toBeVisible();
   await expect(table.getByRole('row').filter({ hasText: /^Fuel/ })).toHaveCount(0);
-  await page.getByLabel('Status').selectOption('inactive');
+  await page.getByLabel('Status', { exact: true }).selectOption('inactive');
   await expect(table.getByRole('row').filter({ hasText: /^Fuel/ })).toContainText('Inactive');
   expect((await flat(true)).find((r) => r.id === fuel.id)?.active).toBe(0);
 

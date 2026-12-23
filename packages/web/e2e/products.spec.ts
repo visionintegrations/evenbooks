@@ -53,15 +53,15 @@ test('products and services: create service and inventory, edit, make inactive',
     .click();
   await page.getByRole('button', { name: 'Save and close' }).click();
   await expect(page.getByText('Enter a name')).toBeVisible();
-  await page.getByLabel('Name').fill('Garden design hour');
-  await page.getByLabel('SKU').fill('GD-1');
-  await page.getByLabel('Sales description').fill('Garden design, per hour');
+  await page.getByLabel('Name', { exact: true }).fill('Garden design hour');
+  await page.getByLabel('SKU', { exact: true }).fill('GD-1');
+  await page.getByLabel('Sales description', { exact: true }).fill('Garden design, per hour');
   await page.getByLabel('Sales price/rate').fill('85.50');
   await page.getByLabel('Sales tax').selectOption({ label: 'State tax (6.25%)' });
   await page.getByRole('button', { name: 'Save and close' }).click();
   await expect(page.getByText(/^Product\/service “Garden design hour” saved\.$/)).toBeVisible();
   await expect(page).toHaveURL(/\/products$/);
-  const row = page.getByRole('row').filter({ hasText: 'Garden design hour' });
+  const row = page.locator('tbody').getByRole('row').filter({ hasText: 'Garden design hour' });
   await expect(row).toContainText('GD-1');
   await expect(row).toContainText('Service');
   await expect(row).toContainText('85.50');
@@ -75,16 +75,18 @@ test('products and services: create service and inventory, edit, make inactive',
     .click();
   await expect(page.getByLabel('Sold to customers')).toBeDisabled();
   await expect(page.getByLabel('Initial quantity on hand')).toBeDisabled();
-  await page.getByLabel('Name').fill('Cedar planter box');
-  await page.getByLabel('SKU').fill('CPB-2');
-  await page.getByLabel('Reorder point').fill('5');
+  await page.getByLabel('Name', { exact: true }).fill('Cedar planter box');
+  await page.getByLabel('SKU', { exact: true }).fill('CPB-2');
+  await page.getByLabel('Reorder point', { exact: true }).fill('5');
   await page.getByLabel('Sales price/rate').fill('49');
-  await page.getByLabel('Cost').fill('21.25');
+  await page.getByLabel('Cost', { exact: true }).fill('21.25');
   await expect(page.locator('#item-expense option:checked')).toHaveText('Cost of Goods Sold');
   await expect(page.locator('#item-inv-account option:checked')).toHaveText('Inventory Asset');
   await page.getByRole('button', { name: 'Save and close' }).click();
   await expect(page.getByText(/^Product\/service “Cedar planter box” saved\.$/)).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'Cedar planter box' })).toContainText('Inventory');
+  await expect(page.locator('tbody').getByRole('row').filter({ hasText: 'Cedar planter box' })).toContainText(
+    'Inventory',
+  );
 
   let saved = await items();
   const svc = saved.find((i) => i.name === 'Garden design hour')!;
@@ -116,7 +118,9 @@ test('products and services: create service and inventory, edit, make inactive',
   await page.getByRole('button', { name: 'Save and close' }).click();
   // The create toast can still be on screen: wait for the dialog to close and the row to change.
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('row').filter({ hasText: 'Garden design hour' })).toContainText('90.00');
+  await expect(
+    page.locator('tbody').getByRole('row').filter({ hasText: 'Garden design hour' }),
+  ).toContainText('90.00');
   saved = await items();
   expect(saved.find((i) => i.id === svc.id)).toMatchObject({ sell_price: 90, sell_tax_rate_id: null });
 
@@ -124,9 +128,13 @@ test('products and services: create service and inventory, edit, make inactive',
   await page.getByRole('button', { name: 'More actions for Cedar planter box' }).click();
   await page.getByRole('menuitem', { name: 'Make inactive' }).click();
   await expect(page.getByText(/^Cedar planter box is now inactive\.$/)).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'Cedar planter box' })).toHaveCount(0);
-  await page.getByLabel('Status').selectOption('inactive');
-  await expect(page.getByRole('row').filter({ hasText: 'Cedar planter box' })).toContainText('Inactive');
+  await expect(page.locator('tbody').getByRole('row').filter({ hasText: 'Cedar planter box' })).toHaveCount(
+    0,
+  );
+  await page.getByLabel('Status', { exact: true }).selectOption('inactive');
+  await expect(page.locator('tbody').getByRole('row').filter({ hasText: 'Cedar planter box' })).toContainText(
+    'Inactive',
+  );
   const inactive = await items(true);
   expect(inactive.map((i) => i.id)).toEqual([inv.id]);
   expect((await items()).map((i) => i.id)).toEqual([svc.id]);

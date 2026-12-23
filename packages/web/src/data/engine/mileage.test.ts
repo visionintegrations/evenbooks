@@ -14,6 +14,33 @@ describe('mileage on the engine', () => {
     vi.unstubAllGlobals();
   });
 
+  it('sends the column sort and filters for the engine to apply to every trip', async () => {
+    const calls = stubEngine(() => ({ body: { data: [] } }));
+    await engineSource.trips({
+      sort: 'miles',
+      direction: 'desc',
+      columnFilters: {
+        purpose: { kind: 'text', value: ' visit ' },
+        miles: { kind: 'number', from: '1,000', to: 'abc' },
+        deduction: { kind: 'money', from: '12.5', to: '' },
+        date: { kind: 'date', from: '2026-01-01', to: '' },
+        customer: { kind: 'text', value: '  ' },
+      },
+      page: 1,
+    });
+    const params = new URLSearchParams(calls[0]!.search);
+    expect(params.get('sort')).toBe('miles');
+    expect(params.get('direction')).toBe('desc');
+    expect(JSON.parse(params.get('column_filters')!)).toEqual({
+      purpose: { value: 'visit' },
+      miles: { from: '1000', to: '' },
+      deduction: { from: '12.5', to: '' },
+      date: { from: '2026-01-01', to: '' },
+    });
+    await engineSource.trips({ direction: 'asc', columnFilters: {} });
+    expect(calls[1]!.search).toBe('');
+  });
+
   it('lists trips with filters and paging, mapping snake_case, miles and deductions', async () => {
     const calls = stubEngine((req) =>
       pathOf(req) === 'GET /api/ob/trips'

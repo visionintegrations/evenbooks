@@ -51,6 +51,7 @@ import {
   tripBilledChanges,
   tripBillingStatus,
 } from './tripBilling.utils';
+import { parseTripColumnFilters, viewTrips } from './tripList.utils';
 
 export const MILEAGE_SETTINGS_GROUP = 'ob_mileage';
 
@@ -455,18 +456,32 @@ export class MileageService {
   public async listTrips(q: TripsQueryDto) {
     const page = q.page || 1;
     const pageSize = q.pageSize || 100;
-    const result = await this.tripModel()
-      .query()
-      .onBuild((b) => {
-        if (q.fromDate) b.where('trip_date', '>=', day(q.fromDate));
-        if (q.toDate) b.where('trip_date', '<=', day(q.toDate));
-        if (q.vehicleId) b.where('vehicle_id', q.vehicleId);
-        if (q.purposeType) b.where('purpose_type', q.purposeType);
-        if (q.customerId) b.where('customer_id', q.customerId);
-      })
-      .orderBy('trip_date', 'desc')
-      .orderBy('id', 'desc')
-      .page(page - 1, pageSize);
+    const filters = parseTripColumnFilters(q.columnFilters);
+    const trips = () =>
+      this.tripModel()
+        .query()
+        .onBuild((b) => {
+          if (q.fromDate) b.where('trip_date', '>=', day(q.fromDate));
+          if (q.toDate) b.where('trip_date', '<=', day(q.toDate));
+          if (q.vehicleId) b.where('vehicle_id', q.vehicleId);
+          if (q.purposeType) b.where('purpose_type', q.purposeType);
+          if (q.customerId) b.where('customer_id', q.customerId);
+        })
+        .orderBy('trip_date', 'desc')
+        .orderBy('id', 'desc');
+    // A column sort or filter covers every trip, so the page is cut after it, not by the database.
+    if (q.sort || filters.length) {
+      const all = viewTrips(await this.serializeTrips(await trips()), {
+        filters,
+        sort: q.sort,
+        direction: q.direction,
+      });
+      return {
+        data: all.slice((page - 1) * pageSize, page * pageSize),
+        pagination: { page, pageSize, total: all.length },
+      };
+    }
+    const result = await trips().page(page - 1, pageSize);
     return {
       data: await this.serializeTrips(result.results),
       pagination: { page, pageSize, total: result.total },

@@ -2,6 +2,7 @@
  * Domain types the screens use. Both data sources (sample fixtures and the engine) return these shapes, so a
  * screen never sees the wire format. Money is integer cents; dates are `YYYY-MM-DD`.
  */
+import type { ColumnFilter } from '@/lib/column-filters';
 import type { Cents } from '@/lib/money';
 import type { Mills } from '@/lib/rate';
 import type { PaymentTerm } from '@/lib/terms';
@@ -1529,10 +1530,19 @@ export interface TripQuery {
   vehicleId?: string;
   purposeType?: TripPurposeType;
   customerId?: string;
+  /** Column to sort every matching trip by (newest first without it). */
+  sort?: TripColumn;
+  direction?: 'asc' | 'desc';
+  /** Column filters, keyed by column; the engine applies them before paging. */
+  columnFilters?: Partial<Record<TripColumn, ColumnFilter>>;
   /** 1-based. */
   page?: number;
   pageSize?: number;
 }
+
+/** Columns of the trips list the engine sorts and filters (its allowlist). */
+export type TripColumn =
+  'date' | 'vehicle' | 'purposeType' | 'miles' | 'purpose' | 'customer' | 'billing' | 'deduction';
 
 export interface TripList {
   rows: Trip[];

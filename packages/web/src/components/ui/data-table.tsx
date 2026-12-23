@@ -43,8 +43,12 @@ declare module '@tanstack/react-table' {
   interface ColumnMeta<TData, TValue> {
     align?: 'left' | 'right' | 'center';
     width?: string;
+    /** Classes for the column's header, filter and body cells (e.g. hiding it on a phone). */
+    className?: string;
     /** The column's filter control. Left out, it is chosen from the data (`inferFilterKind`). */
     filter?: FilterKind | false;
+    /** The options of a choice filter when `data` is only one page: the values the server matches. */
+    choices?: { value: string; label: string }[];
     /** What the filter matches, when it differs from the sort value (e.g. null for a blank cell). */
     filterValue?: (row: TData) => unknown;
     /** Names the filter when `header` is not a string. */
@@ -60,6 +64,14 @@ export interface ListCap {
   noun: string;
 }
 
+/** Sorting and column filters held by the page and applied by the server to the whole list, before paging. */
+export interface ServerView {
+  sorting: SortingState;
+  onSortingChange: (s: SortingState) => void;
+  filters: Record<string, ColumnFilter>;
+  onFiltersChange: (f: Record<string, ColumnFilter>) => void;
+}
+
 export interface DataTableProps<T> {
   data: T[];
   columns: ColumnDef<T, unknown>[];
@@ -72,6 +84,10 @@ export interface DataTableProps<T> {
   compact?: boolean;
   /** Inline editor under a row (bank feed). */
   renderExpanded?: (row: Row<T>) => ReactNode;
+  /** Which rows `renderExpanded` has something for. All of them without it. */
+  canExpand?: (row: T) => boolean;
+  /** Off when the page pages the list itself (`data` is all the table shows). */
+  pager?: boolean;
   expanded?: ExpandedState;
   onExpandedChange?: (e: ExpandedState) => void;
   onRowClick?: (row: T) => void;
@@ -81,12 +97,19 @@ export interface DataTableProps<T> {
    * Server-side paging: `data` is one page the server returned (page is 1-based). The pager then shows the
    * server's position and total and asks for other pages through `onPage`.
    */
-  serverPage?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
+  serverPage?: {
+    page: number;
+    pageSize: number;
+    total: number;
+    onPage: (page: number) => void;
+    /** Without it, headers sort only the loaded page and there are no column filters. */
+    view?: ServerView;
+  };
   /** Called with the ids of the rows on the visible page whenever they change (sort, page, data). */
   onPageRowIds?: (ids: string[]) => void;
   /**
-   * Filter controls under the headers. On by default; turn off when `data` is only part of the list. Never
-   * shown with `serverPage`, where filtering one page would give wrong results.
+   * Filter controls under the headers. On by default; turn off when `data` is only part of the list. With
+   * `serverPage` they need `serverPage.view`, and show only on columns that declare `meta.filter`.
    */
   columnFilters?: boolean;
   /**
@@ -94,6 +117,11 @@ export interface DataTableProps<T> {
    * that a page can total what is shown. Pass a stable function.
    */
   onFilteredIds?: (ids: string[] | null) => void;
+  /** Extra classes and test id of a body row. */
+  rowProps?: (row: T) => { className?: string; 'data-testid'?: string };
+  tableClassName?: string;
+  /** Told whether a column sort or column filter is in use. Pass a stable function. */
+  onViewChange?: (changed: boolean) => void;
   /** The capped lists `data` comes from. A notice says when sorting and filters cover only part of one. */
   caps?: ListCap[];
 }
@@ -113,6 +141,8 @@ export function DataTable<T>({
   pageSize = 50,
   compact,
   renderExpanded,
+  canExpand,
+  pager: showPager = true,
   expanded,
   onExpandedChange,
   onRowClick,
@@ -123,14 +153,22 @@ export function DataTable<T>({
   columnFilters = true,
   onFilteredIds,
   caps,
+  rowProps,
+  tableClassName,
+  onViewChange,
 }: DataTableProps<T>) {
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const view = serverPage?.view;
+  const [localSorting, setLocalSorting] = useState<SortingState>([]);
+  const sorting = view ? view.sorting : localSorting;
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
   const [localExpanded, setLocalExpanded] = useState<ExpandedState>({});
   const selection = rowSelection ?? localSelection;
   const exp = expanded ?? localExpanded;
-  const filterable = columnFilters && !serverPage;
-  const [filters, setFilters] = useState<Record<string, ColumnFilter>>({});
+  const filterable = columnFilters && (!serverPage || Boolean(view));
+  const [localFilters, setLocalFilters] = useState<Record<string, ColumnFilter>>({});
+  const filters = view ? view.filters : localFilters;
+  const setFilters = (next: Record<string, ColumnFilter>) =>
+    view ? view.onFiltersChange(next) : setLocalFilters(next);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [unselected, setUnselected] = useState(0);
   // A hidden column's filter would hide rows with no control in sight, so it does not apply.
@@ -197,9 +235,14 @@ export function DataTable<T>({
       },
     },
     onSortingChange: (updater) => {
-      setSorting(updater);
-      table.setPageIndex(0);
+      const next = typeof updater === 'function' ? updater(sorting) : updater;
+      if (view) view.onSortingChange(next);
+      else {
+        setLocalSorting(next);
+        table.setPageIndex(0);
+      }
     },
+    ...(view ? { manualSorting: true, manualFiltering: true, enableMultiSort: false } : {}),
     // The built-in reset runs whenever `data` is a new array, and re-renders: a page that builds `data` while
     // rendering would loop for ever. The page is reset below, and on sort and filter changes.
     autoResetPageIndex: false,
@@ -212,14 +255,17 @@ export function DataTable<T>({
       if (onExpandedChange) onExpandedChange(next);
       else setLocalExpanded(next);
     },
-    getRowCanExpand: () => Boolean(renderExpanded),
+    getRowCanExpand: (row) => Boolean(renderExpanded) && (canExpand?.(row.original) ?? true),
     enableRowSelection: Boolean(selectable),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     initialState: {
-      pagination: { pageSize: serverPage ? Math.max(data.length, 1) : pageSize, pageIndex: 0 },
+      pagination: {
+        pageSize: serverPage ? Math.max(data.length, 1) : showPager ? pageSize : Number.MAX_SAFE_INTEGER,
+        pageIndex: 0,
+      },
     },
     ...(serverPage ? { manualPagination: true } : {}),
   });
@@ -281,6 +327,10 @@ export function DataTable<T>({
   useEffect(() => {
     onFilteredIds?.(JSON.parse(matchIds) as string[] | null);
   }, [matchIds, onFilteredIds]);
+  const viewChanged = filtering || sorting.length > 0;
+  useEffect(() => {
+    onViewChange?.(viewChanged);
+  }, [viewChanged, onViewChange]);
   const clearFilters = () => {
     setFilters({});
     setUnselected(0);
@@ -291,6 +341,7 @@ export function DataTable<T>({
     const { meta, header: title, enableColumnFilter } = column.columnDef;
     // Action and checkbox columns have no value to filter on.
     if (!column.accessorFn || enableColumnFilter === false) return null;
+    if (view && !meta?.filter) return null;
     const current = filters[column.id];
     const values = table
       .getCoreRowModel()
@@ -300,18 +351,21 @@ export function DataTable<T>({
     if (!kind) return null;
     const label = `Filter ${meta?.filterLabel ?? (typeof title === 'string' ? title : column.id)}`;
     const set = (next: ColumnFilter) => {
-      setFilters((all) => ({ ...all, [column.id]: next }));
-      table.setPageIndex(0);
+      setFilters({ ...filters, [column.id]: next });
+      if (!view) table.setPageIndex(0);
     };
     const box =
       'h-7 w-full min-w-[5.5rem] rounded-sm border border-border-strong bg-surface px-1.5 text-xs font-normal text-fg outline-none focus:border-primary';
 
     if (kind === 'choice') {
       const value = current && 'value' in current ? current.value : '';
-      const options = [...new Set([...values.map((v) => String(v ?? '')), value])]
-        .filter((o) => o && o !== BLANK_CHOICE)
-        .sort();
-      const blanks = value === BLANK_CHOICE || values.some(isBlank);
+      const options =
+        meta?.choices ??
+        [...new Set([...values.map((v) => String(v ?? '')), value])]
+          .filter((o) => o && o !== BLANK_CHOICE)
+          .sort()
+          .map((o) => ({ value: o, label: o }));
+      const blanks = !meta?.choices && (value === BLANK_CHOICE || values.some(isBlank));
       return (
         <select
           aria-label={label}
@@ -322,8 +376,8 @@ export function DataTable<T>({
           <option value="">All</option>
           {blanks ? <option value={BLANK_CHOICE}>(Blank)</option> : null}
           {options.map((o) => (
-            <option key={o} value={o}>
-              {o}
+            <option key={o.value} value={o.value}>
+              {o.label}
             </option>
           ))}
         </select>
@@ -396,7 +450,8 @@ export function DataTable<T>({
   const filterNames = activeFilters.map(({ id, value }) => {
     const def = table.getColumn(id)?.columnDef;
     const title = def?.meta?.filterLabel ?? (typeof def?.header === 'string' ? def.header : id);
-    return describeFilter(title, value);
+    const choice = 'value' in value && def?.meta?.choices?.find((c) => c.value === value.value);
+    return describeFilter(title, choice ? { ...value, value: choice.label } : value);
   });
   const cellPad = compact ? 'px-3 py-1' : 'px-3 py-2';
   const visibleCount = table.getVisibleLeafColumns().length;
@@ -434,7 +489,7 @@ export function DataTable<T>({
           {filtering ? (
             <>
               <span role="status" className="num text-muted">
-                {matching.length} of {data.length} rows match
+                {view ? `${total} rows match` : `${matching.length} of ${data.length} rows match`}
               </span>
               <span className="hidden print:inline">Filtered by {filterNames.join('; ')}.</span>
               <button
@@ -456,7 +511,7 @@ export function DataTable<T>({
         </div>
       ) : null}
       <div ref={scrollRef} className="relative overflow-x-auto rounded-md border border-border bg-surface">
-        <table className="w-full border-collapse text-sm" aria-label={ariaLabel}>
+        <table className={cn('w-full border-collapse text-sm', tableClassName)} aria-label={ariaLabel}>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr key={hg.id} className="border-b border-border bg-surface-2">
@@ -479,6 +534,7 @@ export function DataTable<T>({
                           : meta?.align === 'center'
                             ? 'text-center'
                             : 'text-left',
+                        meta?.className,
                       )}
                     >
                       {header.isPlaceholder ? null : canSort ? (
@@ -513,7 +569,7 @@ export function DataTable<T>({
                 )}
               >
                 {controls.map(([id, control]) => (
-                  <td key={id} className="px-2 py-1">
+                  <td key={id} className={cn('px-2 py-1', table.getColumn(id)?.columnDef.meta?.className)}>
                     {control}
                   </td>
                 ))}
@@ -524,13 +580,14 @@ export function DataTable<T>({
             {table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={visibleCount} className="px-3 py-10 text-center text-muted">
-                  {filtering && data.length ? 'No rows match the column filters.' : emptyMessage}
+                  {filtering && (view || data.length) ? 'No rows match the column filters.' : emptyMessage}
                 </td>
               </tr>
             ) : (
               table.getRowModel().rows.map((row) => (
                 <Fragment key={row.id}>
                   <tr
+                    data-testid={rowProps?.(row.original)['data-testid']}
                     data-state={row.getIsSelected() ? 'selected' : undefined}
                     onClick={
                       onRowClick
@@ -552,6 +609,7 @@ export function DataTable<T>({
                       'border-b border-border last:border-b-0 hover:bg-surface-hover data-[state=selected]:bg-primary-soft/60',
                       (onRowClick || renderExpanded) && 'cursor-pointer',
                       row.getIsExpanded() && 'bg-surface-2',
+                      rowProps?.(row.original).className,
                     )}
                   >
                     {row.getVisibleCells().map((cell) => {
@@ -567,6 +625,7 @@ export function DataTable<T>({
                               : meta?.align === 'center'
                                 ? 'text-center'
                                 : '',
+                            meta?.className,
                           )}
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -574,7 +633,7 @@ export function DataTable<T>({
                       );
                     })}
                   </tr>
-                  {row.getIsExpanded() && renderExpanded ? (
+                  {row.getIsExpanded() && row.getCanExpand() && renderExpanded ? (
                     <tr className="border-b border-border bg-surface-2">
                       <td colSpan={visibleCount} className="px-3 pb-4 pt-1 max-md:p-0">
                         <div
@@ -592,46 +651,48 @@ export function DataTable<T>({
           </tbody>
         </table>
       </div>
-      <nav
-        aria-label="Pagination"
-        className="mt-2 flex items-center justify-end gap-3 text-[13px] text-muted"
-      >
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canPrev}
-          onClick={pager.first}
+      {showPager ? (
+        <nav
+          aria-label="Pagination"
+          className="mt-2 flex items-center justify-end gap-3 text-[13px] text-muted"
         >
-          First
-        </button>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canPrev}
-          onClick={pager.prev}
-        >
-          Previous
-        </button>
-        <span className="num text-fg">
-          {from}–{to} of {total}
-        </span>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canNext}
-          onClick={pager.next}
-        >
-          Next
-        </button>
-        <button
-          type="button"
-          className="hover:text-fg disabled:opacity-40"
-          disabled={!pager.canNext}
-          onClick={pager.last}
-        >
-          Last
-        </button>
-      </nav>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canPrev}
+            onClick={pager.first}
+          >
+            First
+          </button>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canPrev}
+            onClick={pager.prev}
+          >
+            Previous
+          </button>
+          <span className="num text-fg">
+            {from}–{to} of {total}
+          </span>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canNext}
+            onClick={pager.next}
+          >
+            Next
+          </button>
+          <button
+            type="button"
+            className="hover:text-fg disabled:opacity-40"
+            disabled={!pager.canNext}
+            onClick={pager.last}
+          >
+            Last
+          </button>
+        </nav>
+      ) : null}
     </div>
   );
 }

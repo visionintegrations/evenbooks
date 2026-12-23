@@ -54,9 +54,9 @@ test('item default accounts: set in Settings, prefilled on a new item', async ({
   await expect(page.locator('#item-income option:checked')).toHaveText('Workshop sales');
   await expect(page.locator('#item-expense option:checked')).toHaveText('Workshop materials used');
   await expect(page.locator('#item-inv-account option:checked')).toHaveText('Workshop stock');
-  await page.getByLabel('Name').fill('Oak stool kit');
+  await page.getByLabel('Name', { exact: true }).fill('Oak stool kit');
   await page.getByLabel('Sales price/rate').fill('60');
-  await page.getByLabel('Cost').fill('25');
+  await page.getByLabel('Cost', { exact: true }).fill('25');
   await page.getByRole('button', { name: 'Save and close' }).click();
   await expect(page.getByText(/^Product\/service “Oak stool kit” saved\.$/)).toBeVisible();
   const saved: {

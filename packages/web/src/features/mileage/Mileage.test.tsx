@@ -66,6 +66,25 @@ describe('mileage screens (sample data)', () => {
     await expect(mockSource.deleteTrip('tr1')).rejects.toMatchObject({ codes: ['TRIP_BILLED'] });
   });
 
+  it('sorts and filters the whole trips list from the column headers', async () => {
+    renderRoute(MileagePage, { routePath: '/mileage' });
+    const table = await screen.findByRole('table', { name: 'Trips' });
+    const bodyRows = () => within(table.querySelector('tbody')!).queryAllByRole('row');
+    await userEvent.type(within(table).getByLabelText('Filter Purpose'), 'venue');
+    await waitFor(() => expect(bodyRows()).toHaveLength(1));
+    expect(bodyRows()[0]).toHaveTextContent('Venue walk-through');
+    expect(screen.getByText('1 rows match')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(within(table).getByRole('button', { name: 'Miles' }));
+    await waitFor(() => {
+      const miles = bodyRows().map((r) =>
+        Number(r.querySelectorAll('td')[3]!.textContent!.replace(/,/g, '')),
+      );
+      expect(miles.length).toBeGreaterThan(1);
+      expect(miles).toEqual([...miles].sort((a, b) => b - a));
+    });
+  });
+
   it('filters by purpose type', async () => {
     renderRoute(MileagePage, { routePath: '/mileage' });
     const table = await screen.findByRole('table', { name: 'Trips' });
@@ -75,6 +94,13 @@ describe('mileage screens (sample data)', () => {
     expect(
       within(screen.getByRole('table', { name: 'Trips' })).getByText('Weekend errand'),
     ).toBeInTheDocument();
+  });
+
+  it('names a choice filter by its label for the printed page', async () => {
+    renderRoute(MileagePage, { routePath: '/mileage' });
+    const table = await screen.findByRole('table', { name: 'Trips' });
+    await userEvent.selectOptions(within(table).getByLabelText('Filter Billing'), 'no_rate');
+    expect(await screen.findByText('Filtered by Billing is No billable rate.')).toBeInTheDocument();
   });
 
   it('adds a trip: checks fields, shows Billable only once a customer is chosen', async () => {

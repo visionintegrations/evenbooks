@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import type { ColumnDef } from '@tanstack/react-table';
 import { ChevronDown, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,10 +17,9 @@ import { FormAlert, Loading, LoadError } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { ITEM_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
-import type { Item, ItemType } from '@/data/types';
+import { LIST_LIMIT, type Item, type ItemType } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
-import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/money';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { useCan } from '@/lib/permissions';
@@ -66,21 +67,146 @@ export function ProductsPage() {
   const all = useMemo(() => items.data ?? [], [items.data]);
   const rows = useMemo(() => filterItems(all, { status, type, search }), [all, status, type, search]);
 
-  const openForm = (i: Item | null) => {
+  const openForm = useCallback((i: Item | null) => {
     setEditing(i);
     setFormOpen(true);
-  };
+  }, []);
 
-  const setActive = async (i: Item, active: boolean) => {
-    setActionError(null);
-    try {
-      await ds().setItemActive(i.id, active);
-      await Promise.all(ITEM_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
-      toast(`${i.name} is now ${active ? 'active' : 'inactive'}.`);
-    } catch (err) {
-      setActionError(`Couldn’t change ${i.name}: ${errorMessage(err)}`);
-    }
-  };
+  const setActive = useCallback(
+    async (i: Item, active: boolean) => {
+      setActionError(null);
+      try {
+        await ds().setItemActive(i.id, active);
+        await Promise.all(ITEM_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+        toast(`${i.name} is now ${active ? 'active' : 'inactive'}.`);
+      } catch (err) {
+        setActionError(`Couldn’t change ${i.name}: ${errorMessage(err)}`);
+      }
+    },
+    [queryClient, toast],
+  );
+
+  // Memoised: a new cell function remounts the cell, which would close an open row menu.
+  const columns = useMemo<ColumnDef<Item, unknown>[]>(
+    () => [
+      {
+        id: 'name',
+        header: 'Name',
+        accessorFn: (i) => i.name,
+        meta: { filter: 'text' },
+        cell: ({ row: { original: i } }) => (
+          <>
+            {i.name}
+            {!i.active ? (
+              <Badge tone="neutral" className="ml-2">
+                Inactive
+              </Badge>
+            ) : null}
+          </>
+        ),
+      },
+      { id: 'sku', header: 'SKU', accessorFn: (i) => i.sku, meta: { filter: 'text' } },
+      { id: 'type', header: 'Type', accessorFn: (i) => ITEM_TYPE_LABELS[i.type], meta: { filter: 'choice' } },
+      {
+        id: 'description',
+        header: 'Sales description',
+        accessorFn: (i) => i.salesDescription,
+        meta: { filter: 'text' },
+        cell: ({ row: { original: i } }) => (
+          <span className="block max-w-48 truncate" title={i.salesDescription}>
+            {i.salesDescription}
+          </span>
+        ),
+      },
+      // A blank cell is `undefined`: it matches no amount range and sorts last.
+      {
+        id: 'price',
+        header: 'Sales price',
+        accessorFn: (i) => (i.sellable ? (i.salesPrice ?? undefined) : undefined),
+        sortUndefined: 'last',
+        meta: { align: 'right', filter: 'money' },
+        cell: ({ row: { original: i } }) => (
+          <span className="num">{i.sellable && i.salesPrice !== null ? formatMoney(i.salesPrice) : ''}</span>
+        ),
+      },
+      {
+        id: 'cost',
+        header: 'Cost',
+        accessorFn: (i) => (i.purchasable ? (i.cost ?? undefined) : undefined),
+        sortUndefined: 'last',
+        meta: { align: 'right', filter: 'money' },
+        cell: ({ row: { original: i } }) => (
+          <span className="num">{i.purchasable && i.cost !== null ? formatMoney(i.cost) : ''}</span>
+        ),
+      },
+      {
+        id: 'taxable',
+        header: 'Taxable',
+        accessorFn: (i) => (i.sellable && i.salesTaxRateId ? 'Yes' : ''),
+        meta: { filter: 'choice' },
+      },
+      {
+        id: 'qty',
+        header: 'Qty on hand',
+        accessorFn: (i) => i.qtyOnHand ?? undefined,
+        sortUndefined: 'last',
+        meta: { align: 'right', filter: 'number' },
+        cell: ({ row: { original: i } }) => <span className="num">{qty(i.qtyOnHand)}</span>,
+      },
+      {
+        id: 'reorder',
+        header: 'Reorder point',
+        accessorFn: (i) => (i.type === 'inventory' ? (i.reorderPoint ?? undefined) : undefined),
+        sortUndefined: 'last',
+        meta: { align: 'right', filter: 'number' },
+        cell: ({ row: { original: i } }) => (
+          <span className="num">{i.type === 'inventory' ? qty(i.reorderPoint) : ''}</span>
+        ),
+      },
+      {
+        id: 'action',
+        header: 'Action',
+        meta: { align: 'right', width: '8rem' },
+        cell: ({ row: { original: i } }) => (
+          <div className="inline-flex items-center">
+            <button
+              type="button"
+              className="text-sm font-medium text-primary hover:underline"
+              onClick={() => openForm(i)}
+              aria-label={`Edit ${i.name}`}
+            >
+              Edit
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
+                aria-label={`More actions for ${i.name}`}
+              >
+                <ChevronDown className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {i.type === 'inventory' && i.active && canAdjust ? (
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      void navigate({ to: '/inventory-adjustments/new', search: { itemId: i.id } })
+                    }
+                  >
+                    Adjust quantity
+                  </DropdownMenuItem>
+                ) : null}
+                {i.active ? (
+                  <DropdownMenuItem onSelect={() => void setActive(i, false)}>Make inactive</DropdownMenuItem>
+                ) : (
+                  <DropdownMenuItem onSelect={() => void setActive(i, true)}>Make active</DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        ),
+      },
+    ],
+    [canAdjust, navigate, openForm, setActive],
+  );
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
@@ -142,112 +268,26 @@ export function ProductsPage() {
           <div className="mt-3 max-w-xl">
             <FormAlert>{actionError}</FormAlert>
           </div>
-          <div className="mt-3 relative overflow-x-auto rounded-md border border-border bg-surface">
-            <table
-              className="w-full min-w-[1100px] border-collapse text-sm"
-              aria-label="Products and services"
-            >
-              <thead>
-                <tr className="border-b border-border bg-surface-2 text-left text-xs font-semibold uppercase tracking-wide text-muted">
-                  <th className="h-9 px-3">Name</th>
-                  <th className="px-3">SKU</th>
-                  <th className="px-3">Type</th>
-                  <th className="px-3">Sales description</th>
-                  <th className="px-3 text-right">Sales price</th>
-                  <th className="px-3 text-right">Cost</th>
-                  <th className="px-3">Taxable</th>
-                  <th className="px-3 text-right">Qty on hand</th>
-                  <th className="px-3 text-right">Reorder point</th>
-                  <th className="w-32 px-3 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="px-3 py-8 text-center text-muted">
-                      {all.length === 0
-                        ? 'No products or services yet. Add the things you sell and buy.'
-                        : 'No products or services match this view.'}
-                    </td>
-                  </tr>
-                ) : (
-                  rows.map((i) => (
-                    <tr
-                      key={i.id}
-                      className={cn('border-b border-border last:border-b-0', !i.active && 'text-muted')}
-                    >
-                      <td className="px-3 py-2">
-                        {i.name}
-                        {!i.active ? (
-                          <Badge tone="neutral" className="ml-2">
-                            Inactive
-                          </Badge>
-                        ) : null}
-                      </td>
-                      <td className="px-3">{i.sku}</td>
-                      <td className="px-3">{ITEM_TYPE_LABELS[i.type]}</td>
-                      <td className="max-w-72 truncate px-3" title={i.salesDescription}>
-                        {i.salesDescription}
-                      </td>
-                      <td className="num px-3 text-right">
-                        {i.sellable && i.salesPrice !== null ? formatMoney(i.salesPrice) : ''}
-                      </td>
-                      <td className="num px-3 text-right">
-                        {i.purchasable && i.cost !== null ? formatMoney(i.cost) : ''}
-                      </td>
-                      <td className="px-3">{i.sellable && i.salesTaxRateId ? 'Yes' : ''}</td>
-                      <td className="num px-3 text-right">{qty(i.qtyOnHand)}</td>
-                      <td className="num px-3 text-right">
-                        {i.type === 'inventory' ? qty(i.reorderPoint) : ''}
-                      </td>
-                      <td className="px-3 text-right">
-                        <div className="inline-flex items-center">
-                          <button
-                            type="button"
-                            className="text-sm font-medium text-primary hover:underline"
-                            onClick={() => openForm(i)}
-                            aria-label={`Edit ${i.name}`}
-                          >
-                            Edit
-                          </button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              className="ml-1 rounded-sm p-1 text-muted hover:bg-surface-hover"
-                              aria-label={`More actions for ${i.name}`}
-                            >
-                              <ChevronDown className="size-4" />
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {i.type === 'inventory' && i.active && canAdjust ? (
-                                <DropdownMenuItem
-                                  onSelect={() =>
-                                    void navigate({
-                                      to: '/inventory-adjustments/new',
-                                      search: { itemId: i.id },
-                                    })
-                                  }
-                                >
-                                  Adjust quantity
-                                </DropdownMenuItem>
-                              ) : null}
-                              {i.active ? (
-                                <DropdownMenuItem onSelect={() => void setActive(i, false)}>
-                                  Make inactive
-                                </DropdownMenuItem>
-                              ) : (
-                                <DropdownMenuItem onSelect={() => void setActive(i, true)}>
-                                  Make active
-                                </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="mt-3">
+            <DataTable
+              ariaLabel="Products and services"
+              tableClassName="min-w-[1100px]"
+              data={rows}
+              columns={columns}
+              getRowId={(i) => i.id}
+              rowProps={(i) => ({ className: i.active ? undefined : 'text-muted' })}
+              pager={false}
+              caps={[true, false].map((active) => ({
+                loaded: all.filter((i) => i.active === active).length,
+                cap: LIST_LIMIT,
+                noun: `${active ? 'active' : 'inactive'} products and services`,
+              }))}
+              emptyMessage={
+                all.length === 0
+                  ? 'No products or services yet. Add the things you sell and buy.'
+                  : 'No products or services match this view.'
+              }
+            />
           </div>
         </>
       )}

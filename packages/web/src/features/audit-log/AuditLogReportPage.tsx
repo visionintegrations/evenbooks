@@ -1,14 +1,17 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { ColumnDef, ExpandedState } from '@tanstack/react-table';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
 import { Input, Label, Select } from '@/components/ui/input';
 import { LoadError, Loading } from '@/components/ui/query-state';
 import { listsQ } from '@/data/lists/queries';
-import type { AuditLogQuery } from '@/data/lists/types';
+import type { AuditLogQuery, AuditLogRow } from '@/data/lists/types';
 import { membersQ } from '@/data/members/queries';
 import { ApiError } from '@/lib/api/errors';
+import { toIso } from '@/lib/dates';
 import {
   MAX_AUDIT_DEPTH,
   defaultAuditQuery,
@@ -25,13 +28,66 @@ import {
  */
 export function AuditLogReportPage() {
   const [query, setQuery] = useState<AuditLogQuery>(() => defaultAuditQuery());
-  const [open, setOpen] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<ExpandedState>({});
   const logs = useQuery({ ...listsQ.auditLogs(query), placeholderData: keepPreviousData, retry: false });
   // A 403 here only hides the type and action filters; the list query shows the role notice.
   const options = useQuery({ ...listsQ.auditFilterOptions(), retry: false });
   const users = useQuery(membersQ.users());
   const set = (patch: Partial<AuditLogQuery>) => setQuery((q) => ({ ...q, ...patch, page: patch.page ?? 1 }));
   const forbidden = logs.error instanceof ApiError && logs.error.status === 403;
+  const subjects = options.data?.subjects;
+  const actions = options.data?.actions;
+
+  const columns = useMemo<ColumnDef<AuditLogRow, unknown>[]>(
+    () => [
+      {
+        id: 'details',
+        header: () => <span className="sr-only">Details</span>,
+        meta: { width: '40px' },
+        cell: ({ row }) =>
+          row.original.metadata ? (
+            <button
+              type="button"
+              aria-label={`Details of ${row.original.summary || row.original.subject}`}
+              aria-expanded={row.getIsExpanded()}
+              className="rounded-sm p-0.5 text-muted hover:bg-surface-hover"
+              onClick={() => row.toggleExpanded()}
+            >
+              {row.getIsExpanded() ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+            </button>
+          ) : null,
+      },
+      {
+        id: 'when',
+        header: 'Date and time',
+        accessorFn: (r) => r.createdAt,
+        // Filtered by the day shown, which is the reader's local one.
+        meta: {
+          filter: 'date',
+          filterValue: (r) => (Number.isNaN(Date.parse(r.createdAt)) ? '' : toIso(new Date(r.createdAt))),
+        },
+        cell: ({ row: { original: r } }) => (
+          <span className="whitespace-nowrap">{formatWhen(r.createdAt)}</span>
+        ),
+      },
+      { id: 'user', header: 'User', accessorFn: userLabel },
+      {
+        id: 'event',
+        header: 'Event',
+        accessorFn: (r) =>
+          `${optionLabel(subjects, r.subject)} ${optionLabel(actions, r.action).toLowerCase()}`,
+      },
+      { id: 'name', header: 'Name', accessorFn: (r) => r.summary, meta: { filter: 'text' } },
+      {
+        id: 'ip',
+        header: 'IP address',
+        accessorFn: (r) => r.ip,
+        meta: { filter: 'text' },
+        cell: ({ row: { original: r } }) => <span className="break-all text-muted">{r.ip || '—'}</span>,
+      },
+    ],
+    [subjects, actions],
+  );
 
   return (
     <div className="mx-auto max-w-[1180px] px-6 py-5">
@@ -128,76 +184,35 @@ export function AuditLogReportPage() {
         <Loading />
       ) : (
         <>
-          <table className="mt-4 w-full text-sm" aria-label="Audit log">
-            <thead>
-              <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-subtle">
-                <th className="w-8 py-2">
-                  <span className="sr-only">Details</span>
-                </th>
-                <th className="py-2 font-semibold">Date and time</th>
-                <th className="py-2 font-semibold">User</th>
-                <th className="py-2 font-semibold">Event</th>
-                <th className="py-2 font-semibold">Name</th>
-                <th className="py-2 font-semibold">IP address</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.data.rows.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-6 text-center text-muted">
-                    No events match these filters.
-                  </td>
-                </tr>
-              ) : (
-                logs.data.rows.map((r) => (
-                  <Fragment key={r.id}>
-                    <tr className="border-b border-border align-top">
-                      <td className="py-2">
-                        {r.metadata ? (
-                          <button
-                            type="button"
-                            aria-label={`Details of ${r.summary || r.subject}`}
-                            aria-expanded={open === r.id}
-                            className="rounded-sm p-0.5 text-muted hover:bg-surface-hover"
-                            onClick={() => setOpen(open === r.id ? null : r.id)}
-                          >
-                            {open === r.id ? (
-                              <ChevronDown className="size-4" />
-                            ) : (
-                              <ChevronRight className="size-4" />
-                            )}
-                          </button>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap py-2">{formatWhen(r.createdAt)}</td>
-                      <td className="py-2">{userLabel(r)}</td>
-                      <td className="py-2">
-                        {optionLabel(options.data?.subjects, r.subject)}{' '}
-                        {optionLabel(options.data?.actions, r.action).toLowerCase()}
-                      </td>
-                      <td className="py-2">{r.summary}</td>
-                      <td className="break-all py-2 text-muted">{r.ip || '—'}</td>
-                    </tr>
-                    {open === r.id && r.metadata ? (
-                      <tr className="border-b border-border bg-surface-hover/40">
-                        <td />
-                        <td colSpan={5} className="py-2">
-                          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
-                            {Object.entries(r.metadata).map(([k, v]) => (
-                              <Fragment key={k}>
-                                <dt className="text-muted">{optionLabel(undefined, k)}</dt>
-                                <dd>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>
-                              </Fragment>
-                            ))}
-                          </dl>
-                        </td>
-                      </tr>
-                    ) : null}
-                  </Fragment>
-                ))
+          {logs.data.total > logs.data.rows.length ? (
+            <p className="mt-4 text-sm text-muted" data-testid="audit-page-only">
+              Sorting and the filters under the column headings cover only the events on this page. Use the
+              filters above to search the whole log.
+            </p>
+          ) : null}
+          <div className="mt-4">
+            <DataTable
+              ariaLabel="Audit log"
+              data={logs.data.rows}
+              columns={columns}
+              getRowId={(r) => r.id}
+              pager={false}
+              emptyMessage="No events match these filters."
+              canExpand={(r) => Boolean(r.metadata)}
+              expanded={expanded}
+              onExpandedChange={setExpanded}
+              renderExpanded={({ original }) => (
+                <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 py-1 text-xs">
+                  {Object.entries(original.metadata ?? {}).map(([k, v]) => (
+                    <Fragment key={k}>
+                      <dt className="text-muted">{optionLabel(undefined, k)}</dt>
+                      <dd>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd>
+                    </Fragment>
+                  ))}
+                </dl>
               )}
-            </tbody>
-          </table>
+            />
+          </div>
           {logs.data.total > MAX_AUDIT_DEPTH ? (
             <p className="mt-3 text-sm text-muted" data-testid="audit-depth">
               Only the newest {MAX_AUDIT_DEPTH.toLocaleString('en-US')} events can be paged through. Narrow
