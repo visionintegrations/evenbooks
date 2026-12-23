@@ -26,6 +26,7 @@ let tenant: { status: number; body: unknown } | 'unreachable';
 const EXPIRED = { status: 401, body: { statusCode: 401, message: 'Unauthorized' } };
 
 let verified = true;
+let companyReady = true;
 let seen: string[];
 let stop: () => void;
 
@@ -76,11 +77,12 @@ describe('when the session ends while a screen is open', { timeout: 40_000 }, ()
     seen = [];
     tenant = EXPIRED;
     verified = true;
+    companyReady = true;
     stubEngine((req) => {
       const { pathname } = new URL(req.url);
       if (pathname === '/api/auth/account') return { body: { email: LIVE.email, verified } };
       if (pathname === '/api/auth/signin') return { body: { access_token: 'tok3', organization_id: 'org1' } };
-      if (pathname === '/api/organization/current') return { body: { is_ready: true, metadata: {} } };
+      if (pathname === '/api/organization/current') return { body: { is_ready: companyReady, metadata: {} } };
       if (pathname.startsWith('/api/auth/')) return { body: {} };
       if (tenant === 'unreachable') throw new TypeError('Failed to fetch');
       return tenant;
@@ -103,6 +105,19 @@ describe('when the session ends while a screen is open', { timeout: 40_000 }, ()
       expect(router.state.location.pathname).toBe('/login');
       expect((router.state.location.search as { redirect?: string }).redirect).toContain(path.split('?')[0]);
       expect(seen.filter((text) => FIXTURES.test(text))).toEqual([]);
+    },
+  );
+
+  it.each(['/dashboard', '/setup', '/customers'])(
+    'opens company setup from %s, still signed in, when there is no company yet',
+    async (path) => {
+      companyReady = false;
+      setSession(LIVE);
+      open(path);
+      expect(await screen.findByRole('heading', { name: 'Set up your company' }, SLOW)).toBeInTheDocument();
+      await act(() => new Promise((done) => setTimeout(done, 200)));
+      expect(router.state.location.pathname).toBe('/setup');
+      expect(getSession()).not.toBeNull();
     },
   );
 

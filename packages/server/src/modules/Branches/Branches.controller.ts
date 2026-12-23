@@ -67,7 +67,10 @@ export class BranchesController {
   }
 
   @Post()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Create a new branch.' })
   @ApiResponse({
     status: 200,
@@ -82,7 +85,10 @@ export class BranchesController {
   }
 
   @Put(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Edit the given branch.' })
   @ApiResponse({
     status: 200,
@@ -97,7 +103,10 @@ export class BranchesController {
   }
 
   @Delete(':id')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Delete the given branch.' })
   @ApiResponse({
     status: 200,
@@ -109,7 +118,10 @@ export class BranchesController {
   }
 
   @Post('activate')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Activate the branches feature.' })
   @ApiResponse({
     status: 200,
@@ -125,7 +137,10 @@ export class BranchesController {
   }
 
   @Put(':id/mark-as-primary')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Mark the given branch as primary.' })
   @ApiResponse({
     status: 200,

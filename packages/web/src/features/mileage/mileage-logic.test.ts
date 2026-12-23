@@ -199,7 +199,7 @@ describe('settings and errors', () => {
   it('maps the role to mileage abilities', () => {
     const can = canWith([
       { subject: 'Mileage', action: 'View' },
-      { subject: 'Preferences', action: 'Mutate' },
+      { subject: 'Preferences', action: 'manage-accounting-settings' },
     ]);
     expect(mileageAbilities(can)).toEqual({ view: true, manage: false, editSettings: true });
     expect(mileageAbilities(canWith(undefined))).toEqual({ view: false, manage: false, editSettings: false });

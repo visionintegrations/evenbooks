@@ -135,5 +135,15 @@ export function roleUserCounts(users: TeamUser[]): Map<number, number> {
   return counts;
 }
 
+const ROLE_SUMMARIES: Record<string, string> = {
+  accountant:
+    'Can do everything in the books, including the closing date, but can’t change company details or users.',
+  'read-only': 'Can look at everything, but can’t change anything.',
+};
+
+/** What a role allows, in one sentence: ours for the roles defined in code, else the role’s description. */
+export const roleDescription = (role: Pick<TeamRole, 'slug' | 'description'>) =>
+  (role.slug === 'admin' ? 'Full access to everything' : ROLE_SUMMARIES[role.slug]) ?? role.description;
+
 /** Name column text: pending invites have no name yet, so they show the email. */
 export const displayName = (u: TeamUser) => u.fullName || u.email;

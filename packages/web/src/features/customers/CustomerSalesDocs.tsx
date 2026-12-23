@@ -11,6 +11,7 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { STATEMENT_TYPES } from '@/features/statements/statement-form';
 import { signedTotal, typeLabel } from '@/features/delayed/delayed-lines';
+import { useWriteLock } from '@/lib/write-lock';
 
 const th = 'py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-subtle';
 
@@ -82,6 +83,7 @@ export function CustomerStatementsTab({ customerId }: { customerId: string }) {
 }
 
 export function CustomerDelayedTab({ customerId }: { customerId: string }) {
+  const locked = useWriteLock();
   const list = useQuery(sq.customerDelayed(customerId));
   if (list.isError) return <LoadError error={list.error} onRetry={() => void list.refetch()} />;
   if (list.isPending) return <Loading label="Loading…" />;
@@ -89,6 +91,7 @@ export function CustomerDelayedTab({ customerId }: { customerId: string }) {
     <div>
       <div className="mb-2 flex justify-end gap-4">
         <Link
+          hidden={locked}
           to="/delayed-charges/new"
           search={{ customerId }}
           className="text-sm font-medium text-primary hover:underline"
@@ -96,6 +99,7 @@ export function CustomerDelayedTab({ customerId }: { customerId: string }) {
           Create delayed charge
         </Link>
         <Link
+          hidden={locked}
           to="/delayed-credits/new"
           search={{ customerId }}
           className="text-sm font-medium text-primary hover:underline"

@@ -17,6 +17,7 @@ import { ListLimitNotice } from '@/components/ui/list-limit-notice';
 import { fxQ, q } from '@/data/queries';
 import type { InvoiceSummary } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { useWriteLock } from '@/lib/write-lock';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import { MoneyBar } from '@/features/customers/MoneyBar';
@@ -28,6 +29,7 @@ import { sentLabel } from '@/features/send/use-send-print';
 
 /** Invoices list (spec 4.5 "Invoices"): Unpaid bar (Overdue / Not due yet), Paid, then the table. */
 export function InvoicesPage({ initialSegment = null }: { initialSegment?: InvoiceSegment | null } = {}) {
+  const locked = useWriteLock();
   const invoices = useQuery(q.invoices());
   const navigate = useNavigate();
   const sample = useIsSampleData();
@@ -110,7 +112,7 @@ export function InvoicesPage({ initialSegment = null }: { initialSegment?: Invoi
         meta: { align: 'right', width: '170px' },
         cell: ({ row: { original: i } }) => (
           <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
-            {i.balance > 0 ? (
+            {i.balance > 0 && !locked ? (
               <Link
                 to="/receive-payment"
                 search={{ customerId: i.customerId, invoiceId: i.id }}
@@ -155,7 +157,7 @@ export function InvoicesPage({ initialSegment = null }: { initialSegment?: Invoi
         ),
       },
     ],
-    [navigate, today, sample, viewById, sentById],
+    [navigate, today, sample, viewById, sentById, locked],
   );
 
   return (

@@ -22,6 +22,22 @@ export default class SeedRolesAndPermissions extends TenantSeeder {
         slug: 'staff',
         description: 'role.staff.desc',
       },
+      // Evenbooks: what these two may do is defined in
+      // modules/ob/Permissions/PredefinedRoles.ts.
+      {
+        id: 3,
+        name: 'role.accountant.name',
+        predefined: true,
+        slug: 'accountant',
+        description: 'role.accountant.desc',
+      },
+      {
+        id: 4,
+        name: 'role.read_only.name',
+        predefined: true,
+        slug: 'read-only',
+        description: 'role.read_only.desc',
+      },
     ]);
   }
 }

@@ -13,6 +13,7 @@ import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 import { useInFlight } from '@/lib/use-in-flight';
+import { useWriteLock } from '@/lib/write-lock';
 import {
   feeStatusLabel,
   refundAction,
@@ -31,6 +32,7 @@ const REASON_MAX = 500;
  * the user's role can't undo money received (`PaymentReceive` Delete, as the engine checks).
  */
 export function OnlineRefundAction({ payment }: { payment: OnlinePayment | undefined }) {
+  const locked = useWriteLock();
   const can = useCan();
   const [open, setOpen] = useState(false);
   const action = refundAction(payment, can('PaymentReceive', 'Delete'));
@@ -54,6 +56,7 @@ export function OnlineRefundAction({ payment }: { payment: OnlinePayment | undef
   return (
     <span onClick={stop} onKeyDown={stop}>
       <button
+        hidden={locked}
         type="button"
         className="text-sm font-medium text-primary hover:underline"
         onClick={() => setOpen(true)}
@@ -75,6 +78,7 @@ export function RefundOnlinePaymentDialog({
   payment: OnlinePayment;
   onDone: () => void;
 }) {
+  const locked = useWriteLock();
   const queryClient = useQueryClient();
   const toast = useToast();
   const refunds = useQuery(q.onlineRefunds(initial.id));
@@ -142,6 +146,7 @@ export function RefundOnlinePaymentDialog({
           <span className="ml-2 text-xs text-muted">{feeStatusLabel(payment.feeStatus)}</span>
           {fee && can('PaymentReceive', 'Delete') ? (
             <button
+              hidden={locked}
               type="button"
               className="ml-2 text-xs font-medium text-primary hover:underline"
               onClick={() => setFeeOpen(true)}

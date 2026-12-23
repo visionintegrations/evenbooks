@@ -6,6 +6,8 @@ import { ClsService } from 'nestjs-cls';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
 import { allow } from './_utils/restricted-user';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
+import { CreditNote } from '../src/modules/CreditNotes/models/CreditNote';
+import { VendorCredit } from '../src/modules/VendorCredit/models/VendorCredit';
 import { TenantUser } from '../src/modules/Tenancy/TenancyModels/models/TenantUser.model';
 import { InviteAccountsService } from '../src/modules/ob/PendingInvites/InviteAccounts.service';
 import { SyncTenantAcceptInviteSubscriber } from '../src/modules/UsersModule/subscribers/SyncTenantAcceptInvite.subscriber';
@@ -752,6 +754,45 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
     },
   );
 
+  /** The acceptance ends with an error after every step was done. */
+  const failAtTheEnd = (saved: boolean) => {
+    const accounts = app.get(InviteAccountsService, { strict: false });
+    const transaction = accounts.transaction.bind(accounts);
+    const lost = () => new Error('The connection was lost.');
+    jest.spyOn(accounts, 'transaction').mockImplementationOnce(async (work) => {
+      await transaction(async (trx: Knex.Transaction) => {
+        await work(trx);
+        if (!saved) throw lost();
+      });
+      throw lost();
+    });
+  };
+
+  it.each(people)(
+    'when saving fails at the very end, %s is still invited',
+    async (_n, make) => {
+      const { email, id, enter } = await make();
+      const before = await listed(second, id);
+      failAtTheEnd(false);
+      expect((await enter()).status).toBe(500);
+      const { updated_at: _was, ...invited } = before;
+      expect(await listed(second, id)).toMatchObject(invited);
+      expect(await invitesOf(second, email)).toHaveLength(1);
+
+      expect((await enter()).status).toBeLessThan(300);
+      expect((await listed(second, id)).is_invite_accepted).toBe(true);
+    },
+  );
+
+  it('an acceptance that was saved after all stays', async () => {
+    const { email, id, enter } = await existing();
+    failAtTheEnd(true);
+    expect((await enter()).status).toBe(500);
+    expect((await listed(second, id)).is_invite_accepted).toBe(true);
+    const [user] = await usersOf(email);
+    expect(await membershipsOf(user.id)).toContain(second.tenantId);
+  });
+
   it('an account closed meanwhile can not join', async () => {
     const { email, enter } = await existing();
     let entered: Promise<request.Response>;
@@ -818,7 +859,47 @@ describe('Removing somebody when a step fails (e2e)', () => {
       both ? [second.tenantId] : [],
     );
     expect(await usersOf(person.email)).toHaveLength(both ? 1 : 0);
+    const events = await knex()('ob_auth_events').where({
+      event: 'user_deleted',
+      userId: person.userId,
+    });
+    expect(events).toHaveLength(1);
   });
+
+  it.each([CreditNote.name, VendorCredit.name])(
+    'changes nothing when a %s refers to the person',
+    async (name) => {
+      const person = await member();
+      const cls = app.get(ClsService);
+      const inCompany = (work: (table: () => any) => Promise<unknown>) =>
+        cls.runWith(
+          { organizationId: first.organizationId } as any,
+          async () => {
+            await cls.resolveProxyProviders();
+            const model = app.get(name, { strict: false });
+            return work(() => model().knexQuery());
+          },
+        );
+      let creditId: number;
+      await inCompany(async (table) => {
+        [creditId] = await table().insert({ userId: person.tenantUserId });
+      });
+      try {
+        const refused = await asOwner(
+          first,
+          http().delete(`/users/${person.tenantUserId}`),
+        );
+        expect([refused.status, errorType(refused)]).toEqual([
+          409,
+          'USER_HAS_ASSOCIATED_TRANSACTIONS',
+        ]);
+        await as(person.session, first, http().get('/items')).expect(200);
+      } finally {
+        await inCompany((table) => table().where({ id: creditId }).delete());
+      }
+      await remove(first, person.tenantUserId);
+    },
+  );
 });
 
 describe('Removing somebody from their last company (e2e)', () => {

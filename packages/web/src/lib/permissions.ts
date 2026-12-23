@@ -41,3 +41,17 @@ export function useCan(): Can {
   const role = useQuery(q.abilities());
   return canWith(role.data);
 }
+
+/**
+ * The three Preferences permissions behind the settings screens: company details, payments and features
+ * (`company`), the closing date, and the accounting set-up (currencies, classes, templates, numbering, …).
+ */
+export function settingsAccess(can: Can) {
+  return {
+    company: can('Preferences', 'Mutate'),
+    closingDate: can('Preferences', 'manage-closing-date'),
+    accounting: can('Preferences', 'manage-accounting-settings'),
+  };
+}
+
+export const useSettingsAccess = () => settingsAccess(useCan());

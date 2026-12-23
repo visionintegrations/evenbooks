@@ -33,6 +33,7 @@ import { defaultEstimate, estimateResolver, fromEstimateDetail, toEstimateInput 
 import { ProgressInvoiceDialog } from './ProgressInvoiceDialog';
 import { AcceptLinkDialog } from './AcceptLinkDialog';
 import { markPendingSend, sentLabel, useSendPrint } from '@/features/send/use-send-print';
+import { useWriteLock } from '@/lib/write-lock';
 
 type SaveAction = 'new' | 'close' | 'send';
 
@@ -101,6 +102,7 @@ function EstimateForm({
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
+  const viewOnly = useWriteLock();
   const cf = useCustomFieldValues('SaleEstimate', estimateId ?? undefined);
   const sendPrint = useSendPrint('estimate', estimateId, saved?.estimateNo ?? '', true);
   const queryClient = useQueryClient();
@@ -301,7 +303,7 @@ function EstimateForm({
                   {sentLabel(sendPrint.sent.sentAt)}
                 </Badge>
               ) : null}
-              {progress && statusChoices(progress.status).length ? (
+              {!viewOnly && progress && statusChoices(progress.status).length ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger className="inline-flex items-center text-primary hover:underline">
                     Update status <ChevronDown className="size-3" />

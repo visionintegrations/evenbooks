@@ -36,6 +36,7 @@ import {
   txnForeign,
   useTxnFx,
 } from '@/features/transactions/fx-columns';
+import { useWriteLock } from '@/lib/write-lock';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 
@@ -80,6 +81,7 @@ const linkClass = 'text-sm font-medium text-primary hover:underline';
  * Columns Date, Type, No., Payee, Category, Total, Status, Action.
  */
 export function ExpensesPage() {
+  const locked = useWriteLock();
   const expenses = useQuery(q.expenses());
   const bills = useQuery(q.bills());
   const billPayments = useQuery(q.billPayments());
@@ -174,7 +176,7 @@ export function ExpensesPage() {
               </Link>
             );
           if (r.kind === 'bill')
-            return r.balance > 0 ? (
+            return r.balance > 0 && !locked ? (
               <Link to="/pay-bills" search={{ billId: r.id }} className={linkClass} onClick={stop}>
                 Make payment
               </Link>
@@ -191,7 +193,7 @@ export function ExpensesPage() {
         },
       },
     ],
-    [showForeign, fx],
+    [showForeign, fx, locked],
   );
 
   const error = expenses.error ?? bills.error ?? billPayments.error;

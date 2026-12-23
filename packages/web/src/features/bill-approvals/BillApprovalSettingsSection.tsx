@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSettingsAccess } from '@/lib/permissions';
 import { useQueryClient } from '@tanstack/react-query';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input, Label } from '@/components/ui/input';
@@ -11,6 +12,7 @@ import { thresholdCents, thresholdError, type ApprovalSettings } from './model';
 /** Settings → Expenses → Bill approval. Hidden on sample data and when the engine has no approvals module. */
 export function BillApprovalSettingsSection() {
   const settings = useApprovalSettings();
+  const { accounting } = useSettingsAccess();
   if (!settings.data) return null;
   const s = settings.data;
   return (
@@ -33,7 +35,7 @@ export function BillApprovalSettingsSection() {
           ) : null}
         </>
       }
-      editor={(close) => <Editor s={s} close={close} />}
+      editor={accounting ? (close) => <Editor s={s} close={close} /> : undefined}
     />
   );
 }

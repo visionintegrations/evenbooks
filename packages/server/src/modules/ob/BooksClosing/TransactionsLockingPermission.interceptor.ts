@@ -1,7 +1,7 @@
 /**
  * Evenbooks (A1): the engine's /transactions-locking write routes have no permission
  * guard, so any user could move or cancel the lock behind the closing date. This global
- * interceptor requires Preferences/Mutate on them and writes each change (and each
+ * interceptor requires Preferences/manage-closing-date on them and writes each change (and each
  * denial) to the audit log. No upstream file is edited.
  */
 import {
@@ -70,7 +70,7 @@ export class TransactionsLockingPermissionInterceptor
     } catch {
       ability = null;
     }
-    if (!ability?.can('Mutate', 'Preferences')) {
+    if (!ability?.can('manage-closing-date', 'Preferences')) {
       await this.auditLog
         .record({
           action: 'transactions_locking_denied',

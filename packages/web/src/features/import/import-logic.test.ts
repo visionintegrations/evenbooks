@@ -84,14 +84,23 @@ describe('import steps', () => {
 });
 
 describe('importAbilities', () => {
-  it('needs View to check and Create + Edit to import', () => {
+  it('needs View + Create to check and also Edit to import', () => {
     const a = importAbilities(
-      role('Customer:View', 'Vendor:View', 'Vendor:Create', 'Vendor:Edit', 'Item:Create'),
+      role(
+        'Customer:View',
+        'Vendor:View',
+        'Vendor:Create',
+        'Vendor:Edit',
+        'Item:Create',
+        'Account:View',
+        'Account:Create',
+      ),
     );
-    expect(a.customers).toEqual({ check: true, commit: false });
+    // A view-only role can't even check a file: the engine refuses its dry run.
+    expect(a.customers).toEqual({ check: false, commit: false });
+    expect(a.accounts).toEqual({ check: true, commit: false });
     expect(a.vendors).toEqual({ check: true, commit: true });
     expect(a.items).toEqual({ check: false, commit: false });
-    expect(a.accounts.check).toBe(false);
     expect(a.openingBalances).toBe(false);
   });
 
@@ -123,10 +132,12 @@ describe('importAbilities', () => {
   it('explains disabled cards and hidden import buttons', () => {
     const customers = stepFor('customers');
     expect(abilityReason(customers, { check: false, commit: false }, 'check')).toBe(
-      "Your role can't view customers.",
+      "Your role can't add customers, so you can't import them.",
     );
     expect(abilityReason(customers, { check: true, commit: false }, 'check')).toBeNull();
-    expect(abilityReason(customers, { check: true, commit: false }, 'commit')).toMatch(/can't add customers/);
+    expect(abilityReason(customers, { check: true, commit: false }, 'commit')).toMatch(
+      /can't edit customers/,
+    );
     expect(abilityReason(stepFor('bills'), { check: true, commit: false }, 'commit')).toMatch(
       /journal entries/,
     );
@@ -258,7 +269,13 @@ describe('transaction steps (G38)', () => {
 
   it("needs the type's own View, Create and Edit", () => {
     const a = importAbilities(
-      role('Expense:View', 'ManualJournal:View', 'ManualJournal:Create', 'ManualJournal:Edit'),
+      role(
+        'Expense:View',
+        'Expense:Create',
+        'ManualJournal:View',
+        'ManualJournal:Create',
+        'ManualJournal:Edit',
+      ),
     );
     expect(a['journal-entries']).toEqual({ check: true, commit: true });
     expect(a.expenses).toEqual({ check: true, commit: false });
@@ -330,7 +347,7 @@ describe('G38 slice 2 steps', () => {
       ['tax-rates', 'TaxRate'],
     ]);
     expect(MORE_LIST_STEPS.every((s) => s.plainList && !s.conversionDateRequired)).toBe(true);
-    const a = importAbilities(role('TaxRate:View'));
+    const a = importAbilities(role('TaxRate:View', 'TaxRate:Create'));
     expect(a['tax-rates']).toEqual({ check: true, commit: false });
     expect(nextStep('item-categories')).toMatchObject({ to: '/migration/tax-rates' });
     expect(invalidatedKeys('payments-received')).toContainEqual(['invoices']);

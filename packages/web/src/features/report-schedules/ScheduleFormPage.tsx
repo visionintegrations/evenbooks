@@ -65,7 +65,7 @@ export function ScheduleFormLoader({
   search: { saved?: string; report?: string; opts?: string };
 }) {
   const abilities = scheduleAbilities(useCan());
-  const settings = useQuery(rsq.settings());
+  const settings = useQuery({ ...rsq.settings(), enabled: abilities.use });
   const users = useQuery(rsq.users());
   const saved = useQuery(q.savedReports());
   const schedule = useQuery({ ...rsq.one(id ?? 0), enabled: id !== undefined });

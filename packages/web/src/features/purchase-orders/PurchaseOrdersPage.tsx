@@ -13,6 +13,7 @@ import type { PurchaseOrderDetail } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 
 /** Open/Closed badge of a purchase order. */
 export function PoStatusBadge({ status }: { status: 'open' | 'closed' }) {
@@ -21,6 +22,7 @@ export function PoStatusBadge({ status }: { status: 'open' | 'closed' }) {
 
 /** Purchase orders (M7-3c): Date, No., Vendor, Status, Total, with an Open / Closed / All filter. */
 export function PurchaseOrdersPage() {
+  const locked = useWriteLock();
   const enabled = useQuery(q.purchaseOrdersEnabled());
   const orders = useQuery({ ...q.purchaseOrders(), enabled: enabled.data === true });
   const navigate = useNavigate();
@@ -63,6 +65,7 @@ export function PurchaseOrdersPage() {
         cell: ({ row: { original: po } }) =>
           po.status === 'open' ? (
             <Link
+              hidden={locked}
               to="/bills/new"
               search={{ vendorId: po.vendorId }}
               className="text-sm font-medium text-primary hover:underline"
@@ -82,7 +85,7 @@ export function PurchaseOrdersPage() {
           ),
       },
     ],
-    [],
+    [locked],
   );
 
   const error = enabled.error ?? orders.error;

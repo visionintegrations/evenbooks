@@ -471,6 +471,15 @@ export const AbilitySchema: ISubjectAbilitiesSchema[] = [
         key: PreferencesAction.Mutate,
         label: 'ability.mutate_system_preferences',
       },
+      // Evenbooks: split off from Mutate.
+      {
+        key: PreferencesAction.ManageClosingDate,
+        label: 'ability.manage_closing_date',
+      },
+      {
+        key: PreferencesAction.ManageAccountingSettings,
+        label: 'ability.manage_accounting_settings',
+      },
       // Evenbooks M7.4a: add, edit and deactivate custom fields.
       { key: 'manage-custom-fields', label: 'ability.manage_custom_fields' },
     ],

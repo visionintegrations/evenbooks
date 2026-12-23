@@ -26,9 +26,11 @@ import { FeedRowEditor, type FeedAction } from './FeedRowEditor';
 import { UploadWizard } from './UploadWizard';
 import { matchLabel } from '@/data/banking/labels';
 import { AppName } from '@/components/brand/AppName';
+import { useWriteLock } from '@/lib/write-lock';
 
 /** Bank transactions (spec 5.1): account cards, For review / Categorized / Excluded, inline row editor. */
 export function BankTransactionsPage() {
+  const locked = useWriteLock();
   const qc = useQueryClient();
   const toast = useToast();
   const { data: accounts = [] } = useQuery(bq.accounts());
@@ -204,6 +206,7 @@ export function BankTransactionsPage() {
         meta: { align: 'right', width: '100px' },
         cell: ({ row: { original: f } }) => (
           <button
+            hidden={locked}
             type="button"
             className="text-sm font-medium text-primary hover:underline"
             onClick={() => undo.mutate([f.id])}
@@ -214,7 +217,7 @@ export function BankTransactionsPage() {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, locked]);
 
   const account = accounts.find((a) => a.id === accountId);
 
@@ -241,6 +244,7 @@ export function BankTransactionsPage() {
           </Button>
           <div className="flex">
             <Button
+              readOnlyOk
               variant="primary"
               className="rounded-r-none"
               onClick={() => {
@@ -253,6 +257,7 @@ export function BankTransactionsPage() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
+                  readOnlyOk
                   variant="primary"
                   className="rounded-l-none border-l border-white/25 px-2"
                   aria-label="More update options"
@@ -547,9 +552,12 @@ function ReviewAction({ row, onAccept }: { row: Row<FeedLine>; onAccept: (id: st
   const s = f.suggestion;
   const ready = !!s && (s.action !== 'add' || s.split || !!s.accountName);
   const label = !s ? 'View' : s.action === 'exclude' ? 'Exclude' : 'Add';
+  // A view-only role keeps View and the chevron, which only open the details.
+  const locked = useWriteLock();
   return (
     <span className="inline-flex items-center gap-1">
       <button
+        hidden={locked && !!s}
         type="button"
         className="text-sm font-semibold text-primary hover:underline"
         onClick={(e) => {

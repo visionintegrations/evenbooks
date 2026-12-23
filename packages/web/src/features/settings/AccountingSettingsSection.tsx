@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSettingsAccess } from '@/lib/permissions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ function Row({
 }
 
 function FiscalYearRow({ fy, closingDate }: { fy: FiscalYearSettings; closingDate: string | null }) {
+  const { accounting } = useSettingsAccess();
   const queryClient = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
@@ -88,7 +90,7 @@ function FiscalYearRow({ fy, closingDate }: { fy: FiscalYearSettings; closingDat
       title="First month of fiscal year"
       editing={editing}
       onEdit={
-        fy.editable
+        fy.editable && accounting
           ? () => {
               setMonth(fy.startMonth);
               setEditing(true);
@@ -147,6 +149,7 @@ function closingSummary(c: ClosingDateSettings): string {
 }
 
 function CloseBooksRow({ closing }: { closing: ClosingDateSettings }) {
+  const { closingDate: canClose } = useSettingsAccess();
   const queryClient = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
@@ -225,7 +228,7 @@ function CloseBooksRow({ closing }: { closing: ClosingDateSettings }) {
       id="close-books"
       title="Close the books"
       editing={editing}
-      onEdit={start}
+      onEdit={canClose ? start : undefined}
       read={<p className="text-sm">{closingSummary(closing)}</p>}
     >
       <div className="max-w-md space-y-3">

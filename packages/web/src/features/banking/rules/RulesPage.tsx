@@ -14,11 +14,13 @@ import type { BankRule } from '@/data/banking/types';
 import { q } from '@/data/queries';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
+import { useWriteLock } from '@/lib/write-lock';
 import { ConfirmDialog } from './ConfirmDialog';
 import { conditionsSummary, settingsSummary } from './rule-form';
 import { RuleFormDialog } from './RuleFormDialog';
 
 export function RulesPage() {
+  const locked = useWriteLock();
   const qc = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
@@ -89,6 +91,7 @@ export function RulesPage() {
         cell: ({ row: { original: r } }) => (
           <span className="inline-flex gap-3">
             <button
+              hidden={locked}
               type="button"
               className="text-sm font-medium text-primary hover:underline"
               aria-label={`Edit ${r.name}`}
@@ -100,6 +103,7 @@ export function RulesPage() {
               Edit
             </button>
             <button
+              hidden={locked}
               type="button"
               className="text-sm font-medium text-danger hover:underline"
               aria-label={`Delete ${r.name}`}
@@ -112,7 +116,7 @@ export function RulesPage() {
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [names],
+    [names, locked],
   );
 
   const confirmDelete = async () => {

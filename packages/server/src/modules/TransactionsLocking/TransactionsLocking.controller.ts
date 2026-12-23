@@ -41,7 +41,7 @@ export class TransactionsLockingController {
   @RequirePermissions(
     ...[
       {
-        ability: PreferencesAction.Mutate,
+        ability: PreferencesAction.ManageClosingDate,
         subject: AbilitySubject.Preferences,
       },
       {
@@ -79,7 +79,7 @@ export class TransactionsLockingController {
   @RequirePermissions(
     ...[
       {
-        ability: PreferencesAction.Mutate,
+        ability: PreferencesAction.ManageClosingDate,
         subject: AbilitySubject.Preferences,
       },
       {
@@ -116,7 +116,7 @@ export class TransactionsLockingController {
   @RequirePermissions(
     ...[
       {
-        ability: PreferencesAction.Mutate,
+        ability: PreferencesAction.ManageClosingDate,
         subject: AbilitySubject.Preferences,
       },
       {
@@ -155,7 +155,7 @@ export class TransactionsLockingController {
   @RequirePermissions(
     ...[
       {
-        ability: PreferencesAction.Mutate,
+        ability: PreferencesAction.ManageClosingDate,
         subject: AbilitySubject.Preferences,
       },
       {

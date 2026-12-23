@@ -18,7 +18,7 @@ import type { Currency, ExchangeRate } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatDate, todayIso } from '@/lib/dates';
-import { useCan } from '@/lib/permissions';
+import { useSettingsAccess } from '@/lib/permissions';
 import {
   addableCurrencies,
   canRemoveCurrency,
@@ -76,7 +76,7 @@ function CurrencyList({ home, selected }: { home: string; selected?: string }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const sample = useIsSampleData();
-  const canEdit = useCan()('Preferences', 'Mutate');
+  const canEdit = useSettingsAccess().accounting;
   const currencies = useQuery(fxQ.currencies());
   const rates = useQuery(fxQ.rates());
   const fx = useQuery(fxQ.settings());

@@ -9,7 +9,7 @@ import { fxQ } from '@/data/queries';
 import { ds } from '@/data/source';
 import { useIsSampleData } from '@/data/use-sample-data';
 import { errorMessage } from '@/lib/api/errors';
-import { useCan } from '@/lib/permissions';
+import { settingsAccess, useCan } from '@/lib/permissions';
 import { multiCurrencyLabel } from './settings-model';
 import { SettingRow, UnavailableRow, useSettingsEdit } from './SettingsSection';
 
@@ -45,7 +45,7 @@ export function CurrencySettingsSection({ homeCurrency }: { homeCurrency: string
               </Link>
             </p>
           ) : null}
-          {fx.data && !on && can('Preferences', 'Mutate') ? (
+          {fx.data && !on && settingsAccess(can).accounting ? (
             <Button className="mt-2" disabled={editing !== null} onClick={() => setConfirming(true)}>
               Turn on multi-currency
             </Button>

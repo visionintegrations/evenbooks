@@ -35,7 +35,10 @@ export class YearEndController {
   }
 
   @Put('fiscal-year')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({
     operationId: 'obSetFiscalYear',
     summary: 'Set the first month of the fiscal year.',

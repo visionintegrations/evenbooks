@@ -357,7 +357,7 @@ export function ProfitAndLossPage() {
               reportKey="profit-and-loss"
               options={{ period: opts.period, basis: opts.method }}
             />
-            <Button variant="primary" onClick={() => setOpts(draft)}>
+            <Button readOnlyOk variant="primary" onClick={() => setOpts(draft)}>
               Run report
             </Button>
           </div>

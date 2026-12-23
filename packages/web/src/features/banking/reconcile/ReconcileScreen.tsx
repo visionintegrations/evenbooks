@@ -16,6 +16,7 @@ import { FormTitleBar } from '@/features/expenses/purchase-form';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { formatDate } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 import {
   carryTicks,
   checkedKeys,
@@ -51,6 +52,7 @@ export function ReconcileScreen() {
 }
 
 function Workspace({ detail }: { detail: ReconciliationDetail }) {
+  const locked = useWriteLock();
   const { summary } = detail;
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -169,6 +171,7 @@ function Workspace({ detail }: { detail: ReconciliationDetail }) {
                 <p className="num text-xl font-semibold" data-testid="ending-balance">
                   {formatMoney(ending ?? 0, { symbol: true })}
                   <button
+                    hidden={locked}
                     type="button"
                     className="ml-2 text-sm font-medium text-primary hover:underline"
                     onClick={() => setEditingEnding(true)}

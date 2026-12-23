@@ -1,7 +1,8 @@
-import { forwardRef, type ButtonHTMLAttributes } from 'react';
+import { forwardRef, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Slot } from 'radix-ui';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/cn';
+import { isChangingCommand, useWriteLock } from '@/lib/write-lock';
 
 export const buttonVariants = cva(
   'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
@@ -34,10 +35,32 @@ export const buttonVariants = cva(
 export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  /** Stays usable by a view-only role: it only filters, prints, downloads, closes or goes to another screen. */
+  readOnlyOk?: boolean;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild, type, ...props }, ref) => {
+  ({ className, variant, size, asChild, type, readOnlyOk, ...props }, ref) => {
+    const locked = useWriteLock();
+    const acts =
+      ['primary', 'cta', 'footer-primary', 'danger'].includes(variant ?? '') ||
+      type === 'submit' ||
+      isChangingCommand(props.children);
+    if (locked && !readOnlyOk && acts) {
+      // A link can't be disabled, so it becomes a disabled button with the same label.
+      const child = props.children as ReactElement<{ children?: ReactNode }>;
+      return (
+        <button
+          ref={ref}
+          type="button"
+          className={cn(buttonVariants({ variant, size }), className)}
+          aria-label={props['aria-label']}
+          disabled
+        >
+          {asChild ? child.props.children : props.children}
+        </button>
+      );
+    }
     const Comp = asChild ? Slot.Root : 'button';
     return (
       <Comp

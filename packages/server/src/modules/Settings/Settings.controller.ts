@@ -14,8 +14,10 @@ import {
   Param,
   Post,
   Put,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Ability } from '@casl/ability';
 import { SettingsApplicationService } from './SettingsApplication.service';
 import { ISettingsDTO, PreferencesAction } from './Settings.types';
 import { SmsNotificationSettingsService } from './SmsNotificationSettings.service';
@@ -23,6 +25,11 @@ import { RequirePermission } from '@/modules/Roles/RequirePermission.decorator';
 import { PermissionGuard } from '@/modules/Roles/Permission.guard';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
 import { AbilitySubject } from '@/modules/Roles/Roles.types';
+import { PermissionCheckedInHandler } from '@/modules/ob/Permissions/PermissionCheckedInHandler.decorator';
+import {
+  assertCanSaveSettings,
+  withoutSettingSecrets,
+} from '@/modules/ob/Permissions/SettingsPermissions';
 import { SettingItemDto } from './dtos/SettingsResponse.dto';
 import {
   EditSmsNotificationBodyDto,
@@ -46,9 +53,14 @@ export class SettingsController {
   ) {}
 
   @Put()
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  // Evenbooks: each option needs the permission of its group.
+  @PermissionCheckedInHandler()
   @ApiOperation({ summary: 'Save the given settings.' })
-  async saveSettings(@Body() settingsDTO: ISettingsDTO) {
+  async saveSettings(
+    @Req() req: { ability?: Ability },
+    @Body() settingsDTO: ISettingsDTO,
+  ) {
+    assertCanSaveSettings(req.ability, settingsDTO?.options);
     return this.settingsApplicationService.saveSettings(settingsDTO);
   }
 
@@ -62,8 +74,12 @@ export class SettingsController {
       items: { $ref: getSchemaPath(SettingItemDto) },
     },
   })
-  async getSettings() {
-    return this.settingsApplicationService.getSettings();
+  async getSettings(@Req() req: { ability?: Ability }) {
+    // Evenbooks: secrets only for whoever may change them.
+    return withoutSettingSecrets(
+      req.ability,
+      await this.settingsApplicationService.getSettings(),
+    );
   }
 
   @Get('sms-notifications')

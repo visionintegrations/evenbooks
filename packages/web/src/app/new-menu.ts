@@ -106,16 +106,23 @@ export function showPlannedFrom(value: string | undefined): boolean {
 
 export const SHOW_PLANNED: boolean = showPlannedFrom(import.meta.env.VITE_SHOW_PLANNED);
 
+/**
+ * A view-only role creates nothing; a statement is only printed, so seeing customers is enough for it. Other roles
+ * see the whole menu, as before.
+ */
+const mayCreate = (to: string, viewOnly: boolean) => !viewOnly || to === '/statements/new';
+
 /** Items visible for a given view: compact/full × planned on/off × search text. Pure, for tests. */
 export function visibleNewMenu(
   columns: NewMenuColumn[],
-  opts: { full: boolean; showPlanned: boolean; search: string; modules?: MenuModules },
+  opts: { full: boolean; showPlanned: boolean; search: string; modules?: MenuModules; viewOnly?: boolean },
 ): NewMenuColumn[] {
   const s = opts.search.trim().toLowerCase();
   return columns.map((col) => ({
     heading: col.heading,
     items: col.items.filter((i) => {
       if (!i.available && !opts.showPlanned) return false;
+      if (!mayCreate(i.to, opts.viewOnly === true)) return false;
       // Module-backed items need the module (unknown yet = hidden, unless planned items are shown).
       if (i.requires && !opts.modules?.[i.requires] && !opts.showPlanned) return false;
       if (s) return i.label.toLowerCase().includes(s);

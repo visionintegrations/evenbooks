@@ -113,7 +113,7 @@ export class SaleReceiptsController {
   }
 
   @Post(':id/mail')
-  @RequirePermission('View', AbilitySubject.SaleReceipt)
+  @RequirePermission('Edit', AbilitySubject.SaleReceipt)
   @HttpCode(200)
   @ApiOperation({ summary: 'Send the sale receipt mail.' })
   @ApiParam({

@@ -12,6 +12,7 @@ import { PURCHASE_KEYS, q } from '@/data/queries';
 import { ds } from '@/data/source';
 import type { BillDetail, BillInput } from '@/data/types';
 import { useIsSampleData } from '@/data/use-sample-data';
+import { useWriteLock } from '@/lib/write-lock';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
@@ -129,6 +130,7 @@ function BillForm({
   initial: Values;
   saved?: BillDetail;
 }) {
+  const locked = useWriteLock();
   const navigate = useNavigate();
   const router = useRouter();
   const toast = useToast();
@@ -511,7 +513,7 @@ function BillForm({
                 return input ? { txnType: 'bill', input } : null;
               }}
             />
-            {saved && saved.balance > 0 ? (
+            {saved && saved.balance > 0 && !locked ? (
               <Link
                 to="/pay-bills"
                 search={{ billId: saved.id }}

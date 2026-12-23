@@ -22,6 +22,7 @@ import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { onlineByPayment } from '@/features/payments/online-refund';
 import { OnlineRefundAction } from '@/features/payments/RefundOnlinePaymentDialog';
 import { PaymentFeeAction } from '@/features/payments/PaymentFeeDialog';
+import { useWriteLock } from '@/lib/write-lock';
 import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
 import {
@@ -54,6 +55,7 @@ const TYPES: { value: string; label: string; kinds: TxnKind[] }[] = [
 
 /** Sales transactions (spec 4.5 "All sales"): money bar, filters, Date · Type · No. · Customer · Amount · Status. */
 export function AllSalesPage() {
+  const locked = useWriteLock();
   const invoices = useQuery(q.invoices());
   const payments = useQuery(q.payments());
   const customers = useQuery(q.customers());
@@ -162,7 +164,7 @@ export function AllSalesPage() {
         enableSorting: false,
         meta: { align: 'right', width: '240px' },
         cell: ({ row: { original: r } }) =>
-          r.kind === 'invoice' && r.balance > 0 ? (
+          r.kind === 'invoice' && r.balance > 0 && !locked ? (
             <Link
               to="/receive-payment"
               search={{ customerId: r.contactId, invoiceId: r.id }}
@@ -189,7 +191,7 @@ export function AllSalesPage() {
           ),
       },
     ],
-    [open, onlineRefs, onlineMap, feeMap, showForeign, fx],
+    [open, onlineRefs, onlineMap, feeMap, showForeign, fx, locked],
   );
 
   const error = invoices.error ?? payments.error ?? customers.error;

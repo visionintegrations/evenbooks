@@ -35,6 +35,7 @@ import {
   type PeriodStatus,
 } from './sales-tax-logic';
 import { AppName } from '@/components/brand/AppName';
+import { useWriteLock } from '@/lib/write-lock';
 
 interface Row {
   agency: TaxAgency;
@@ -53,6 +54,7 @@ const money = (c: number) => formatMoney(c, { symbol: true });
 
 /** Sales tax overview (Taxes → Sales tax): what each agency is owed for its current period, and what to do next. */
 export function SalesTaxOverviewPage() {
+  const locked = useWriteLock();
   const agencies = useQuery(q.taxAgencies());
   const can = useSalesTaxAbilities();
   const navigate = useNavigate();
@@ -168,6 +170,7 @@ export function SalesTaxOverviewPage() {
           <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
             {fileable ? (
               <button
+                hidden={locked}
                 type="button"
                 className="text-sm font-medium text-primary hover:underline"
                 onClick={() => setDialog({ kind: 'file', row: r })}

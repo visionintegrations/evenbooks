@@ -10,6 +10,7 @@ import { q } from '@/data/queries';
 import type { TaxDocType, TaxPaymentDoc } from '@/data/types';
 import { formatDate } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 import { VoidTaxDocDialog } from './SalesTaxDialogs';
 import { SalesTaxHeader } from './SalesTaxHeader';
 import { useSalesTaxAbilities } from './use-sales-tax-abilities';
@@ -19,6 +20,7 @@ const money = (c: number) => formatMoney(c, { symbol: true });
 
 /** Every tax payment and adjustment, newest first, with Void. */
 export function SalesTaxPaymentsPage() {
+  const locked = useWriteLock();
   const payments = useQuery(q.taxPayments());
   const agencies = useQuery(q.taxAgencies());
   const can = useSalesTaxAbilities();
@@ -92,6 +94,7 @@ export function SalesTaxPaymentsPage() {
       cell: ({ row: { original: d } }) =>
         !d.voided && canVoid(d) ? (
           <button
+            hidden={locked}
             type="button"
             className="text-sm font-medium text-primary hover:underline"
             onClick={() => setVoiding(d)}

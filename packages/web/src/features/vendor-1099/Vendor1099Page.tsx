@@ -134,7 +134,7 @@ function YearStep({
           </p>
         ) : null}
       </div>
-      <Button variant="primary" onClick={onNext}>
+      <Button readOnlyOk variant="primary" onClick={onNext}>
         Next
       </Button>
     </section>
@@ -219,7 +219,7 @@ function AccountsStep({ boxes, onNext }: { boxes: TaxFormBox[]; onNext: () => vo
             {save.isPending ? 'Saving…' : 'Save and continue'}
           </Button>
         ) : (
-          <Button variant="primary" onClick={onNext}>
+          <Button readOnlyOk variant="primary" onClick={onNext}>
             Next
           </Button>
         )}
@@ -254,7 +254,7 @@ function ReviewStep({ year, boxes, onNext }: { year: number; boxes: TaxFormBox[]
           Go to vendors
         </Link>
       </p>
-      <Button variant="primary" onClick={onNext}>
+      <Button readOnlyOk variant="primary" onClick={onNext}>
         Next
       </Button>
     </section>
@@ -294,7 +294,7 @@ function SummaryStep({ year, boxes }: { year: number; boxes: TaxFormBox[] }) {
       </p>
       <SummaryTable summary={summary.data} boxes={boxes} label="1099 summary" />
       <div className="flex flex-wrap items-center gap-4">
-        <Button variant="primary" onClick={() => void exportCsv()}>
+        <Button readOnlyOk variant="primary" onClick={() => void exportCsv()}>
           Export CSV
         </Button>
         {mayExportFull ? (

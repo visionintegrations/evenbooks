@@ -422,12 +422,15 @@ export function stepFor(resource: QboResource): ImportStep {
 
 const createAndEdit = (can: Can, subject: string) => can(subject, 'Create') && can(subject, 'Edit');
 
-/** Maps the role onto each step: View to check a file; Create + Edit (and journal rights for open items) to import. */
+/**
+ * Maps the role onto each step: View + Create to check a file (the engine's dry run is the first step of an
+ * import); Edit too (and journal rights for open items) to import.
+ */
 export function importAbilities(can: Can): ImportAbilities {
   const journal = createAndEdit(can, 'ManualJournal');
   const out = { openingBalances: journal } as ImportAbilities;
   for (const step of ALL_STEPS) {
-    const check = can(step.subject, 'View');
+    const check = can(step.subject, 'View') && can(step.subject, 'Create');
     const ability: ResourceAbility = {
       check,
       commit: check && createAndEdit(can, step.subject) && (!step.needsJournal || journal),
@@ -437,17 +440,17 @@ export function importAbilities(can: Can): ImportAbilities {
   return out;
 }
 
-/** Why a step's card is disabled (no View), or why Import is hidden (no commit rights); null when allowed. */
+/** Why a step's card is disabled (can't check), or why Import is hidden (no commit rights); null when allowed. */
 export function abilityReason(
   step: ImportStep,
   ability: ResourceAbility,
   what: 'check' | 'commit',
 ): string | null {
-  if (!ability.check) return `Your role can't view ${step.noun}.`;
+  if (!ability.check) return `Your role can't add ${step.noun}, so you can't import them.`;
   if (what === 'check' || ability.commit) return null;
   return step.needsJournal
     ? `Your role can't add ${step.noun} or journal entries, so you can check this file but not import it.`
-    : `Your role can't add ${step.noun}, so you can check this file but not import it.`;
+    : `Your role can't edit ${step.noun}, so you can check this file but not import it.`;
 }
 
 export interface PlanSummary {

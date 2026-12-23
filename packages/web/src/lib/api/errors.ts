@@ -526,6 +526,10 @@ const KNOWN: Record<string, { field?: string; message: string }> = {
   OWNER_MUST_STAY_ADMIN: { field: 'roleId', message: 'The company owner always keeps the Admin role.' },
   CANNOT_AUTHORIZED_USER_MUTATE_ROLE: { field: 'roleId', message: 'You can’t change your own role.' },
   CANNOT_DELETE_LAST_USER: { message: 'A company needs at least one user, so this one can’t be deleted.' },
+  USER_HAS_ASSOCIATED_TRANSACTIONS: {
+    message:
+      'This user entered credit memos or vendor credits, so they can’t be deleted. Make them inactive instead.',
+  },
   USER_SAME_THE_AUTHORIZED_USER: { message: 'You can’t make your own user inactive.' },
   USER_ALREADY_INACTIVE: { message: 'This user is already inactive.' },
   USER_ALREADY_ACTIVE: { message: 'This user is already active.' },

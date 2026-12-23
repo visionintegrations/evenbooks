@@ -14,6 +14,7 @@ import { ConfirmDialog } from '@/features/banking/rules/ConfirmDialog';
 import { errorMessage } from '@/lib/api/errors';
 import { formatDate, localDateOf } from '@/lib/dates';
 import { formatMoney } from '@/lib/money';
+import { useWriteLock } from '@/lib/write-lock';
 import { isReconcilable, pickedAccountId } from './reconcile-math';
 
 const STATUS: Record<
@@ -26,6 +27,7 @@ const STATUS: Record<
 };
 
 export function ReconcileHistoryPage() {
+  const locked = useWriteLock();
   const search = useSearch({ strict: false }) as { accountId?: string };
   const qc = useQueryClient();
   const toast = useToast();
@@ -77,6 +79,7 @@ export function ReconcileHistoryPage() {
           {sample ? <Badge tone="warning">Sample data</Badge> : null}
         </div>
         <Link
+          hidden={locked}
           to="/reconcile"
           search={accountId ? { accountId } : {}}
           className="text-sm font-medium text-primary hover:underline"
@@ -135,6 +138,7 @@ function HistoryTable({
   undoableId: string | null;
   onUndo: (r: ReconciliationSummary) => void;
 }) {
+  const locked = useWriteLock();
   return (
     <div className="relative overflow-x-auto rounded-md border border-border bg-surface">
       <table className="w-full border-collapse text-sm" aria-label="Reconciliations">
@@ -185,6 +189,7 @@ function HistoryTable({
                   <span className="inline-flex gap-3">
                     {r.status === 'in_progress' ? (
                       <Link
+                        hidden={locked}
                         to="/reconcile/$id"
                         params={{ id: r.id }}
                         className="text-sm font-medium text-primary hover:underline"
@@ -203,6 +208,7 @@ function HistoryTable({
                     )}
                     {r.id === undoableId ? (
                       <button
+                        hidden={locked}
                         type="button"
                         className="text-sm font-medium text-danger hover:underline"
                         aria-label={`Undo reconciliation ending ${formatDate(r.endDate)}`}

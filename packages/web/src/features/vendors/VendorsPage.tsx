@@ -28,6 +28,7 @@ import { MoneyBar, type MoneyBarSegment } from '@/features/customers/MoneyBar';
 import { ExportMenu } from '@/features/export/ExportMenu';
 import { VendorFormSheet } from './VendorFormSheet';
 import { showCurrencyPicker } from '@/features/currencies/fx-model';
+import { useWriteLock } from '@/lib/write-lock';
 import { inSegment, vendorActivity, type VendorSegment } from './vendor-schema';
 
 /** Vendors list (spec 4.0 + 4.2). */
@@ -263,6 +264,7 @@ export function VendorsPage() {
 }
 
 export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (active: boolean) => void }) {
+  const locked = useWriteLock();
   const navigate = useNavigate();
   const owes = vendor.openBalance > 0;
   // M7-3c: off when the engine has no purchase orders.
@@ -271,6 +273,7 @@ export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (act
     <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
       {owes ? (
         <Link
+          hidden={locked}
           to="/pay-bills"
           search={{ vendorId: vendor.id }}
           className="text-sm font-medium text-primary hover:underline"
@@ -279,6 +282,7 @@ export function RowAction({ vendor, onActive }: { vendor: Vendor; onActive: (act
         </Link>
       ) : (
         <Link
+          hidden={locked}
           to="/bills/new"
           search={{ vendorId: vendor.id }}
           className="text-sm font-medium text-primary hover:underline"

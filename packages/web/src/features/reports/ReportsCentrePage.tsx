@@ -186,7 +186,7 @@ function CustomReports({ text }: { text: string }) {
   return (
     <div className="space-y-3">
       <div className="flex justify-end">
-        <Button asChild variant="primary">
+        <Button readOnlyOk asChild variant="primary">
           <Link to="/reports/builder">Create new report</Link>
         </Button>
       </div>

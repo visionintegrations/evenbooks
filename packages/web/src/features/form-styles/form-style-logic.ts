@@ -4,7 +4,7 @@
  * are our own wording; the default printed labels are the engine's.
  */
 import type { FormStyleAttributes, FormStyleResource } from '@/data/form-styles';
-import type { Can } from '@/lib/permissions';
+import { settingsAccess, type Can } from '@/lib/permissions';
 
 export const FORM_TYPES: { resource: FormStyleResource; label: string }[] = [
   { resource: 'SaleInvoice', label: 'Invoice' },
@@ -218,9 +218,9 @@ export function attributeChanges(
   return Object.fromEntries(Object.entries(attributes).filter(([k, v]) => defaults[k] !== v));
 }
 
-/** Changing styles needs Preferences / Mutate, as the engine's pdf-templates controller checks. */
+/** Changing styles needs the accounting settings permission, as the engine's pdf-templates controller checks. */
 export function styleAbilities(can: Can): { edit: boolean } {
-  return { edit: can('Preferences', 'Mutate') };
+  return { edit: settingsAccess(can).accounting };
 }
 
 /** Neutral preset swatches (not taken from any other product). */

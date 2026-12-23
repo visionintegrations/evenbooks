@@ -43,7 +43,10 @@ export class DimensionSettingsController {
   }
 
   @Put('settings')
-  @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+  @RequirePermission(
+    PreferencesAction.ManageAccountingSettings,
+    AbilitySubject.Preferences,
+  )
   @ApiOperation({ summary: 'Turn class/location tracking on or off.' })
   editSettings(@Body() dto: EditDimensionSettingsDto) {
     return this.settings.editSettings(dto);
@@ -71,7 +74,10 @@ const optionsController = (
     }
 
     @Post()
-    @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+    @RequirePermission(
+      PreferencesAction.ManageAccountingSettings,
+      AbilitySubject.Preferences,
+    )
     @ApiOperation({
       summary: `Add to ${path}.`,
       operationId: `${name}_create`,
@@ -81,7 +87,10 @@ const optionsController = (
     }
 
     @Put(':id')
-    @RequirePermission(PreferencesAction.Mutate, AbilitySubject.Preferences)
+    @RequirePermission(
+      PreferencesAction.ManageAccountingSettings,
+      AbilitySubject.Preferences,
+    )
     @ApiOperation({
       summary: `Rename or (de)activate one of ${path}.`,
       operationId: `${name}_edit`,

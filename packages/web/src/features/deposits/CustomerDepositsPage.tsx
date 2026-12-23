@@ -27,6 +27,7 @@ import { formatDate, todayIso } from '@/lib/dates';
 import { formatMoney, parseMoney } from '@/lib/money';
 import { useInFlight } from '@/lib/use-in-flight';
 import { autoApply, type Allocation } from '@/features/payments/payment-allocation';
+import { useWriteLock } from '@/lib/write-lock';
 import { applyProblems, depositStatusLabel, refundProblems } from './deposit-logic';
 
 const money = (c: number) => formatMoney(c, { symbol: true });
@@ -43,6 +44,7 @@ type Dialogs = { kind: 'apply' | 'refund' | 'details'; deposit: CustomerDeposit 
 
 /** Customer deposits (Sales & Get Paid → Deposits): retainers held as a liability until applied or refunded. */
 export function CustomerDepositsPage() {
+  const locked = useWriteLock();
   const deposits = useQuery(q.customerDeposits());
   const navigate = useNavigate();
   const sample = useIsSampleData();
@@ -116,6 +118,7 @@ export function CustomerDepositsPage() {
           <div className="inline-flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
             {d.status !== 'voided' && d.remaining > 0 ? (
               <button
+                hidden={locked}
                 type="button"
                 className="text-sm font-medium text-primary hover:underline"
                 onClick={() => setDialog({ kind: 'apply', deposit: d })}
@@ -154,7 +157,7 @@ export function CustomerDepositsPage() {
         ),
       },
     ],
-    [],
+    [locked],
   );
 
   return (
@@ -472,6 +475,7 @@ function RefundDepositDialog({ deposit, onDone }: { deposit: CustomerDeposit; on
 }
 
 function DepositDetailsDialog({ depositId, fallback }: { depositId: string; fallback: CustomerDeposit }) {
+  const locked = useWriteLock();
   const toast = useToast();
   const invalidate = useInvalidate();
   const deposits = useQuery(q.customerDeposits());
@@ -543,6 +547,7 @@ function DepositDetailsDialog({ depositId, fallback }: { depositId: string; fall
                 <td className="w-20 px-2 text-right">
                   {!a.voided ? (
                     <button
+                      hidden={locked}
                       type="button"
                       className="text-sm text-primary hover:underline"
                       aria-label={`Void ${a.type === 'invoice' ? 'application' : 'refund'} of ${formatMoney(a.amount)}`}

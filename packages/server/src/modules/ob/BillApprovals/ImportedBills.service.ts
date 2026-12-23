@@ -81,7 +81,7 @@ export class ImportedBillsService {
     try {
       const ability = await this.authorizationGuard.getAbilityForUser();
       return !!ability?.can(
-        PreferencesAction.Mutate,
+        PreferencesAction.ManageAccountingSettings,
         AbilitySubject.Preferences,
       );
     } catch (e) {

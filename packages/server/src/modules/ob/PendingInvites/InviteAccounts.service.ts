@@ -8,6 +8,7 @@ import { ApiKeyModel } from '@/modules/Auth/models/ApiKey.model';
 import { SystemKnexConnection } from '@/modules/System/SystemDB/SystemDB.constants';
 import { UserInvite } from '@/modules/UsersModule/models/InviteUser.model';
 import { IsolationLevel } from '@/modules/Tenancy/TenancyDB/TransactionsHooks';
+import { retryOnDeadlock } from './retryOnDeadlock';
 import { insertPendingAccount, moveOtherInvites } from './pendingAccounts';
 import {
   InvitedPerson,
@@ -53,6 +54,8 @@ export class InviteAccountsService {
   /**
    * Each read sees what others have saved by then, so what is read after
    * waiting for a lock is current. It also locks no gaps between rows.
+   *
+   * Never repeats the work: an acceptance changes the company's database too.
    */
   transaction<T>(work: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
     return this.systemKnex.transaction(work, {
@@ -152,7 +155,7 @@ export class InviteAccountsService {
     person: InvitedPerson,
     leavingId?: number,
   ): Promise<void> {
-    await this.transaction(async (trx) => {
+    const work = async (trx: Knex.Transaction) => {
       const invites = await this.inviteModel
         .query(trx)
         .modify(invitesOf, tenantId, person);
@@ -172,7 +175,9 @@ export class InviteAccountsService {
       const unused = await this.findUnused(accounts, trx);
 
       await this.deleteAccounts([...left, ...unused], tenantId, trx);
-    });
+    };
+    // Safe to repeat: it changes nothing outside this transaction.
+    await retryOnDeadlock(() => this.transaction(work));
   }
 
   /** Returns the ids of the accounts that are in no company after this. */

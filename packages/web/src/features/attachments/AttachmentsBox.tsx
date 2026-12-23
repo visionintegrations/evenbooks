@@ -4,6 +4,7 @@ import { Paperclip, X } from 'lucide-react';
 import { att, ATTACHMENT_KEYS, attachmentQueries, type AttachmentFile } from '@/data/attachments';
 import { errorMessage } from '@/lib/api/errors';
 import { cn } from '@/lib/cn';
+import { useWriteLock } from '@/lib/write-lock';
 import { ATTACHMENT_ACCEPT, formatSize, uploadErrorMessage, uploadProblem } from './attachment-logic';
 import { downloadAttachment } from './download';
 
@@ -21,6 +22,7 @@ export function AttachmentsBox({
   onChange: (files: AttachmentFile[]) => void;
   className?: string;
 }) {
+  const locked = useWriteLock();
   const inputId = useId();
   const queryClient = useQueryClient();
   const status = useQuery(attachmentQueries.status());
@@ -65,6 +67,7 @@ export function AttachmentsBox({
     <div className={className} data-testid="attachments-box">
       <p className="mb-1 text-[13px] font-medium text-muted">Attachments</p>
       <label
+        hidden={locked}
         htmlFor={inputId}
         className={cn(
           'flex flex-col items-center gap-1 rounded-md border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-sm text-muted',
@@ -128,6 +131,7 @@ export function AttachmentsBox({
               </button>
               <span className="text-xs text-muted">{formatSize(f.size)}</span>
               <button
+                hidden={locked}
                 type="button"
                 className="ml-auto rounded-sm p-0.5 text-muted hover:bg-surface-hover"
                 aria-label={`Remove ${f.name}`}

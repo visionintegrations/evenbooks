@@ -28,7 +28,7 @@ payments received, bill payments, vendor credits (needs an A6 entity type), item
 Same routes as M1, new `:resource` values: `POST /api/ob/migration/qbo/:resource/dry-run|commit` with
 `journal-entries`, `expenses`, `estimates`, `sales-receipts`, `credit-memos`. Same body (multipart `file` or JSON
 `content`), `source` namespace, response shapes, `IMPORT_VALIDATION_FAILED` and `skip_invalid` behaviour.
-Permissions as M1: dry run needs View, commit needs Create and Edit, on the engine subject of the type
+Permissions as M1: dry run needs View and Create, commit needs Create and Edit, on the engine subject of the type
 (ManualJournal, Expense, SaleEstimate, SaleReceipt, CreditNote). No new routes.
 
 ## File layout
@@ -123,7 +123,7 @@ None.
 ## Slice 2: payments, vendor credits, item categories, tax rates, and slice-1 follow-ups
 
 Same routes and response shapes; new `:resource` values `payments-received`, `bill-payments`, `vendor-credits`,
-`item-categories`, `tax-rates`. Permissions: dry run View, commit Create and Edit, on the engine subject
+`item-categories`, `tax-rates`. Permissions: dry run View and Create, commit Create and Edit, on the engine subject
 (PaymentReceive, PaymentMade, VendorCredit, Item for categories as the engine's category routes do, TaxRate).
 
 ### Columns (\* = required; aliases case/punctuation-insensitive)

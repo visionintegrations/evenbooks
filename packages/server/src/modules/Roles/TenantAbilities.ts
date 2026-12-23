@@ -1,7 +1,10 @@
 import { Ability } from '@casl/ability';
 import * as LruCache from 'lru-cache';
 import { Role } from './models/Role.model';
-import { RolePermission } from './models/RolePermission.model';
+import {
+  EffectivePermission,
+  effectiveRolePermissions,
+} from '../ob/Permissions/PredefinedRoles';
 
 interface AbilityCache {
   get: (userId: number) => Ability | undefined;
@@ -99,7 +102,7 @@ function getAbilitiesRolesConds(role: Role) {
     case 'admin': // predefined role.
       return getSuperAdminRules();
     default:
-      return getRulesFromRolePermissions(role.permissions || []);
+      return getRulesFromRolePermissions(effectiveRolePermissions(role));
   }
 }
 
@@ -113,13 +116,13 @@ function getSuperAdminRules() {
 
 /**
  * Retrieve CASL rules from role permissions.
- * @param {RolePermission[]} permissions -
+ * @param {EffectivePermission[]} permissions -
  * @returns {}
  */
-function getRulesFromRolePermissions(permissions: RolePermission[]) {
+function getRulesFromRolePermissions(permissions: EffectivePermission[]) {
   return permissions
-    .filter((permission: RolePermission) => permission.value)
-    .map((permission: RolePermission) => {
+    .filter((permission: EffectivePermission) => permission.value)
+    .map((permission: EffectivePermission) => {
       return {
         action: permission.ability,
         subject: permission.subject,
