@@ -7,6 +7,9 @@ import { AuthSocketAuthorizationService } from '../src/modules/Auth/commands/Aut
 import { TwoFactorService } from '../src/modules/Auth/two-factor/TwoFactor.service';
 import { generateTotpCode } from '../src/modules/Auth/two-factor/totp';
 import { SocketGateway } from '../src/modules/Socket/Socket.gateway';
+import { AuthEventsService } from '../src/modules/ob/Security/AuthEvents.service';
+import { SystemAdminAuditService } from '../src/modules/ob/SystemAdmin/SystemAdminAudit.service';
+import { CompanyUserWritesService } from '../src/modules/ob/SystemPeople/CompanyUserWrites.service';
 import { SystemKnexConnection } from '../src/modules/System/SystemDB/SystemDB.constants';
 
 /**
@@ -449,6 +452,7 @@ describe('System admin: people across companies (e2e)', () => {
         demote: () =>
           http().put(url).send({
             firstName: 'New',
+            accepted: true,
             lastName: 'Person',
             email: other.email,
             roleId: first.roles.staff,
@@ -549,5 +553,506 @@ describe('System admin: people across companies (e2e)', () => {
       ]);
       await setDefault(someone, null).expect(200);
     });
+  });
+});
+
+/** Slice 2: who is in which company. */
+describe('System admin: members of a company (e2e)', () => {
+  type Login = Pick<User, 'id' | 'email'>;
+  const add = (user: Pick<User, 'id'>, company: Company, body: object = {}) =>
+    asAdmin(http().post(`/api/ob/system/people/${user.id}/companies`)).send({
+      company_id: company.tenantId,
+      role_id: company.roles.staff,
+      ...body,
+    });
+  const changeRole = (
+    user: Pick<User, 'id'>,
+    company: Company,
+    roleId: unknown,
+  ) =>
+    put(`people/${user.id}/companies/${company.tenantId}`, { role_id: roleId });
+  const remove = (user: Login, company: Company, body: object = {}) =>
+    put(`people/${user.id}/companies/${company.tenantId}/remove`, {
+      confirm: user.email,
+      ...body,
+    });
+
+  /** The person in the list of users that the company itself shows. */
+  const usersIn = async (company: Company, { email }: Pick<User, 'email'>) => {
+    const res = await as(owner, company, http().get('/api/users')).expect(200);
+    return res.body
+      .filter((user: any) => user.email === email)
+      .map((user: any) => ({
+        id: Number(user.id),
+        active: !!user.active,
+        roleId: Number(user.role_id),
+        firstName: user.first_name,
+        accepted: !!user.invite_accepted_at,
+      }));
+  };
+  const membershipIn = (company: Company, { id }: Pick<User, 'id'>) =>
+    knex('user_tenants')
+      .where({ userId: id, tenantId: company.tenantId })
+      .first();
+  const eventsIn = async (company: Company, { id }: Pick<User, 'id'>) =>
+    (
+      await knex('ob_auth_events')
+        .where({
+          userId: id,
+          tenantId: company.tenantId,
+          actorUserId: admin.id,
+        })
+        .orderBy('id')
+    ).map((row: any) => row.event);
+  const memberOf = (res: request.Response, company: Company) =>
+    res.body.person.companies.find((row: any) => row.id === company.tenantId);
+
+  const session = async (user: Login): Promise<User> => {
+    const res = await signinAs(user.email).expect(201);
+    return { ...user, token: String(res.body.access_token) };
+  };
+  const createCustomer = (user: User, company: Company) =>
+    as(user, company, http().post('/api/customers')).send({
+      customerType: 'business',
+      currencyCode: 'USD',
+      displayName: newEmail('Customer'),
+    });
+  /** The system database fails after the company was changed. */
+  const failTheCommit = () =>
+    jest
+      .spyOn(app.get(SystemAdminAuditService, { strict: false }), 'recordWrite')
+      .mockRejectedValueOnce(new Error('the system database went away'));
+
+  it('adds a person, who then works in the second company', async () => {
+    const someone = await person([first]);
+    const before = await createCustomer(someone, second);
+    expect(before.status).toBeGreaterThanOrEqual(400);
+
+    const res = await add(someone, second, {
+      role_id: second.roles.admin,
+      reason: 'New branch',
+    }).expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(memberOf(res, second)).toEqual({
+      id: second.tenantId,
+      name: 'People Second',
+      state: 'active',
+      is_owner: false,
+      role: { id: second.roles.admin, name: 'Admin' },
+      member_state: 'active',
+    });
+    expect(await lastAudit('people.add_company')).toMatchObject({
+      outcome: 'allowed',
+      target: `${someone.id}:${second.tenantId}:${second.roles.admin}`,
+      reason: 'New branch',
+    });
+    expect(await eventsIn(second, someone)).toEqual(['user_added']);
+
+    const again = await session(someone);
+    const mine = await http()
+      .get('/api/workspaces')
+      .set('Authorization', `Bearer ${again.token}`)
+      .expect(200);
+    expect(mine.text).toContain(second.organizationId);
+    const created = await createCustomer(again, second);
+    expect([200, 201]).toContain(created.status);
+    const customers = await as(
+      again,
+      second,
+      http().get('/api/customers'),
+    ).expect(200);
+    expect(customers.text).toContain('Customer');
+    // The company shows them in its own list, and the first one is untouched.
+    const list = await as(owner, second, http().get('/api/users')).expect(200);
+    expect(list.text).toContain(someone.email);
+    expect(memberOf(res, first).role.id).toBe(first.roles.staff);
+
+    expect(result(await add(someone, second))).toEqual([409, 'ALREADY_MEMBER']);
+    expect(await usersIn(second, someone)).toHaveLength(1);
+  });
+
+  it('makes a member active again whom the company deactivated', async () => {
+    const someone = await person([first, second]);
+    await as(
+      owner,
+      second,
+      http().put(`/api/users/${someone.memberIds[1]}/inactivate`),
+    ).expect(200);
+    expect((await createCustomer(someone, second)).status).toBeGreaterThan(399);
+
+    const res = await add(someone, second, {
+      role_id: second.roles.admin,
+    }).expect(200);
+    expect(memberOf(res, second)).toMatchObject({
+      member_state: 'active',
+      role: { id: second.roles.admin },
+    });
+    expect(await eventsIn(second, someone)).toEqual([
+      'user_activated',
+      'user_role_changed',
+    ]);
+    const created = await createCustomer(await session(someone), second);
+    expect([200, 201]).toContain(created.status);
+  });
+
+  it('takes over a pending invitation', async () => {
+    const someone = await person([first]);
+    const pending = await invite(second, someone.email, 'staff');
+
+    await add(someone, second, { role_id: second.roles.admin }).expect(200);
+    expect(await usersIn(second, someone)).toMatchObject([
+      {
+        id: pending.id,
+        roleId: second.roles.admin,
+        active: true,
+        firstName: 'New',
+      },
+    ]);
+    expect(
+      await knex('user_invites').where({
+        tenantId: second.tenantId,
+        email: someone.email,
+      }),
+    ).toEqual([]);
+    // Its link leads nowhere.
+    const late = await http()
+      .post(`/api/invite/join/${pending.token}`)
+      .set('Authorization', `Bearer ${someone.token}`);
+    expect(late.status).toBeGreaterThanOrEqual(400);
+    const created = await createCustomer(await session(someone), second);
+    expect([200, 201]).toContain(created.status);
+  });
+
+  it('refuses to add when it should, and changes nothing', async () => {
+    const someone = await person([first]);
+    const refusal = async (body: object = {}, company = second) =>
+      result(await add(someone, company, body));
+
+    expect(await refusal({ role_id: 999999 })).toEqual([404, 'ROLE_NOT_FOUND']);
+    expect(await refusal({ company_id: 999999999 })).toEqual([
+      404,
+      'COMPANY_NOT_FOUND',
+    ]);
+    const { tenantId } = await loginOf(owner);
+    expect(await refusal({ company_id: tenantId })).toEqual([
+      409,
+      'COMPANY_NOT_READY',
+    ]);
+    expect(await refusal({ reason: 'x'.repeat(256) })).toEqual([
+      400,
+      'REASON_TOO_LONG',
+    ]);
+    expect(result(await add({ id: 999999999 }, second))).toEqual([
+      404,
+      'PERSON_NOT_FOUND',
+    ]);
+
+    await knex('ob_tenant_suspensions').insert({
+      tenantId: second.tenantId,
+      suspendedAt: new Date(),
+      suspendedBy: admin.id,
+      reason: 'Unpaid',
+    });
+    try {
+      expect(await refusal()).toEqual([409, 'COMPANY_SUSPENDED']);
+    } finally {
+      await knex('ob_tenant_suspensions').del();
+    }
+
+    await knex('users')
+      .where({ id: someone.id })
+      .update({ emailProvenAt: null });
+    expect(await refusal()).toEqual([409, 'EMAIL_NOT_CONFIRMED']);
+    expect(await membershipIn(second, someone)).toBeUndefined();
+    expect(await usersIn(second, someone)).toEqual([]);
+    expect(await lastAudit('people.add_company')).toMatchObject({
+      outcome: 'refused',
+      refusalCode: 'EMAIL_NOT_CONFIRMED',
+    });
+    await add(someone, second, { accept_unconfirmed_email: true }).expect(200);
+    expect(await membershipIn(second, someone)).toBeTruthy();
+  });
+
+  it('only removes a login that the admin deactivated', async () => {
+    const someone = await person([first]);
+    await deactivate(someone).expect(200);
+    const refused = [409, 'PERSON_INACTIVE'];
+    expect(result(await add(someone, second))).toEqual(refused);
+    expect(result(await changeRole(someone, first, first.roles.admin))).toEqual(
+      refused,
+    );
+    expect(await usersIn(second, someone)).toEqual([]);
+
+    const res = await remove(someone, first).expect(200);
+    expect(res.body.person).toMatchObject({ active: false, companies: [] });
+    expect(await loginOf(someone)).toMatchObject({ active: 0 });
+    expect((await signinAs(someone.email)).status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('changes a role, which counts from the next request', async () => {
+    const someone = await person([first, second]);
+    const mayInvite = async () =>
+      (
+        await as(someone, second, http().patch('/api/invite')).send({
+          email: newEmail('Guest'),
+          roleId: second.roles.staff,
+        })
+      ).status;
+    expect(await mayInvite()).toBe(403);
+
+    const res = await changeRole(someone, second, second.roles.admin);
+    expect(result(res)).toEqual([200, undefined]);
+    expect(memberOf(res, second).role.id).toBe(second.roles.admin);
+    expect(memberOf(res, first).role.id).toBe(first.roles.staff);
+    expect(await mayInvite()).toBe(200);
+
+    await changeRole(someone, second, second.roles.staff).expect(200);
+    expect(await mayInvite()).toBe(403);
+    // The same role again is no change.
+    await changeRole(someone, second, second.roles.staff).expect(200);
+    expect(await eventsIn(second, someone)).toEqual([
+      'user_role_changed',
+      'user_role_changed',
+    ]);
+
+    expect(result(await changeRole(someone, second, 999999))).toEqual([
+      404,
+      'ROLE_NOT_FOUND',
+    ]);
+    const outsider = await person([first]);
+    expect(
+      result(await changeRole(outsider, second, second.roles.staff)),
+    ).toEqual([404, 'NOT_A_MEMBER']);
+  });
+
+  it('removes a person: the access ends and the login stays', async () => {
+    const someone = await person([first, second]);
+    await changeRole(someone, second, second.roles.admin).expect(200);
+    await setDefault(someone, second.tenantId).expect(200);
+    const key = await as(someone, second, http().post('/api/api-keys/generate'))
+      .send({ name: 'Key' })
+      .expect(201);
+    const withKey = () =>
+      http()
+        .get('/api/customers')
+        .set('Authorization', `Bearer ${key.body.key}`);
+    await withKey().expect(200);
+    expect([200, 201]).toContain(
+      (await createCustomer(someone, second)).status,
+    );
+
+    expect(result(await remove(someone, second, { confirm: 'no' }))).toEqual([
+      400,
+      'CONFIRMATION_MISMATCH',
+    ]);
+    const res = await remove(someone, second, { reason: 'Moved' }).expect(200);
+    expect(res.body.person).toMatchObject({
+      active: true,
+      default_company_id: null,
+      companies: [{ id: first.tenantId }],
+    });
+    expect(await lastAudit('people.remove_company')).toMatchObject({
+      outcome: 'allowed',
+      target: `${someone.id}:${second.tenantId}`,
+      reason: 'Moved',
+    });
+    expect((await eventsIn(second, someone)).pop()).toBe('user_deleted');
+
+    // The session from before is refused, and so is the key.
+    expect((await createCustomer(someone, second)).status).toBeGreaterThan(399);
+    expect((await withKey()).status).toBeGreaterThanOrEqual(400);
+    expect(await usersIn(second, someone)).toEqual([]);
+    expect(await startsIn(someone)).toBe(first.organizationId);
+    expect(result(await remove(someone, second))).toEqual([
+      404,
+      'NOT_A_MEMBER',
+    ]);
+
+    // Out of the last company too, and in one again.
+    const last = await remove(someone, first).expect(200);
+    expect(last.body.person.companies).toEqual([]);
+    expect(await loginOf(someone)).toMatchObject({ active: 1, tenantId: null });
+    const people = (await get('people').expect(200)).body.people;
+    expect(people.map((row: any) => row.id)).toContain(someone.id);
+    expect((await createCustomer(someone, first)).status).toBeGreaterThan(399);
+    const alone = await signinAs(someone.email);
+    expect(alone.status).toBeLessThan(500);
+
+    await add(someone, second, { role_id: second.roles.admin }).expect(200);
+    expect(await startsIn(someone)).toBe(second.organizationId);
+    const created = await createCustomer(await session(someone), second);
+    expect([200, 201]).toContain(created.status);
+  });
+
+  it('refuses to take out the owner, the last admin or yourself', async () => {
+    expect(result(await remove(owner, first))).toEqual([
+      409,
+      'OWNER_CANNOT_BE_REMOVED',
+    ]);
+    expect(result(await changeRole(owner, first, first.roles.staff))).toEqual([
+      409,
+      'OWNER_MUST_STAY_ADMIN',
+    ]);
+
+    const other = await person([first], 'admin');
+    // The owner is an Admin who can't sign in.
+    await knex('users').where({ id: owner.id }).update({ active: false });
+    try {
+      const refused = [409, 'LAST_ADMIN_REQUIRED'];
+      expect(result(await remove(other, first))).toEqual(refused);
+      expect(result(await changeRole(other, first, first.roles.staff))).toEqual(
+        refused,
+      );
+    } finally {
+      await knex('users').where({ id: owner.id }).update({ active: true });
+    }
+    expect(await usersIn(first, other)).toMatchObject([
+      { active: true, roleId: first.roles.admin },
+    ]);
+
+    // Yourself: in is fine, out or another role is not.
+    await knex('users')
+      .where({ id: admin.id })
+      .update({ emailProvenAt: new Date() });
+    await add(admin, first).expect(200);
+    expect(result(await remove(admin, first))).toEqual([
+      409,
+      'CANNOT_DELETE_SELF',
+    ]);
+    expect(result(await changeRole(admin, first, first.roles.admin))).toEqual([
+      409,
+      'CANNOT_AUTHORIZED_USER_MUTATE_ROLE',
+    ]);
+  });
+
+  describe('when one of the two databases fails', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('undoes adding, and adds on the second try', async () => {
+      const someone = await person([first]);
+      failTheCommit();
+      expect((await add(someone, second)).status).toBe(500);
+      expect(await membershipIn(second, someone)).toBeUndefined();
+      expect(await usersIn(second, someone)).toEqual([]);
+      expect(await lastAudit('people.add_company')).toMatchObject({
+        outcome: 'refused',
+        refusalCode: 'failed',
+      });
+      await add(someone, second).expect(200);
+      expect(await usersIn(second, someone)).toHaveLength(1);
+    });
+
+    it('leaves a pending invitation as it was', async () => {
+      const someone = await person([first]);
+      const pending = await invite(second, someone.email, 'staff');
+      const [before] = await usersIn(second, someone);
+      failTheCommit();
+      const body = { role_id: second.roles.admin };
+      expect((await add(someone, second, body)).status).toBe(500);
+      expect(await usersIn(second, someone)).toEqual([before]);
+      // It can still be accepted.
+      await http()
+        .post(`/api/invite/join/${pending.token}`)
+        .set('Authorization', `Bearer ${someone.token}`)
+        .expect(200);
+      expect(await membershipIn(second, someone)).toBeTruthy();
+    });
+
+    it('undoes a role change and a removal', async () => {
+      const someone = await person([first, second]);
+      const expectAsBefore = async () => {
+        expect(await usersIn(second, someone)).toMatchObject([
+          { active: true, roleId: second.roles.staff },
+        ]);
+        expect(await membershipIn(second, someone)).toBeTruthy();
+        expect(await eventsIn(second, someone)).toEqual([]);
+      };
+      failTheCommit();
+      expect(
+        (await changeRole(someone, second, second.roles.admin)).status,
+      ).toBe(500);
+      await expectAsBefore();
+      failTheCommit();
+      expect((await remove(someone, second)).status).toBe(500);
+      await expectAsBefore();
+
+      await changeRole(someone, second, second.roles.admin).expect(200);
+      await remove(someone, second).expect(200);
+    });
+
+    it('finishes a removal on the second try', async () => {
+      const someone = await person([first, second]);
+      jest
+        .spyOn(app.get(CompanyUserWritesService, { strict: false }), 'delete')
+        .mockRejectedValueOnce(new Error('the company database went away'));
+      expect(result(await remove(someone, second))).toEqual([
+        503,
+        'REMOVAL_NOT_FINISHED',
+      ]);
+      // The access is gone already.
+      expect(await membershipIn(second, someone)).toBeUndefined();
+      expect(await usersIn(second, someone)).toMatchObject([{ active: false }]);
+      expect((await createCustomer(someone, second)).status).toBeGreaterThan(
+        399,
+      );
+      await remove(someone, second).expect(200);
+      expect(await usersIn(second, someone)).toEqual([]);
+      expect(await eventsIn(second, someone)).toEqual(['user_deleted']);
+    });
+
+    it('answers PERSON_CHANGED for a deadlock, with nothing changed', async () => {
+      const someone = await person([first]);
+      jest
+        .spyOn(
+          app.get(AuthEventsService, { strict: false }),
+          'recordInTransaction',
+        )
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Deadlock'), { code: 'ER_LOCK_DEADLOCK' }),
+        );
+      expect(result(await add(someone, second))).toEqual([
+        409,
+        'PERSON_CHANGED',
+      ]);
+      expect(await usersIn(second, someone)).toEqual([]);
+      await add(someone, second).expect(200);
+    });
+  });
+
+  it('adds once when two calls come at the same time', async () => {
+    const someone = await person([first]);
+    const answers = await Promise.all([
+      add(someone, second).then(result),
+      add(someone, second).then(result),
+    ]);
+    expect(answers).toEqual(
+      expect.arrayContaining([
+        [200, undefined],
+        [409, 'ALREADY_MEMBER'],
+      ]),
+    );
+    expect(await usersIn(second, someone)).toHaveLength(1);
+  });
+
+  it('answers anybody else like an unknown route, and changes nothing', async () => {
+    const someone = await person([first]);
+    const calls: [string, () => request.Test][] = [
+      ['add', () => add(someone, second)],
+      ['role', () => changeRole(someone, first, first.roles.admin)],
+      ['remove', () => remove(someone, first)],
+    ];
+    for (const [, call] of calls) {
+      // An Admin and owner of the company, but not the system admin.
+      const res = await call().set('Authorization', `Bearer ${owner.token}`);
+      expect(res.status).toBe(404);
+      expect(res.body.person).toBeUndefined();
+      expect((await call().set('Host', 'books.example.com')).status).toBe(404);
+      const anonymous = await call().set('Authorization', '');
+      expect([401, 404]).toContain(anonymous.status);
+    }
+    expect(await membershipIn(second, someone)).toBeUndefined();
+    expect(await usersIn(first, someone)).toMatchObject([
+      { active: true, roleId: first.roles.staff },
+    ]);
   });
 });
