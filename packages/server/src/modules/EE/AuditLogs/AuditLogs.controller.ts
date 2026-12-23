@@ -1,4 +1,5 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ApiCommonHeaders } from '@/common/decorators/ApiCommonHeaders';
 import { AuthorizationGuard } from '@/modules/Roles/Authorization.guard';
@@ -10,6 +11,7 @@ import { GetAuditLogsResponseDto } from './dtos/GetAuditLogsResponse.dto';
 import { GetAuditLogFilterOptionsResponseDto } from './dtos/GetAuditLogFilterOptionsResponse.dto';
 import { GetAuditLogsService } from './queries/GetAuditLogs.service';
 import { GetAuditLogFilterOptionsService } from './queries/GetAuditLogFilterOptions.service';
+import { maySeeSecurityEvents } from '@/modules/ob/AuditTrail/auditLogAccess';
 import { AuditLogAction } from './types/AuditLogs.types';
 
 @Controller('audit-logs')
@@ -28,18 +30,23 @@ export class AuditLogsController {
     summary: 'Distinct subject and action values for audit log filters.',
   })
   @ApiOkResponse({ type: GetAuditLogFilterOptionsResponseDto })
-  getAuditLogFilterOptions() {
-    return this.getAuditLogFilterOptionsService.getFilterOptions();
+  getAuditLogFilterOptions(@Req() request: Request) {
+    return this.getAuditLogFilterOptionsService.getFilterOptions(
+      maySeeSecurityEvents(request),
+    );
   }
 
   @Get()
   @RequirePermission(AuditLogAction.View, AbilitySubject.AuditLog)
   @ApiOperation({
     summary:
-      'List the audit log of the company: changes to the books, sign-ins and security events, newest first.',
+      'List the audit log of the company, newest first: changes to the books and, for administrators, sign-ins and security events.',
   })
   @ApiOkResponse({ type: GetAuditLogsResponseDto })
-  getAuditLogs(@Query() query: GetAuditLogsQueryDto) {
-    return this.getAuditLogsService.getAuditLogs(query);
+  getAuditLogs(@Query() query: GetAuditLogsQueryDto, @Req() request: Request) {
+    return this.getAuditLogsService.getAuditLogs(
+      query,
+      maySeeSecurityEvents(request),
+    );
   }
 }

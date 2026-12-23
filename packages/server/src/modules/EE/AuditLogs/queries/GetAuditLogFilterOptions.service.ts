@@ -23,7 +23,10 @@ export class GetAuditLogFilterOptionsService {
     private readonly securityEvents: SecurityAuditEventsService,
   ) {}
 
-  async getFilterOptions(): Promise<AuditLogFilterOptions> {
+  /** `withSecurity`: include sign-in and security events (see `maySeeSecurityEvents`). */
+  async getFilterOptions(
+    withSecurity: boolean,
+  ): Promise<AuditLogFilterOptions> {
     const subjectRows = await this.auditLogModel()
       .query()
       .select('subject')
@@ -36,7 +39,9 @@ export class GetAuditLogFilterOptionsService {
       .groupBy('action')
       .orderBy('action', 'asc');
 
-    const security = await this.securityEvents.usedKeys();
+    const security = withSecurity
+      ? await this.securityEvents.usedKeys()
+      : { subjects: [], actions: [] };
     const distinct = (keys: string[]) => [...new Set(keys)].filter(Boolean);
 
     return {

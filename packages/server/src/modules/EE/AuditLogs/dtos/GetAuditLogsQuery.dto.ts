@@ -8,8 +8,10 @@ import {
   IsString,
   Max,
   Min,
+  Validate,
 } from 'class-validator';
 import { ToNumber } from '@/common/decorators/Validators';
+import { AuditLogDepth } from '@/modules/ob/AuditTrail/auditLogAccess';
 
 function toOptionalStringArray(value: unknown): string[] | undefined {
   if (value === undefined || value === null || value === '') {
@@ -26,11 +28,16 @@ function toOptionalStringArray(value: unknown): string[] | undefined {
 }
 
 export class GetAuditLogsQueryDto {
-  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @ApiPropertyOptional({
+    minimum: 1,
+    default: 1,
+    description: 'page x pageSize can be at most 10000.',
+  })
   @IsOptional()
   @ToNumber()
   @IsInt()
   @Min(1)
+  @Validate(AuditLogDepth)
   page?: number;
 
   @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })

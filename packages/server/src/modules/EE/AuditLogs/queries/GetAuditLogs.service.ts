@@ -6,6 +6,7 @@ import {
   AuditLogSource,
   mergeNewestFirst,
 } from '@/modules/ob/AuditTrail/SecurityAuditEvents';
+import { DEFAULT_AUDIT_LOG_PAGE_SIZE } from '@/modules/ob/AuditTrail/auditLogAccess';
 import { SecurityAuditEventsService } from '@/modules/ob/AuditTrail/SecurityAuditEvents.service';
 import { TenantModelProxy } from '@/modules/System/models/TenantBaseModel';
 import { GetAuditLogsQueryDto } from '../dtos/GetAuditLogsQuery.dto';
@@ -41,14 +42,20 @@ export class GetAuditLogsService {
    * One page of the books' audit log (tenant DB) and the company's sign-in and
    * security events (system DB), newest first. The two live in different
    * databases, so the page is cut from the newest keys of both, and only the
-   * rows on the page are then loaded.
+   * rows on the page are then loaded. The page depth is limited by the DTO.
+   *
+   * `withSecurity`: include the sign-in and security events (see
+   * `maySeeSecurityEvents`). Without it only the books' entries are read.
    */
-  async getAuditLogs(query: GetAuditLogsQueryDto): Promise<{
+  async getAuditLogs(
+    query: GetAuditLogsQueryDto,
+    withSecurity: boolean,
+  ): Promise<{
     data: AuditLogListItem[];
     pagination: { total: number; page: number; pageSize: number };
   }> {
     const page = query.page ?? 1;
-    const pageSize = query.pageSize ?? 20;
+    const pageSize = query.pageSize ?? DEFAULT_AUDIT_LOG_PAGE_SIZE;
     const offset = Math.max(0, page - 1) * pageSize;
     const filter = {
       subject: query.subject,
@@ -80,7 +87,9 @@ export class GetAuditLogsService {
           { column: 'id', order: 'desc' },
         ])
         .limit(offset + pageSize),
-      this.securityEvents.newestKeys(filter, offset + pageSize),
+      withSecurity
+        ? this.securityEvents.newestKeys(filter, offset + pageSize)
+        : { total: 0, keys: [] },
     ]);
     const keys = mergeNewestFirst(
       bookRows.map(
