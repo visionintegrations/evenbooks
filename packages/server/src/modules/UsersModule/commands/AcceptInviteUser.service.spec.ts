@@ -1,5 +1,12 @@
 import { AcceptInviteUserService } from './AcceptInviteUser.service';
 import { ERRORS } from '../Users.constants';
+import { handOverLogin } from '@/modules/ob/Security/loginAccess';
+
+jest.mock('@/modules/ob/Security/loginAccess', () => ({
+  handOverLogin: jest.fn(),
+}));
+
+const PROVEN = { emailProvenAt: new Date() };
 
 describe('AcceptInviteUserService', () => {
   const trx = {} as any;
@@ -28,7 +35,7 @@ describe('AcceptInviteUserService', () => {
     foundTenant?: typeof tenant | null;
     systemUser?: { id: number } | null;
     isSuspended?: boolean;
-    login?: { id: number; active: boolean };
+    login?: Record<string, unknown>;
   } = {}) => {
     const inviteQuery = {
       modify: jest.fn().mockReturnThis(),
@@ -113,6 +120,22 @@ describe('AcceptInviteUserService', () => {
         },
         orgName: 'Acme',
         requiresSignin: false,
+        acceptMode: 'new_account',
+      });
+    });
+
+    it.each([
+      ['join', { email: invite.email, ...PROVEN }],
+      ['set_password', { email: 'Invitee@Example.com' }],
+      // The invitation was mailed to another mailbox than the login has.
+      ['join', { email: 'changed@example.com' }],
+      ['join', { email: 'invit\u00e9e@example.com' }],
+    ])('says %s for an account like %j', async (acceptMode, login) => {
+      const { service } = buildService({ login: { id: 10, ...login } });
+
+      await expect(service.checkInvite('invite-token')).resolves.toMatchObject({
+        requiresSignin: true,
+        acceptMode,
       });
     });
 
@@ -130,6 +153,85 @@ describe('AcceptInviteUserService', () => {
       await expect(service.checkInvite('invite-token')).rejects.toMatchObject({
         errorType: ERRORS.INVITE_TOKEN_INVALID,
       });
+    });
+  });
+
+  describe('claimInvite', () => {
+    const unproven = { id: 10, active: true, email: invite.email };
+    const claimed = { ...unproven, ...PROVEN };
+    const handOver = handOverLogin as jest.Mock;
+    beforeEach(() => handOver.mockReset().mockResolvedValue(claimed));
+
+    it('sets the password as the only way in, then adds the member', async () => {
+      const { service, userTenantQuery, eventEmitter } = buildService({
+        login: unproven,
+      });
+
+      await expect(
+        service.claimInvite('invite-token', 'StrongPassword123!'),
+      ).resolves.toEqual({ organizationId: 'org-1' });
+
+      const [login, access, usedTrx] = handOver.mock.calls[0];
+      expect(login).toBe(unproven);
+      expect(access.googleId).toBeNull();
+      expect(access.password).toMatch(/^\$2/);
+      expect(usedTrx).toBe(trx);
+      expect(userTenantQuery.insert).toHaveBeenCalledTimes(1);
+      expect(eventEmitter.emitAsync).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ user: claimed }),
+      );
+    });
+
+    it.each([
+      ['no account', undefined, ERRORS.INVITE_TOKEN_INVALID],
+      ['a confirmed email', claimed, ERRORS.INVITE_SIGNIN_REQUIRED],
+      [
+        'another email by now',
+        { ...unproven, email: 'changed@example.com' },
+        ERRORS.INVITE_SIGNIN_REQUIRED,
+      ],
+      [
+        'a closed account',
+        { ...unproven, active: false },
+        ERRORS.INVITE_ACCOUNT_INACTIVE,
+      ],
+    ])('refuses %s', async (_name, login, errorType) => {
+      const { service, userTenantQuery } = buildService({ login });
+
+      await expect(
+        service.claimInvite('invite-token', 'StrongPassword123!'),
+      ).rejects.toMatchObject({ errorType });
+      expect(handOver).not.toHaveBeenCalled();
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
+    });
+
+    it('refuses a member, and an email confirmed while it waited', async () => {
+      const member = buildService({ login: unproven });
+      member.userTenantQuery.findOne.mockResolvedValue({ id: 1 });
+      await expect(
+        member.service.claimInvite('invite-token', 'StrongPassword123!'),
+      ).rejects.toMatchObject({ errorType: ERRORS.INVITE_ALREADY_MEMBER });
+
+      const late = buildService({ login: unproven });
+      late.inviteAccounts.findLogin
+        .mockResolvedValueOnce(unproven)
+        .mockResolvedValueOnce(claimed);
+      await expect(
+        late.service.claimInvite('invite-token', 'StrongPassword123!'),
+      ).rejects.toMatchObject({ errorType: ERRORS.INVITE_SIGNIN_REQUIRED });
+      expect(handOver).not.toHaveBeenCalled();
+    });
+
+    it('does not let an unproven account join by signing in', async () => {
+      const { service, userTenantQuery } = buildService({ login: unproven });
+
+      await expect(
+        service.joinInvite('invite-token', 10),
+      ).rejects.toMatchObject({
+        errorType: ERRORS.INVITE_PASSWORD_REQUIRED,
+      });
+      expect(userTenantQuery.insert).not.toHaveBeenCalled();
     });
   });
 
@@ -202,7 +304,7 @@ describe('AcceptInviteUserService', () => {
 
     it('lets only the invited account join, and leaves it unchanged', async () => {
       const { service, systemUserQuery, userTenantQuery } = buildService({
-        login: { id: 10, active: true },
+        login: { id: 10, active: true, ...PROVEN },
       });
 
       await expect(

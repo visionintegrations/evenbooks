@@ -4,7 +4,10 @@ import { DeleteUserService } from './commands/DeleteUser.service';
 import { EditUserService } from './commands/EditUser.service';
 import { InactivateUserService } from './commands/InactivateUser.service';
 import { GetUserService } from './queries/GetUser.service';
-import { AcceptInviteUserService } from './commands/AcceptInviteUser.service';
+import {
+  AcceptInviteUserService,
+  InviteCheckResponse,
+} from './commands/AcceptInviteUser.service';
 import { EditUserDto } from './dtos/EditUser.dto';
 import {
   InviteUserDto,
@@ -101,12 +104,15 @@ export class UsersApplication {
   /**
    * Checks if an invitation token is valid.
    * @param {string} token - Invitation token to validate.
-   * @returns {Promise<{ inviteToken: any; orgName: string }>} Invitation details.
+   * @returns {Promise<InviteCheckResponse>} Invitation details.
    */
-  async checkInvite(
-    token: string,
-  ): Promise<{ inviteToken: any; orgName: string; requiresSignin: boolean }> {
+  async checkInvite(token: string): Promise<InviteCheckResponse> {
     return this.acceptInviteUserService.checkInvite(token);
+  }
+
+  /** Accepts an invitation with a new password for the existing account. */
+  async claimInvite(token: string, password: string) {
+    return this.acceptInviteUserService.claimInvite(token, password);
   }
 
   /** Accepts an invitation as the signed-in user. */

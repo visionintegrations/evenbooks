@@ -18,14 +18,22 @@ import { UserInvite } from '../models/InviteUser.model';
 import { ModelObject } from 'objection';
 import { InviteUserDto } from '../dtos/InviteUser.dto';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
-import { emailProven } from '@/modules/ob/Security/emailProof';
+import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
+import { handOverLogin } from '@/modules/ob/Security/loginAccess';
 import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 
-interface InviteAcceptResponseDto {
+/**
+ * How the reader of the link gets in: with a new account, by signing in, or by
+ * setting a new password for an account whose email isn't proven yet.
+ */
+export type InviteAcceptMode = 'new_account' | 'join' | 'set_password';
+
+export interface InviteCheckResponse {
   inviteToken: { email: string; token: string; createdAt: Date };
   orgName: string;
   /** The email has an account: its owner signs in and joins with it. */
   requiresSignin: boolean;
+  acceptMode: InviteAcceptMode;
 }
 
 interface AcceptedInvite {
@@ -81,10 +89,7 @@ export class AcceptInviteUserService {
       // Evenbooks: a link must never change an account that is in use. Its
       // owner signs in and joins instead.
       if (await this.inviteAccounts.findLogin(inviteToken, trx)) {
-        throw new ServiceError(
-          ERRORS.INVITE_SIGNIN_REQUIRED,
-          'This email already has an account. Sign in to accept the invitation.',
-        );
+        throw this.signinRequired();
       }
       // Sets the invited user details after invite accepting.
       const systemUser = await this.systemUserModel
@@ -132,26 +137,111 @@ export class AcceptInviteUserService {
         );
       }
       // The session was checked before the lock: it may be closed since.
-      if (!login.active) {
+      await this.assertCanJoin(login, inviteToken.tenantId, trx);
+
+      if (!login.emailProvenAt) {
         throw new ServiceError(
-          ERRORS.INVITE_ACCOUNT_INACTIVE,
-          'This account is inactive.',
-          null,
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      const membership = await this.userTenantModel
-        .query(trx)
-        .findOne({ userId: login.id, tenantId: inviteToken.tenantId });
-      if (membership) {
-        throw new ServiceError(
-          ERRORS.INVITE_ALREADY_MEMBER,
-          'You already belong to this company.',
+          ERRORS.INVITE_PASSWORD_REQUIRED,
+          'Confirm the email of this account with a new password first.',
         );
       }
       const tenant = await this.addMember(inviteToken, login, trx);
       return { organizationId: tenant.organizationId };
     });
+  }
+
+  /**
+   * Evenbooks: accepts the invite for an account whose email isn't proven
+   * yet. The invite was mailed to that email, so its reader sets a new password,
+   * which becomes the only way in.
+   * @param {string} token
+   * @param {string} password - The new password of the account.
+   * @returns The company they joined.
+   */
+  public async claimInvite(
+    token: string,
+    password: string,
+  ): Promise<{ organizationId: string }> {
+    // Before the costly hash. Checked again below, under the locks.
+    const seen = await this.getInviteTokenOrThrowError(token);
+    this.assertClaimable(seen, await this.inviteAccounts.findLogin(seen));
+
+    const hashedPassword = await hashPassword(password);
+
+    return this.inviteAccounts.transaction(async (trx) => {
+      const inviteToken = await this.lockInvite(token, trx);
+      const login = await this.inviteAccounts.findLogin(inviteToken, trx);
+
+      this.assertClaimable(inviteToken, login);
+      await this.assertCanJoin(login, inviteToken.tenantId, trx);
+
+      const claimed = await handOverLogin(
+        login,
+        { password: hashedPassword, googleId: null },
+        trx,
+      );
+      const tenant = await this.addMember(inviteToken, claimed, trx);
+      return { organizationId: tenant.organizationId };
+    });
+  }
+
+  /** Evenbooks: which way in the invite offers, given the account it leads to. */
+  private acceptMode(
+    invite: Pick<UserInvite, 'email'>,
+    login: SystemUser | undefined,
+  ): InviteAcceptMode {
+    if (!login) return 'new_account';
+    // Mailed to another email, the invite confirms nothing about this one.
+    return !login.emailProvenAt && isSameEmail(invite.email, login.email)
+      ? 'set_password'
+      : 'join';
+  }
+
+  private assertClaimable(
+    invite: Pick<UserInvite, 'email'>,
+    login: SystemUser | undefined,
+  ): void {
+    const mode = this.acceptMode(invite, login);
+
+    if (mode === 'join') throw this.signinRequired();
+    if (mode === 'new_account') {
+      throw new ServiceError(
+        ERRORS.INVITE_TOKEN_INVALID,
+        'This invitation is for a new account.',
+      );
+    }
+  }
+
+  private signinRequired(): ServiceError {
+    return new ServiceError(
+      ERRORS.INVITE_SIGNIN_REQUIRED,
+      'This email already has an account. Sign in to accept the invitation.',
+    );
+  }
+
+  /** The account must be open, and not in the company yet. */
+  private async assertCanJoin(
+    login: SystemUser,
+    tenantId: number,
+    trx: Knex.Transaction,
+  ): Promise<void> {
+    if (!login.active) {
+      throw new ServiceError(
+        ERRORS.INVITE_ACCOUNT_INACTIVE,
+        'This account is inactive.',
+        null,
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    const membership = await this.userTenantModel
+      .query(trx)
+      .findOne({ userId: login.id, tenantId });
+    if (membership) {
+      throw new ServiceError(
+        ERRORS.INVITE_ALREADY_MEMBER,
+        'You already belong to this company.',
+      );
+    }
   }
 
   /**
@@ -234,7 +324,7 @@ export class AcceptInviteUserService {
    * @param {string} token - the given token string.
    * @throws {ServiceError}
    */
-  public async checkInvite(token: string): Promise<InviteAcceptResponseDto> {
+  public async checkInvite(token: string): Promise<InviteCheckResponse> {
     const inviteToken = await this.getInviteTokenOrThrowError(token);
 
     // Find the tenant that associated to the given token.
@@ -252,6 +342,8 @@ export class AcceptInviteUserService {
       tenant,
     } as ICheckInviteEventPayload);
 
+    const login = await this.inviteAccounts.findLogin(inviteToken);
+
     // Explicitly convert to plain object to ensure all fields are serialized
     const result = {
       inviteToken: {
@@ -260,7 +352,8 @@ export class AcceptInviteUserService {
         createdAt: inviteToken.createdAt,
       },
       orgName: tenant.metadata.name,
-      requiresSignin: !!(await this.inviteAccounts.findLogin(inviteToken)),
+      requiresSignin: !!login,
+      acceptMode: this.acceptMode(inviteToken, login),
     };
     return result;
   }

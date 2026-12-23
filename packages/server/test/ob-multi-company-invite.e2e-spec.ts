@@ -1,5 +1,6 @@
 import request = require('supertest');
 import { faker } from '@faker-js/faker';
+import { createHash, randomBytes } from 'crypto';
 import { Knex } from 'knex';
 import { ClsService } from 'nestjs-cls';
 import { app, AuthorizationHeader, orgainzationId } from './init-app-test';
@@ -90,6 +91,8 @@ const join = (token: string, session?: string) => {
   const req = http().post(`/invite/join/${token}`);
   return session ? req.set('Authorization', `Bearer ${session}`) : req;
 };
+const claim = (token: string, password = OTHER_PASSWORD) =>
+  http().post(`/invite/claim/${token}`).send({ password });
 const listed = async (company: Company, id: number) => {
   const res = await asOwner(company, http().get('/users')).expect(200);
   return res.body.find((row: any) => Number(row.id) === id);
@@ -619,9 +622,18 @@ describe('Cancelling while the invitation is accepted (e2e)', () => {
     const { token, id } = await invite(second, email);
     return { email, id, enter: () => accept(token) };
   };
+  const unprovenGuest = async () => {
+    const person = await member();
+    await knex()('users')
+      .where({ id: person.userId })
+      .update({ emailProvenAt: null });
+    const { token, id } = await invite(second, person.email);
+    return { email: person.email, id, enter: () => claim(token) };
+  };
   const people = [
     ['somebody with an account', existing, 1],
     ['a new person', unknown, 0],
+    ['an account with an unproven email', unprovenGuest, 1],
   ] as const;
 
   const expectOutside = async (email: string, accounts: number) => {
@@ -825,5 +837,273 @@ describe('Removing somebody from their last company (e2e)', () => {
     ]);
     expect(await usersOf(person.email)).toHaveLength(0);
     expect(await membershipsOf(person.userId)).toEqual([]);
+  });
+});
+
+describe('Claiming an account whose email is not proven (e2e)', () => {
+  const loginOf = (id: number) => knex()('users').where({ id }).first();
+  const factorTables = [
+    'users_two_factor',
+    'users_two_factor_recovery_codes',
+    'users_webauthn_credentials',
+    'auth_webauthn_challenges',
+  ];
+  /** Everything about the login that a claim changes. */
+  const accessOf = async ({
+    userId,
+    email,
+  }: {
+    userId: number;
+    email: string;
+  }) =>
+    JSON.parse(
+      JSON.stringify([
+        await loginOf(userId),
+        ...(await Promise.all(
+          [...factorTables, 'auth_two_factor_challenges', 'api_keys'].map(
+            (table) => knex()(table).where({ userId }),
+          ),
+        )),
+        await knex()('password_resets').where({ email }),
+        await invitesOf(second, email),
+        await membershipsOf(userId),
+      ]),
+    );
+
+  const unproven = async (values: object = {}) => {
+    const person = await member();
+    await knex()('users')
+      .where({ id: person.userId })
+      .update({ emailProvenAt: null, ...values });
+    return person;
+  };
+  /** Every way in there is: factors, a Google link, a key, a reset link. */
+  const withEveryWayIn = async () => {
+    const person = await unproven({
+      googleId: `g-${randomBytes(8).toString('hex')}`,
+    });
+    const { userId, email } = person;
+    const now = { createdAt: new Date(), updatedAt: new Date() };
+    await knex()('users_two_factor').insert({
+      userId,
+      secret: 'not-a-real-secret',
+      enabledAt: new Date(),
+      ...now,
+    });
+    await knex()('users_two_factor_recovery_codes').insert({
+      userId,
+      codeHash: randomBytes(32).toString('hex'),
+      createdAt: new Date(),
+    });
+    await knex()('users_webauthn_credentials').insert({
+      userId,
+      name: 'Key',
+      credentialId: randomBytes(16).toString('hex'),
+      publicKey: 'not-a-real-key',
+      counter: 0,
+      ...now,
+    });
+    const resetToken = randomBytes(32).toString('hex');
+    await knex()('password_resets').insert({
+      email,
+      token: resetToken,
+      createdAt: new Date(),
+    });
+    const apiKey = `bc_${randomBytes(24).toString('hex')}`;
+    await knex()('api_keys').insert({
+      keyHash: createHash('sha256').update(apiKey).digest('hex'),
+      keyPrefix: apiKey.slice(0, 8),
+      name: 'Key',
+      userId,
+      tenantId: first.tenantId,
+      createdAt: new Date(),
+    });
+    // The password was right; the second step is still open.
+    const signinRes = await http()
+      .post('/auth/signin')
+      .send({ email, password: PASSWORD })
+      .expect(201);
+    const challengeToken = String(signinRes.body.challenge_token);
+    expect(signinRes.body.access_token).toBeUndefined();
+    return { ...person, apiKey, resetToken, challengeToken };
+  };
+  const withKey = (key: string) =>
+    http()
+      .get('/items')
+      .set('Authorization', `Bearer ${key}`)
+      .set('organization-id', first.organizationId);
+
+  it('leaves the new password as the only way in', async () => {
+    const person = await withEveryWayIn();
+    const { token, id } = await invite(second, person.email, 'accounts');
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body).toMatchObject({
+      requires_signin: true,
+      accept_mode: 'set_password',
+    });
+    await as(person.session, first, http().get('/items')).expect(200);
+    await withKey(person.apiKey).expect(200);
+
+    const joined = await join(token, person.session);
+    expect([joined.status, errorType(joined)]).toEqual([
+      400,
+      'INVITE_PASSWORD_REQUIRED',
+    ]);
+    const res = await claim(token).expect(200);
+    expect(res.body).toEqual({ organization_id: second.organizationId });
+
+    expect(await loginOf(person.userId)).toMatchObject({
+      googleId: null,
+      emailProvenAt: expect.anything(),
+      email: person.email,
+    });
+    for (const table of factorTables)
+      expect(await knex()(table).where({ userId: person.userId })).toEqual([]);
+    await as(person.session, first, http().get('/items')).expect(401);
+    await withKey(person.apiKey).expect(401);
+    const reset = await http()
+      .post(`/auth/reset_password/${person.resetToken}`)
+      .send({ password: PASSWORD });
+    expect(reset.status).toBe(400);
+    const step = await http()
+      .post('/auth/signin/2fa')
+      .send({ challengeToken: person.challengeToken, code: '000000' });
+    expect(step.body.errors?.[0]?.type).toMatch(/CHALLENGE/);
+    await http()
+      .post('/auth/signin')
+      .send({ email: person.email, password: PASSWORD })
+      .expect(401);
+
+    const session = await signin(person.email, OTHER_PASSWORD);
+    await expectRole(session, first, 'items');
+    await expectRole(session, second, 'accounts');
+    expect(await listed(second, id)).toMatchObject({
+      is_invite_accepted: true,
+      system_user_id: person.userId,
+    });
+    // The link works once.
+    expect(errorType(await claim(token))).toBe('INVITE_TOKEN_INVALID');
+  });
+
+  it('is how a login joins that only used its confirmation link', async () => {
+    const verifyToken = randomBytes(64).toString('hex');
+    const person = await unproven({ verifyToken, verified: false });
+    const confirmed = await http()
+      .post('/auth/signup/verify')
+      .send({ email: person.email, token: verifyToken });
+    expect(confirmed.status).toBeLessThan(300);
+    expect(await loginOf(person.userId)).toMatchObject({
+      verified: 1,
+      emailProvenAt: null,
+    });
+
+    const { token } = await invite(second, person.email);
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body.accept_mode).toBe('set_password');
+    expect(errorType(await join(token, person.session))).toBe(
+      'INVITE_PASSWORD_REQUIRED',
+    );
+    await claim(token).expect(200);
+    await expectRole(
+      await signin(person.email, OTHER_PASSWORD),
+      second,
+      'items',
+    );
+  });
+
+  it('refuses an account with a proven email', async () => {
+    const person = await member();
+    const { token } = await invite(second, person.email);
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body.accept_mode).toBe('join');
+    const before = await accessOf(person);
+
+    const res = await claim(token);
+    expect([res.status, errorType(res)]).toEqual([
+      400,
+      'INVITE_SIGNIN_REQUIRED',
+    ]);
+    expect(await accessOf(person)).toEqual(before);
+    await join(token, person.session).expect(200);
+  });
+
+  it('refuses a new person', async () => {
+    const email = newEmail();
+    const { token } = await invite(second, email);
+    const check = await http().get(`/invite/check/${token}`).expect(200);
+    expect(check.body).toMatchObject({
+      requires_signin: false,
+      accept_mode: 'new_account',
+    });
+    expect(errorType(await claim(token))).toBe('INVITE_TOKEN_INVALID');
+    await accept(token).expect(201);
+  });
+
+  it('refuses a login that has another email by now', async () => {
+    const person = await unproven();
+    const { token } = await invite(second, person.email);
+    const accented = person.email.replace('multi', 'm\u00falti');
+
+    for (const email of [newEmail(), accented]) {
+      await knex()('users').where({ id: person.userId }).update({ email });
+      const before = await accessOf({ ...person, email });
+      expect(errorType(await claim(token))).toBe('INVITE_SIGNIN_REQUIRED');
+      expect(errorType(await join(token, person.session))).toBe(
+        'INVITE_PASSWORD_REQUIRED',
+      );
+      expect(await accessOf({ ...person, email })).toEqual(before);
+    }
+  });
+
+  it('refuses a member, a closed account and a weak password', async () => {
+    const person = await unproven();
+    const { token } = await invite(second, person.email);
+    const membership = { userId: person.userId, tenantId: second.tenantId };
+    await knex()('user_tenants').insert({ ...membership, role: 'member' });
+    const asMember = await accessOf(person);
+    expect(errorType(await claim(token))).toBe('INVITE_ALREADY_MEMBER');
+    expect(await accessOf(person)).toEqual(asMember);
+    await knex()('user_tenants').where(membership).delete();
+
+    await knex()('users').where({ id: person.userId }).update({ active: 0 });
+    const closed = await accessOf(person);
+    expect(errorType(await claim(token))).toBe('INVITE_ACCOUNT_INACTIVE');
+    expect(await accessOf(person)).toEqual(closed);
+    await knex()('users').where({ id: person.userId }).update({ active: 1 });
+
+    expect((await claim(token, 'short')).status).toBe(400);
+    await claim(token).expect(200);
+  });
+
+  it('changes nothing when the last step fails', async () => {
+    const person = await withEveryWayIn();
+    const { token } = await invite(second, person.email);
+    const before = await accessOf(person);
+    const subscriber = app.get(SyncTenantAcceptInviteSubscriber, {
+      strict: false,
+    });
+    const sync = jest
+      .spyOn(subscriber, 'syncTenantAcceptInvite')
+      .mockRejectedValueOnce(new Error('The company cannot be reached.'));
+
+    expect((await claim(token)).status).toBe(500);
+    expect(sync).toHaveBeenCalledTimes(1);
+    sync.mockRestore();
+    expect(await accessOf(person)).toEqual(before);
+    await as(person.session, first, http().get('/items')).expect(200);
+    await withKey(person.apiKey).expect(200);
+    await claim(token).expect(200);
+  });
+
+  it('works once when sent twice at the same moment', async () => {
+    const person = await unproven();
+    const { token } = await invite(second, person.email);
+    const results = await Promise.all([
+      claim(token, OTHER_PASSWORD),
+      claim(token, OTHER_PASSWORD),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 400]);
+    expect(await membershipsOf(person.userId)).toHaveLength(2);
+    await signin(person.email, OTHER_PASSWORD);
   });
 });
