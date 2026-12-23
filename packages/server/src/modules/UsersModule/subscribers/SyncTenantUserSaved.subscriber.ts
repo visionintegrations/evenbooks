@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Knex } from 'knex';
 import {
   ITenantUserActivatedPayload,
   ITenantUserEditedPayload,
@@ -8,6 +9,7 @@ import { OnEvent } from '@nestjs/event-emitter';
 import { SystemUser } from '@/modules/System/models/SystemUser';
 import { UserTenant } from '@/modules/System/models/UserTenant.model';
 import { TenancyContext } from '@/modules/Tenancy/TenancyContext.service';
+import { emailChanged, isSameEmail } from '@/modules/ob/Security/emailProof';
 import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 import { events } from '@/common/events/events';
 
@@ -49,9 +51,10 @@ export class SyncTenantUserMutateSubscriber {
     tenantId: number,
     systemUserId: number,
     values: Partial<SystemUser>,
+    trx?: Knex.Transaction,
   ): Promise<void> {
     await this.systemUserModel
-      .query()
+      .query(trx)
       .where('id', systemUserId)
       .whereNotExists(
         UserTenant.query()
@@ -86,10 +89,26 @@ export class SyncTenantUserMutateSubscriber {
     if (companies.length > 1) {
       return;
     }
-    await this.patchOwnAccount(tenantId, tenantUser.systemUserId, {
-      firstName: tenantUser.firstName,
-      lastName: tenantUser.lastName,
-      email: tenantUser.email,
+    await this.inviteAccounts.transaction(async (trx) => {
+      const login = await this.systemUserModel
+        .query(trx)
+        .findById(tenantUser.systemUserId)
+        .forUpdate();
+      if (!login) return;
+
+      await this.patchOwnAccount(
+        tenantId,
+        login.id,
+        {
+          firstName: tenantUser.firstName,
+          lastName: tenantUser.lastName,
+          email: tenantUser.email,
+          ...(isSameEmail(login.email, tenantUser.email)
+            ? {}
+            : emailChanged(login)),
+        },
+        trx,
+      );
     });
   }
 

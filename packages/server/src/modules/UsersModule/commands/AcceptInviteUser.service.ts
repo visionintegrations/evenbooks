@@ -18,6 +18,7 @@ import { UserInvite } from '../models/InviteUser.model';
 import { ModelObject } from 'objection';
 import { InviteUserDto } from '../dtos/InviteUser.dto';
 import { TenantSuspensionService } from '@/modules/ob/TenantSuspension/TenantSuspension.service';
+import { emailProven } from '@/modules/ob/Security/emailProof';
 import { InviteAccountsService } from '@/modules/ob/PendingInvites/InviteAccounts.service';
 
 interface InviteAcceptResponseDto {
@@ -96,6 +97,8 @@ export class AcceptInviteUserService {
           tenantId: inviteToken.tenantId,
           inviteAcceptedAt: moment().format('YYYY-MM-DD'),
           password: hashedPassword,
+          // The invitation was mailed to this email.
+          ...emailProven(),
         });
 
       if (!systemUser) {

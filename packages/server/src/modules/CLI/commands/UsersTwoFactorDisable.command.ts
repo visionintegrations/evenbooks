@@ -2,8 +2,7 @@ import { Command, Option } from 'nest-commander';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BaseCommand } from './BaseCommand';
-import { revokeUserTokens } from '@/modules/ob/Security/tokenRevocation';
-import { SystemUser } from '@/modules/System/models/SystemUser';
+import { removeFactorsAndSessions } from '@/modules/ob/Security/loginAccess';
 
 interface UsersTwoFactorDisableOptions {
   email?: string;
@@ -51,26 +50,9 @@ export class UsersTwoFactorDisableCommand extends BaseCommand {
 
       for (const user of users) {
         await knex.transaction(async (trx) => {
-          await trx('users_two_factor_recovery_codes')
-            .where('userId', user.id)
-            .delete();
-          await trx('auth_webauthn_challenges')
-            .where('userId', user.id)
-            .delete();
-          removed += await trx('users_webauthn_credentials')
-            .where('userId', user.id)
-            .delete();
-          removed += await trx('users_two_factor')
-            .where('userId', user.id)
-            .delete();
-          // Evenbooks M8a/M8c: end the sessions issued before the change and
-          // the sign-in challenges still pending, through the shared helper.
-          await revokeUserTokens(SystemUser, user.id, trx);
-          // Evenbooks M8c: and revoke the user's API keys.
-          await trx('api_keys')
-            .where('userId', user.id)
-            .whereNull('revokedAt')
-            .update({ revokedAt: new Date() });
+          // Evenbooks: also ends the sessions, the sign-in challenges still
+          // pending and the API keys.
+          removed += await removeFactorsAndSessions(user.id, trx);
         });
       }
       await knex.destroy();

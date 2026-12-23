@@ -4,11 +4,13 @@ describe('SyncTenantUserMutateSubscriber', () => {
   const systemUserId = 10;
   const tenantId = 7;
 
-  const build = (companies: number[]) => {
+  const build = (companies: number[], email = 'new@example.com') => {
+    const login = { id: systemUserId, email, verifyToken: 'open' };
     const systemUserQuery = {
       where: jest.fn().mockReturnThis(),
       whereNotExists: jest.fn().mockReturnThis(),
       patch: jest.fn().mockResolvedValue(1),
+      findById: jest.fn(() => ({ forUpdate: async () => login })),
     };
     const membershipQuery = {
       // The database returns BIGINT ids as text.
@@ -16,7 +18,10 @@ describe('SyncTenantUserMutateSubscriber', () => {
         .fn()
         .mockResolvedValue(companies.map((id) => ({ tenantId: String(id) }))),
     };
-    const inviteAccounts = { remove: jest.fn().mockResolvedValue(undefined) };
+    const inviteAccounts = {
+      remove: jest.fn().mockResolvedValue(undefined),
+      transaction: jest.fn((work: any) => work({})),
+    };
     const subscriber = new SyncTenantUserMutateSubscriber(
       { query: () => systemUserQuery } as any,
       { query: () => membershipQuery } as any,
@@ -65,6 +70,21 @@ describe('SyncTenantUserMutateSubscriber', () => {
         email: 'new@example.com',
       });
       expect(inviteAccounts.remove).not.toHaveBeenCalled();
+    });
+
+    it('a changed email starts without proof and with a new token', async () => {
+      const { subscriber, systemUserQuery } = build(
+        [tenantId],
+        'old@example.com',
+      );
+      await subscriber.syncSystemUserOnceEdited(edited());
+
+      const [saved] = systemUserQuery.patch.mock.calls[0];
+      expect(saved).toMatchObject({
+        email: 'new@example.com',
+        emailProvenAt: null,
+        verifyToken: expect.stringMatching(/^[0-9a-f]{128}$/),
+      });
     });
 
     it('leaves an account that other companies share alone', async () => {

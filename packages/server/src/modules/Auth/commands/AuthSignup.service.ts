@@ -15,6 +15,7 @@ import {
 import { ERRORS } from '../Auth.constants';
 import { hashPassword } from '../Auth.utils';
 import { ClsService } from 'nestjs-cls';
+import { emailProven } from '@/modules/ob/Security/emailProof';
 import { CompanyCreationService } from '@/modules/ob/CompanyCreation/CompanyCreation.service';
 
 @Injectable()
@@ -130,8 +131,7 @@ export class AuthSignupService {
       lastName: googleUser.lastName,
       email: googleUser.email,
       googleId: googleUser.googleId,
-      verifyToken: '',
-      verified: true,
+      ...emailProven(),
       active: true,
       tenantId: tenant.id,
       inviteAcceptedAt,

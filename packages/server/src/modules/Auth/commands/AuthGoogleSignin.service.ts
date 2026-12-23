@@ -5,6 +5,7 @@ import {
   onlyPendingInvites,
   withoutPendingInvites,
 } from '@/modules/ob/PendingInvites/pendingInvites';
+import { emailProven, isSameEmail } from '@/modules/ob/Security/emailProof';
 import { AuthSignupService } from './AuthSignup.service';
 import { UserInactiveException } from '../exceptions/UserInactive.exception';
 import { InvitationPendingException } from '../exceptions/InvitationPending.exception';
@@ -55,7 +56,7 @@ export class AuthGoogleSigninService {
 
     if (linkedUser && !linkedInvite) {
       this.assertUserIsActive(linkedUser);
-      return linkedUser;
+      return this.proveGoogleOnly(linkedUser, email);
     }
 
     // 2. Existing account with the same email: link the Google id.
@@ -107,6 +108,29 @@ export class AuthGoogleSigninService {
       firstName: profile.name?.givenName ?? '',
       lastName: profile.name?.familyName ?? '',
     });
+  }
+
+  /**
+   * Evenbooks: Google confirms the email of a login that has no other way in.
+   * With a password as well, somebody else may have set that one.
+   */
+  private async proveGoogleOnly(
+    user: SystemUser,
+    googleEmail: string,
+  ): Promise<SystemUser> {
+    if (
+      user.emailProvenAt ||
+      user.password ||
+      !isSameEmail(user.email, googleEmail)
+    ) {
+      return user;
+    }
+    await this.systemUserModel
+      .query()
+      .where({ id: user.id, googleId: user.googleId, email: user.email })
+      .where((none) => none.whereNull('password').orWhere('password', ''))
+      .patch(emailProven());
+    return this.systemUserModel.query().findById(user.id);
   }
 
   /**

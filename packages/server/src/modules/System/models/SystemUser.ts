@@ -16,6 +16,8 @@ export class SystemUser extends BaseModel {
   public readonly inviteAcceptedAt!: string;
   /** Evenbooks M8a: session tokens issued before this time are refused. */
   public tokensValidAfter?: Date | null;
+  /** Evenbooks: when the owner last proved that they read this email. */
+  public emailProvenAt?: Date | null;
 
   static get tableName() {
     return 'users';
