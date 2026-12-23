@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -219,7 +218,6 @@ export function InvoicesPage({ initialSegment = null }: { initialSegment?: Invoi
             ) : (
               <DataTable
                 ariaLabel="Invoices"
-                caps={[{ loaded: invoices.data?.length ?? 0, cap: LIST_LIMIT, noun: 'invoices' }]}
                 data={rows}
                 columns={columns}
                 getRowId={(i) => i.id}

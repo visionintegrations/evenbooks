@@ -61,6 +61,21 @@ describe('<BankTransactionsPage /> on sample data', () => {
     expect(screen.getByRole('tab', { name: /Excluded \(2\)/ })).toBeInTheDocument();
   });
 
+  it('does not carry column filters to another tab or bank account', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole('table', { name: /review transactions/ });
+    await within(table).findByText('CHECK 2214');
+    const filter = () => screen.getByLabelText<HTMLInputElement>('Filter Description');
+    await user.type(filter(), 'check');
+    await user.click(screen.getByRole('tab', { name: /Business Credit Card/ }));
+    await waitFor(() => expect(filter().value).toBe(''));
+    await user.type(filter(), 'a');
+    await user.click(screen.getByRole('tab', { name: /Business Checking/ }));
+    await waitFor(() => expect(filter().value).toBe(''));
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+  });
+
   it('accepts a rule suggestion in one click', async () => {
     const user = userEvent.setup();
     renderPage();

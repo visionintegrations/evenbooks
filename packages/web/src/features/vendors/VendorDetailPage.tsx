@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { LIST_LIMIT } from '@/data/types';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -249,7 +250,7 @@ function TransactionList({
   const bills = useQuery(q.bills());
   const expenses = useQuery(q.expenses());
   const payments = useQuery(q.billPayments());
-  const credits = useQuery(vcq.list(vendorId));
+  const credits = useQuery(vcq.list());
   const navigate = useNavigate();
   const rows = useMemo(
     () =>
@@ -337,6 +338,13 @@ function TransactionList({
   return (
     <DataTable
       ariaLabel="Transactions"
+      // Each list is loaded company-wide, then narrowed to this vendor.
+      caps={[
+        { loaded: bills.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bills' },
+        { loaded: expenses.data?.length ?? 0, cap: LIST_LIMIT, noun: 'expenses' },
+        { loaded: payments.data?.length ?? 0, cap: LIST_LIMIT, noun: 'bill payments' },
+        { loaded: credits.data?.length ?? 0, cap: LIST_LIMIT, noun: 'vendor credits' },
+      ]}
       data={rows}
       columns={columns}
       getRowId={(r) => r.key}

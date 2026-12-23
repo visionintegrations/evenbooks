@@ -48,7 +48,8 @@ export function parseBound(kind: 'money' | 'number' | 'duration', input: string)
   if (kind === 'money') return parseMoney(s);
   const clock = kind === 'duration' ? /^(\d*):([0-5]\d)$/.exec(s) : null;
   if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
-  const n = Number(s.replace(/,/g, ''));
+  // In hours a comma is a decimal comma ("1,5"), never a thousands separator.
+  const n = Number(kind === 'duration' ? s.replace(/^(\d*),(\d{1,2})$/, '$1.$2') : s.replace(/,/g, ''));
   if (!Number.isFinite(n)) return null;
   // Hours to minutes, to two places so that 0.1 is exactly 6.
   return kind === 'duration' ? Math.round(n * 6000) / 100 : n;

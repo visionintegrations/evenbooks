@@ -65,6 +65,8 @@ describe('duration bounds', () => {
   it('takes h:mm or decimal hours, as minutes', () => {
     expect(parseBound('duration', '1:30')).toBe(90);
     expect(parseBound('duration', '1.5')).toBe(90);
+    expect(parseBound('duration', '1,5')).toBe(90);
+    expect(parseBound('duration', '1,500')).toBeNull();
     expect(parseBound('duration', ':45')).toBe(45);
     expect(parseBound('duration', '0.1')).toBe(6);
     expect(parseBound('duration', '1:75')).toBeNull();

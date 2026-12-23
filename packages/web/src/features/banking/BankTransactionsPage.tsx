@@ -408,8 +408,9 @@ export function BankTransactionsPage() {
 
       <div className="mt-3">
         <DataTable
-          // Each tab keeps its own sort and filters.
-          key={tab}
+          // Sort and filters belong to one account's tab. The first account is '' so that the table is not
+          // thrown away when the accounts arrive.
+          key={`${accountId === accounts[0]?.id ? '' : accountId}:${tab}`}
           ariaLabel={`${tab} transactions`}
           data={rows}
           columns={columns}
