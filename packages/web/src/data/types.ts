@@ -1776,9 +1776,13 @@ export interface UserAccount {
   verified: boolean;
 }
 
+/** How the reader of an invitation link gets in (`accept_mode` of the engine's check). */
+export type InviteAcceptMode = 'new_account' | 'join' | 'set_password' | 'confirm_email' | 'contact_admin';
+
 export interface InviteCheck {
   email: string;
   organizationName: string;
+  acceptMode: InviteAcceptMode;
 }
 
 export interface AcceptInviteInput {

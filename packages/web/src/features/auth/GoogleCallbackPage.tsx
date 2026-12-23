@@ -5,6 +5,7 @@ import { useNoIndex } from '@/features/portal/public-layout';
 import {
   fetchAccountEmail,
   GENERIC_GOOGLE_ERROR,
+  googleReturnPath,
   NOT_STARTED_ERROR,
   parseGoogleCallback,
   takeGoogleSigninStarted,
@@ -39,7 +40,11 @@ export function GoogleCallbackPage() {
     // Drop the token from the address bar and this history entry first.
     router.history.replace(pathname);
 
-    const toLogin = (code: string) => void navigate({ to: '/login', search: { error: code }, replace: true });
+    // Signing in from an invitation goes back to it.
+    const invite = googleReturnPath();
+    const back = invite ? { redirect: invite } : {};
+    const toLogin = (code: string) =>
+      void navigate({ to: '/login', search: { error: code, ...back }, replace: true });
 
     const startedHere = takeGoogleSigninStarted();
     if (result.kind === 'error') {
@@ -57,6 +62,7 @@ export function GoogleCallbackPage() {
       saveChallenge(result.challenge);
       void navigate({
         to: result.challenge.purpose === 'setup' ? '/login/setup' : '/login/verify',
+        search: back,
         replace: true,
       });
       return;
@@ -73,7 +79,7 @@ export function GoogleCallbackPage() {
           userId: result.userId,
           email,
         });
-        void navigate({ to: '/dashboard', replace: true });
+        void navigate({ to: invite ?? '/dashboard', replace: true });
       })
       .catch(() => toLogin(GENERIC_GOOGLE_ERROR));
   }, [result, router, pathname, navigate]);

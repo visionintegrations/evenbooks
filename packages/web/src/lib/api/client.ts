@@ -1,6 +1,7 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths } from '@bigcapital/sdk-ts/schema';
 import { endSession } from '@/lib/auth/end-session';
+import { markMemberInactive } from '@/lib/auth/member-access';
 import { getSession } from '@/lib/auth/session';
 import { NOTICES } from '@/lib/auth/two-step';
 
@@ -39,6 +40,14 @@ const authMiddleware: Middleware = {
     return request;
   },
   async onResponse({ response, request }) {
+    if (
+      response.status === 403 &&
+      currentTokenOf(request) &&
+      (await errorCode(response)) === 'MEMBER_INACTIVE'
+    ) {
+      const organizationId = request.headers.get('organization-id');
+      if (organizationId) markMemberInactive(organizationId);
+    }
     if (response.status !== 401) return response;
     // Only a 401 for the token in use now ends the session. A request sent with an older token (for example, one
     // still in flight when a password change swapped in a new token) is answered as is.

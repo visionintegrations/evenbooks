@@ -17,7 +17,8 @@ import { Loading } from '@/components/ui/query-state';
 import { useToast } from '@/components/ui/toast';
 import { ApiError, errorMessage } from '@/lib/api/errors';
 import { withAccountEmail } from '@/lib/auth/google';
-import { returnPath } from '@/lib/auth/return-path';
+import { openInvitedCompany } from '@/lib/auth/invited-company';
+import { inviteReturnPath, returnPath } from '@/lib/auth/return-path';
 import { setSession, type Session } from '@/lib/auth/session';
 import {
   challengeExpired,
@@ -77,10 +78,11 @@ function usePendingChallenge(purpose: SigninChallenge['purpose']): SigninChallen
   return usable;
 }
 
-function restart(navigate: ReturnType<typeof useNavigate>, notice: string) {
+function restart(navigate: ReturnType<typeof useNavigate>, notice: string, redirect?: string) {
   clearChallenge();
   setSigninNotice(notice);
-  void navigate({ to: '/login', replace: true });
+  const invite = inviteReturnPath(redirect);
+  void navigate({ to: '/login', search: invite ? { redirect: invite } : {}, replace: true });
 }
 
 export function VerifyPage() {
@@ -109,10 +111,12 @@ export function VerifyPage() {
     setError(null);
     try {
       // A second step begun by Google has no email yet (G37): read it before storing the session.
-      const session = await withAccountEmail(
-        factor === 'passkey'
-          ? await completeSigninWithPasskey(challenge)
-          : await completeSignin(challenge, factor),
+      const session = openInvitedCompany(
+        await withAccountEmail(
+          factor === 'passkey'
+            ? await completeSigninWithPasskey(challenge)
+            : await completeSignin(challenge, factor),
+        ),
       );
       clearChallenge();
       setSession(session);
@@ -120,7 +124,7 @@ export function VerifyPage() {
       void navigate({ to: returnPath(search.redirect, session) });
     } catch (e) {
       if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
-        restart(navigate, NOTICES.expired);
+        restart(navigate, NOTICES.expired, search.redirect);
         return;
       }
       if (factor === 'passkey') {
@@ -287,18 +291,19 @@ export function SetupPage() {
       .then((s) => dispatch({ type: 'started', secret: s.secret, otpauthUrl: s.otpauthUrl }))
       .catch((e) => {
         if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
-          restart(navigate, NOTICES.expired);
+          restart(navigate, NOTICES.expired, search.redirect);
           return;
         }
         dispatch({ type: 'startFailed', error: errorMessage(e) });
       });
-  }, [challenge, navigate]);
+  }, [challenge, navigate, search.redirect]);
 
   useEffect(() => {
     if (state.step !== 'done' || !session) return;
     // Signed in only now, after the codes were saved: the session was held back until then.
     clearChallenge();
-    void withAccountEmail(session).then((full) => {
+    void withAccountEmail(session).then((signedIn) => {
+      const full = openInvitedCompany(signedIn);
       setSession(full);
       void navigate({ to: returnPath(search.redirect, full) });
     });
@@ -326,7 +331,7 @@ export function SetupPage() {
       dispatch({ type: 'confirmed', codes: result.recoveryCodes });
     } catch (e) {
       if (e instanceof ApiError && e.codes.some((c) => RESTART_CODES.includes(c))) {
-        restart(navigate, NOTICES.expired);
+        restart(navigate, NOTICES.expired, search.redirect);
         return;
       }
       dispatch({ type: 'confirmFailed', error: errorMessage(e) });

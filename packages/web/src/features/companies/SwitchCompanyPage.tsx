@@ -39,7 +39,9 @@ export function SwitchCompanyPage() {
                     <span className="block text-xs text-subtle">Home currency {c.baseCurrency}</span>
                   ) : null}
                 </span>
-                {isOpen ? (
+                {c.accessDeactivated ? (
+                  <span className="text-sm text-muted">Not available</span>
+                ) : isOpen ? (
                   <span className="flex items-center gap-1 text-sm text-muted">
                     <Check className="size-4 text-primary" /> Open now
                   </span>

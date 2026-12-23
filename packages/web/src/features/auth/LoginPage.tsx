@@ -11,6 +11,7 @@ import { Input, Label } from '@/components/ui/input';
 import { authMeta } from '@/data/engine/onboarding';
 import { ApiError } from '@/lib/api/errors';
 import { signInWithPasskey } from '@/lib/auth/passkey-api';
+import { openInvitedCompany } from '@/lib/auth/invited-company';
 import { returnPath } from '@/lib/auth/return-path';
 import { DEMO_SESSION, setSession, startSampleData, type Session } from '@/lib/auth/session';
 import { signin, SigninError } from '@/lib/auth/signin';
@@ -80,8 +81,9 @@ export function LoginPage() {
         });
         return;
       }
-      setSession(outcome.session);
-      goNext(outcome.session);
+      const session = openInvitedCompany(outcome.session);
+      setSession(session);
+      goNext(session);
     } catch (e) {
       setServerError(e instanceof SigninError ? e.message : 'Could not reach the server.');
     }
@@ -92,7 +94,7 @@ export function LoginPage() {
     setPasskeyBusy(true);
     try {
       // The passkey counts as both steps (it needs a PIN or biometric), so this always ends in a session.
-      const session = await signInWithPasskey();
+      const session = openInvitedCompany(await signInWithPasskey());
       setSession(session);
       goNext(session);
     } catch (e) {
@@ -194,7 +196,7 @@ export function LoginPage() {
               {passkeyBusy ? 'Waiting for your passkey…' : 'Sign in with a passkey'}
             </Button>
           ) : null}
-          <GoogleSigninButton className="mb-3" />
+          <GoogleSigninButton className="mb-3" returnTo={search.redirect} />
           <Button
             variant="secondary"
             size="lg"
