@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -72,6 +72,17 @@ describe('<SalesTaxOverviewPage /> on sample data', () => {
     );
     expect(screen.getByTestId('sales-tax-owed').textContent).toMatch(/^\$[\d,]+\.\d{2}$/);
     expect(screen.getByRole('button', { name: 'Add agency' })).toBeInTheDocument();
+  });
+
+  it('totals only the agencies the column filters match, and says so', async () => {
+    renderOverview();
+    await screen.findByRole('table', { name: 'Tax agencies' });
+    await screen.findByLabelText('Filter Agency');
+    const total = () => screen.getByTestId('sales-tax-owed').textContent;
+    await waitFor(() => expect(total()).not.toBe('$0.00'));
+    fireEvent.change(screen.getByLabelText('Filter Agency'), { target: { value: 'no such agency' } });
+    await waitFor(() => expect(total()).toBe('$0.00'));
+    expect(screen.getByText('Total owed (matching agencies)')).toBeInTheDocument();
   });
 
   it('hides actions the role does not allow', async () => {

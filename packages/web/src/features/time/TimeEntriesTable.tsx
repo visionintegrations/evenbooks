@@ -33,11 +33,16 @@ export function TimeEntriesTable({
   lookups,
   emptyMessage,
   showLaborCost = false,
+  columnFilters,
+  onFilteredIds,
 }: {
   entries: TimeActivity[];
   lookups: TimeLookups;
   emptyMessage: string;
   showLaborCost?: boolean;
+  /** Off when `entries` is only part of the range. */
+  columnFilters?: boolean;
+  onFilteredIds?: (ids: string[] | null) => void;
 }) {
   const navigate = useNavigate();
   const columns = useMemo<ColumnDef<TimeActivity, unknown>[]>(
@@ -61,14 +66,20 @@ export function TimeEntriesTable({
         id: 'duration',
         header: 'Duration',
         accessorFn: (t) => t.minutes,
-        meta: { align: 'right', width: '90px' },
+        meta: {
+          filter: 'number',
+          filterLabel: 'Duration in hours',
+          filterValue: (t) => t.minutes / 60,
+          align: 'right',
+          width: '90px',
+        },
         cell: ({ row: { original: t } }) => <span className="num">{formatDuration(t.minutes)}</span>,
       },
       {
         id: 'amount',
         header: 'Billable amount',
         accessorFn: (t) => t.billableAmount,
-        meta: { align: 'right', width: '130px' },
+        meta: { filterValue: (t) => (t.billable ? t.billableAmount : null), align: 'right', width: '130px' },
         cell: ({ row: { original: t } }) =>
           t.billable ? (
             <Money>{formatMoney(t.billableAmount)}</Money>
@@ -82,7 +93,11 @@ export function TimeEntriesTable({
               id: 'labor',
               header: 'Labor cost',
               accessorFn: (t: TimeActivity) => t.laborCost ?? 0,
-              meta: { align: 'right' as const, width: '110px' },
+              meta: {
+                filterValue: (t: TimeActivity) => t.laborCost ?? null,
+                align: 'right' as const,
+                width: '110px',
+              },
               cell: ({ row: { original: t } }: { row: { original: TimeActivity } }) => (
                 <Money>{formatMoney(t.laborCost ?? 0)}</Money>
               ),
@@ -93,7 +108,7 @@ export function TimeEntriesTable({
         id: 'status',
         header: 'Status',
         accessorFn: (t) => TIME_STATUS_LABEL[t.status],
-        meta: { width: '150px' },
+        meta: { filter: 'choice', width: '150px' },
         cell: ({ row: { original: t } }) => (
           <span className="inline-flex items-center gap-1">
             <Badge
@@ -125,6 +140,8 @@ export function TimeEntriesTable({
       getRowId={(t) => t.id}
       onRowClick={(t) => void navigate({ to: '/time/$id', params: { id: t.id } })}
       emptyMessage={emptyMessage}
+      columnFilters={columnFilters}
+      onFilteredIds={onFilteredIds}
     />
   );
 }

@@ -114,7 +114,7 @@ export function ExpensesPage() {
         accessorFn: (r) => r.date,
         cell: ({ row: { original: r } }) => <span className="num">{formatDate(r.date)}</span>,
       },
-      { id: 'type', header: 'Type', accessorFn: (r) => r.type },
+      { id: 'type', meta: { filter: 'choice' }, header: 'Type', accessorFn: (r) => r.type },
       { id: 'no', header: 'No.', accessorFn: (r) => r.no },
       { id: 'payee', header: 'Payee', accessorFn: (r) => r.contactName },
       { id: 'category', header: 'Category', accessorFn: (r) => r.category },
@@ -148,6 +148,7 @@ export function ExpensesPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (r) => r.status.label,
         cell: ({ row: { original: r } }) => <Badge tone={r.status.tone}>{r.status.label}</Badge>,

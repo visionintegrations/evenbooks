@@ -42,8 +42,9 @@ export function PurchaseOrdersPage() {
       { id: 'vendor', header: 'Vendor', accessorFn: (po) => po.vendorName },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
-        accessorFn: (po) => po.status,
+        accessorFn: (po) => (po.status === 'open' ? 'Open' : 'Closed'),
         cell: ({ row: { original: po } }) => <PoStatusBadge status={po.status} />,
       },
       {

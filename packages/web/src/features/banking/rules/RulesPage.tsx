@@ -64,20 +64,20 @@ export function RulesPage() {
       {
         id: 'conditions',
         header: 'Conditions',
-        enableSorting: false,
+        accessorFn: (r) => conditionsSummary(r),
         cell: ({ row: { original: r } }) => <span className="text-muted">{conditionsSummary(r)}</span>,
       },
       {
         id: 'settings',
         header: 'Settings',
-        enableSorting: false,
+        accessorFn: (r) => settingsSummary(r, name),
         cell: ({ row: { original: r } }) => settingsSummary(r, name),
       },
       {
         id: 'autoAdd',
         header: 'Auto-add',
         accessorFn: (r) => (r.autoAdd ? 'Yes' : 'No'),
-        meta: { width: '96px' },
+        meta: { filter: 'choice', width: '96px' },
         cell: ({ row: { original: r } }) =>
           r.autoAdd ? <Badge tone="positive">Yes</Badge> : <span className="text-muted">No</span>,
       },

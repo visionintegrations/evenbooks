@@ -10,11 +10,13 @@ import {
 import {
   flexRender,
   getCoreRowModel,
+  getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
   type ExpandedState,
+  type Header,
   type Row,
   type RowSelectionState,
   type SortingState,
@@ -23,12 +25,26 @@ import {
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { Checkbox } from './checkbox';
 import { cn } from '@/lib/cn';
+import {
+  inferFilterKind,
+  isFilterActive,
+  matchesFilter,
+  parseBound,
+  type ColumnFilter,
+  type FilterKind,
+} from '@/lib/column-filters';
 
 declare module '@tanstack/react-table' {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   interface ColumnMeta<TData, TValue> {
     align?: 'left' | 'right' | 'center';
     width?: string;
+    /** The column's filter control. Left out, it is chosen from the data (`inferFilterKind`). */
+    filter?: FilterKind | false;
+    /** What the filter matches, when it differs from the sort value (e.g. null for a blank cell). */
+    filterValue?: (row: TData) => unknown;
+    /** Names the filter when `header` is not a string. */
+    filterLabel?: string;
   }
 }
 
@@ -56,6 +72,16 @@ export interface DataTableProps<T> {
   serverPage?: { page: number; pageSize: number; total: number; onPage: (page: number) => void };
   /** Called with the ids of the rows on the visible page whenever they change (sort, page, data). */
   onPageRowIds?: (ids: string[]) => void;
+  /**
+   * Filter controls under the headers. On by default; turn off when `data` is only part of the list. Never
+   * shown with `serverPage`, where filtering one page would give wrong results.
+   */
+  columnFilters?: boolean;
+  /**
+   * Called with the ids of the rows that match the column filters (all pages), or null when none is set, so
+   * that a page can total what is shown. Pass a stable function.
+   */
+  onFilteredIds?: (ids: string[] | null) => void;
 }
 
 /**
@@ -80,12 +106,29 @@ export function DataTable<T>({
   ariaLabel,
   serverPage,
   onPageRowIds,
+  columnFilters = true,
+  onFilteredIds,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [localSelection, setLocalSelection] = useState<RowSelectionState>({});
   const [localExpanded, setLocalExpanded] = useState<ExpandedState>({});
   const selection = rowSelection ?? localSelection;
   const exp = expanded ?? localExpanded;
+  const filterable = columnFilters && !serverPage;
+  const [filters, setFilters] = useState<Record<string, ColumnFilter>>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [unselected, setUnselected] = useState(0);
+  // A hidden column's filter would hide rows with no control in sight, so it does not apply.
+  const activeFilters = filterable
+    ? Object.entries(filters)
+        .filter(([id, f]) => columnVisibility?.[id] !== false && isFilterActive(f))
+        .map(([id, value]) => ({ id, value }))
+    : [];
+  const filtering = activeFilters.length > 0;
+  const setSelection = (next: RowSelectionState) => {
+    if (onRowSelectionChange) onRowSelectionChange(next);
+    else setLocalSelection(next);
+  };
 
   const selectColumn: ColumnDef<T, unknown> = {
     id: '__select',
@@ -118,12 +161,23 @@ export function DataTable<T>({
     data,
     columns: selectable ? [selectColumn, ...columns] : columns,
     getRowId,
-    state: { sorting, rowSelection: selection, columnVisibility, expanded: exp },
+    state: {
+      sorting,
+      rowSelection: selection,
+      columnVisibility,
+      expanded: exp,
+      columnFilters: activeFilters,
+    },
+    defaultColumn: {
+      filterFn: (row: Row<T>, id: string, filter: ColumnFilter): boolean => {
+        const get: ((row: T) => unknown) | undefined = table.getColumn(id)?.columnDef.meta?.filterValue;
+        return matchesFilter(filter, get ? get(row.original) : row.getValue(id));
+      },
+    },
     onSortingChange: setSorting,
     onRowSelectionChange: (updater) => {
-      const next = typeof updater === 'function' ? updater(selection) : updater;
-      if (onRowSelectionChange) onRowSelectionChange(next);
-      else setLocalSelection(next);
+      setUnselected(0);
+      setSelection(typeof updater === 'function' ? updater(selection) : updater);
     },
     onExpandedChange: (updater) => {
       const next = typeof updater === 'function' ? updater(exp) : updater;
@@ -134,6 +188,7 @@ export function DataTable<T>({
     enableRowSelection: Boolean(selectable),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     initialState: {
       pagination: { pageSize: serverPage ? Math.max(data.length, 1) : pageSize, pageIndex: 0 },
@@ -144,7 +199,8 @@ export function DataTable<T>({
   const { pageIndex } = table.getState().pagination;
   const size = serverPage?.pageSize ?? pageSize;
   const index = serverPage ? serverPage.page - 1 : pageIndex;
-  const total = serverPage?.total ?? data.length;
+  const matching = table.getFilteredRowModel().rows;
+  const total = serverPage?.total ?? matching.length;
   const from = total === 0 ? 0 : index * size + 1;
   const to = Math.min(total, (index + 1) * size);
   const lastIndex = Math.max(0, Math.ceil(total / size) - 1);
@@ -170,6 +226,117 @@ export function DataTable<T>({
   useEffect(() => {
     onPageRowIds?.(JSON.parse(pageIds) as string[]);
   }, [pageIds, onPageRowIds]);
+  // Bulk actions act on the selection, so a row the filters (or the page's own search) hide leaves it.
+  const shownIds = new Set(matching.map((r) => r.id));
+  const hidden =
+    selectable && !serverPage
+      ? JSON.stringify(Object.keys(selection).filter((id) => selection[id] && !shownIds.has(id)))
+      : '[]';
+  useEffect(() => {
+    const ids = JSON.parse(hidden) as string[];
+    if (!ids.length) return;
+    setUnselected(ids.length);
+    setSelection(Object.fromEntries(Object.entries(selection).filter(([id]) => !ids.includes(id))));
+    // Only when the set of hidden selected rows changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hidden]);
+  // A string key, as for the page ids below.
+  const matchIds = JSON.stringify(filtering ? matching.map((r) => r.id) : null);
+  useEffect(() => {
+    onFilteredIds?.(JSON.parse(matchIds) as string[] | null);
+  }, [matchIds, onFilteredIds]);
+  const clearFilters = () => {
+    setFilters({});
+    setUnselected(0);
+  };
+
+  const filterControl = (header: Header<T, unknown>) => {
+    const column = header.column;
+    const { meta, header: title, enableColumnFilter } = column.columnDef;
+    // Action and checkbox columns have no value to filter on.
+    if (!column.accessorFn || enableColumnFilter === false) return null;
+    const current = filters[column.id];
+    const values = table
+      .getCoreRowModel()
+      .rows.map((r) => (meta?.filterValue ? meta.filterValue(r.original) : r.getValue(column.id)));
+    // A filter in use keeps its control, whatever the rows the page passes now look like.
+    const kind = current?.kind ?? inferFilterKind(values, meta?.filter, meta?.align);
+    if (!kind) return null;
+    const label = `Filter ${meta?.filterLabel ?? (typeof title === 'string' ? title : column.id)}`;
+    const set = (next: ColumnFilter) => {
+      setFilters((all) => ({ ...all, [column.id]: next }));
+      table.setPageIndex(0);
+    };
+    const box =
+      'h-7 w-full min-w-[5.5rem] rounded-sm border border-border-strong bg-surface px-1.5 text-xs font-normal text-fg outline-none focus:border-primary';
+
+    if (kind === 'choice') {
+      const value = current && 'value' in current ? current.value : '';
+      const options = [...new Set([...values.map((v) => String(v ?? '')), value])].filter(Boolean).sort();
+      return (
+        <select
+          aria-label={label}
+          className={box}
+          value={value}
+          onChange={(e) => set({ kind, value: e.target.value })}
+        >
+          <option value="">All</option>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      );
+    }
+    if (kind === 'text') {
+      return (
+        <input
+          type="text"
+          aria-label={label}
+          placeholder="Contains"
+          className={box}
+          value={current && 'value' in current ? current.value : ''}
+          onChange={(e) => set({ kind, value: e.target.value })}
+        />
+      );
+    }
+    const range = current && 'from' in current ? current : { kind, from: '', to: '' };
+    return (
+      <div className="flex flex-col gap-1">
+        {(['from', 'to'] as const).map((end) => {
+          const invalid =
+            kind !== 'date' && range[end].trim() !== '' && parseBound(kind, range[end]) === null;
+          return (
+            <input
+              key={end}
+              type={kind === 'date' ? 'date' : 'text'}
+              inputMode={kind === 'date' ? undefined : 'decimal'}
+              aria-label={`${label} ${end}`}
+              aria-invalid={invalid || undefined}
+              placeholder={end === 'from' ? 'From' : 'To'}
+              className={cn(
+                box,
+                meta?.align === 'right' && 'text-right',
+                invalid && 'border-danger',
+                kind === 'date' && 'min-w-[8.25rem]',
+              )}
+              value={range[end]}
+              onChange={(e) => set({ ...range, kind, [end]: e.target.value })}
+            />
+          );
+        })}
+      </div>
+    );
+  };
+  const controls = filterable
+    ? (table
+        .getHeaderGroups()
+        .at(-1)
+        ?.headers.map((h) => [h.id, filterControl(h)] as const) ?? [])
+    : [];
+  const hasControls = controls.some(([, control]) => control !== null);
+
   // On a phone the table is wider than the screen and scrolls sideways. The inline editor must not scroll with it:
   // it is pinned to the left edge at the width of the visible box (--dt-view), so every label and field shows.
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -189,6 +356,46 @@ export function DataTable<T>({
 
   return (
     <div>
+      {hasControls || filtering || unselected ? (
+        <div
+          className={cn(
+            'mb-2 flex flex-wrap items-center gap-3 text-[13px] print:mb-1',
+            !filtering && !unselected && 'md:hidden print:hidden',
+          )}
+        >
+          {hasControls ? (
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              className="rounded-sm border border-border-strong px-2 py-1 md:hidden print:hidden"
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              Filters
+            </button>
+          ) : null}
+          {filtering ? (
+            <>
+              <span role="status" className="num text-muted">
+                {matching.length} of {data.length} rows match
+              </span>
+              <button
+                type="button"
+                className="text-primary hover:underline print:hidden"
+                onClick={clearFilters}
+              >
+                Clear filters
+              </button>
+            </>
+          ) : null}
+          {unselected ? (
+            <span role="status" className="text-muted print:hidden">
+              {unselected === 1
+                ? '1 selected row is no longer shown and was unselected.'
+                : `${unselected} selected rows are no longer shown and were unselected.`}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <div ref={scrollRef} className="relative overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse text-sm" aria-label={ariaLabel}>
           <thead>
@@ -239,12 +446,26 @@ export function DataTable<T>({
                 })}
               </tr>
             ))}
+            {hasControls ? (
+              <tr
+                className={cn(
+                  'border-b border-border bg-surface-2 align-top print:hidden',
+                  !filtersOpen && 'max-md:hidden',
+                )}
+              >
+                {controls.map(([id, control]) => (
+                  <td key={id} className="px-2 py-1">
+                    {control}
+                  </td>
+                ))}
+              </tr>
+            ) : null}
           </thead>
           <tbody>
             {table.getRowModel().rows.length === 0 ? (
               <tr>
                 <td colSpan={visibleCount} className="px-3 py-10 text-center text-muted">
-                  {emptyMessage}
+                  {filtering && data.length ? 'No rows match the column filters.' : emptyMessage}
                 </td>
               </tr>
             ) : (

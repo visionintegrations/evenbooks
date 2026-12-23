@@ -85,8 +85,14 @@ export function BillsPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
-        accessorFn: (b) => billStatus(b, today).label,
+        accessorFn: (b) => {
+          const approval = b.open ? null : approvals.get(b.id);
+          if (approval === 'pending') return 'Pending approval';
+          if (approval === 'rejected') return 'Rejected';
+          return billStatus(b, today).label;
+        },
         cell: ({ row: { original: b } }) => {
           const approval = b.open ? null : approvals.get(b.id);
           if (approval === 'pending' || approval === 'rejected') return <ApprovalChip status={approval} />;

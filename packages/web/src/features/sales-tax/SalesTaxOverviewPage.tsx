@@ -58,6 +58,7 @@ export function SalesTaxOverviewPage() {
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [showInactive, setShowInactive] = useState(false);
+  const [matching, setMatching] = useState<string[] | null>(null);
   const today = todayIso();
 
   const list = useMemo(
@@ -79,7 +80,9 @@ export function SalesTaxOverviewPage() {
     };
   });
   // Every period's owed amount from the engine (filed-but-unpaid included), summed in integer cents.
-  const owed = totalOwed(rows.map((r) => r.periods));
+  // With column filters set, the total covers the agencies they match.
+  const counted = matching ? rows.filter((r) => matching.includes(r.agency.id)) : rows;
+  const owed = totalOwed(counted.map((r) => r.periods));
 
   const viewReturn = (r: Row) =>
     void navigate({
@@ -129,14 +132,17 @@ export function SalesTaxOverviewPage() {
       id: 'owed',
       header: 'Amount owed',
       accessorFn: (r) => r.period?.owed ?? 0,
-      meta: { align: 'right', width: '140px' },
+      meta: { filterValue: (r) => r.period?.owed ?? null, align: 'right', width: '140px' },
       cell: ({ row: { original: r } }) => <Money>{r.period ? money(r.period.owed) : '—'}</Money>,
     },
     {
       id: 'due',
       header: 'Due (estimate)',
       accessorFn: (r) => (r.period ? estimatedDueDate(r.period.periodEnd) : ''),
-      meta: { width: '130px' },
+      meta: {
+        filterValue: (r) => (r.period && !r.period.filed ? estimatedDueDate(r.period.periodEnd) : null),
+        width: '130px',
+      },
       cell: ({ row: { original: r } }) => (
         <span className="num">
           {r.period && !r.period.filed ? formatDate(estimatedDueDate(r.period.periodEnd)) : '—'}
@@ -147,7 +153,7 @@ export function SalesTaxOverviewPage() {
       id: 'status',
       header: 'Status',
       accessorFn: (r) => (r.status ? STATUS_LABEL[r.status] : ''),
-      meta: { width: '110px' },
+      meta: { filter: 'choice', width: '110px' },
       cell: ({ row: { original: r } }) =>
         r.status ? <Badge tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Badge> : null,
     },
@@ -247,7 +253,9 @@ export function SalesTaxOverviewPage() {
         <>
           <div className="mt-4 flex flex-wrap items-center gap-4">
             <div className="rounded-md border border-border bg-surface px-4 py-2">
-              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Total owed</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+                Total owed{matching ? ' (matching agencies)' : ''}
+              </p>
               <p className="num text-xl font-semibold" data-testid="sales-tax-owed">
                 {money(owed)}
               </p>
@@ -272,6 +280,7 @@ export function SalesTaxOverviewPage() {
               data={rows}
               columns={columns}
               getRowId={(r) => r.agency.id}
+              onFilteredIds={setMatching}
               onRowClick={viewReturn}
               emptyMessage="No agencies match this view."
             />

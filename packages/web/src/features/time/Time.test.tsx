@@ -281,6 +281,7 @@ describe('time entries list', () => {
         /^Showing \d+ of [\d,]+ entries/,
       );
       expect(screen.queryByText(/unbilled$/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Filter Status')).not.toBeInTheDocument();
     } finally {
       mockSource.timeActivities = original;
     }
@@ -289,9 +290,26 @@ describe('time entries list', () => {
   it('lists entries with status and totals, filtered by status', async () => {
     renderRoute(TimeEntriesPage, { routePath: '/time' });
     const table = await screen.findByRole('table', { name: 'Time entries' });
-    await waitFor(() => expect(within(table).getAllByText('Unbilled').length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(within(table).getAllByText('Unbilled', { ignore: 'option' }).length).toBeGreaterThan(0),
+    );
     await userEvent.selectOptions(screen.getByLabelText('Status'), 'billed');
-    await waitFor(() => expect(within(table).queryAllByText('Unbilled')).toHaveLength(0));
-    expect(within(table).getByText('Billed')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(table).queryAllByText('Unbilled', { ignore: 'option' })).toHaveLength(0),
+    );
+    expect(within(table).getByText('Billed', { ignore: 'option' })).toBeInTheDocument();
+  });
+
+  it('totals only the entries the column filters match', async () => {
+    renderRoute(TimeEntriesPage, { routePath: '/time' });
+    await screen.findByRole('table', { name: 'Time entries' });
+    const totals = () => screen.getByText(/unbilled$/).textContent;
+    await waitFor(() => expect(totals()).not.toMatch(/^0:00/));
+    const all = totals();
+    fireEvent.change(screen.getByLabelText('Filter Status'), { target: { value: 'Billed' } });
+    await waitFor(() => expect(totals()).toContain('$0.00 unbilled'));
+    expect(totals()).not.toBe(all);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await waitFor(() => expect(totals()).toBe(all));
   });
 });

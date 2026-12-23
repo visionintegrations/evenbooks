@@ -151,7 +151,7 @@ export function BankTransactionsPage() {
         id: 'spent',
         header: 'Spent',
         accessorFn: (f) => (f.amount < 0 ? -f.amount : 0),
-        meta: { align: 'right', width: '120px' },
+        meta: { filterValue: (f) => (f.amount < 0 ? -f.amount : null), align: 'right', width: '120px' },
         cell: ({ row: { original: f } }) =>
           f.amount < 0 ? <Money>{formatMoney(-f.amount, { symbol: true })}</Money> : null,
       },
@@ -159,7 +159,7 @@ export function BankTransactionsPage() {
         id: 'received',
         header: 'Received',
         accessorFn: (f) => (f.amount > 0 ? f.amount : 0),
-        meta: { align: 'right', width: '120px' },
+        meta: { filterValue: (f) => (f.amount > 0 ? f.amount : null), align: 'right', width: '120px' },
         cell: ({ row: { original: f } }) =>
           f.amount > 0 ? <Money>{formatMoney(f.amount, { symbol: true })}</Money> : null,
       },
@@ -170,7 +170,7 @@ export function BankTransactionsPage() {
         {
           id: 'category',
           header: 'Category or match',
-          enableSorting: false,
+          accessorFn: (f) => suggestionText(f),
           cell: ({ row: { original: f } }) => <SuggestionCell txn={f} />,
         },
         ...money,
@@ -506,6 +506,14 @@ function resultLabel(f: FeedLine): string {
   const names = r.lines.map((l) => l.accountName).filter(Boolean);
   if (r.lines.length > 1) return `${kind} · Split (${r.lines.length})`;
   return names.length ? `${kind} · ${names[0]}` : kind;
+}
+
+/** What the "Category or match" cell reads, for sorting and filtering. */
+function suggestionText({ suggestion: s }: FeedLine): string {
+  if (!s) return 'Uncategorized';
+  if (s.action === 'exclude') return 'Exclude';
+  if (s.action === 'transfer') return `Transfer · ${s.accountName ?? 'account'}`;
+  return s.split ? 'Split' : (s.accountName ?? 'Uncategorized');
 }
 
 function SuggestionCell({ txn }: { txn: FeedLine }) {

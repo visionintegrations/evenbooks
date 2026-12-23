@@ -17,6 +17,14 @@ import { formatDuration, projectAbilities } from './time-logic';
 import { PartialListNotice, TimeEntriesTable } from './TimeEntriesTable';
 import { parseWorker, useTimeLookups, workerOptions } from './use-time-lookups';
 
+/** Totals of the entries shown. */
+export function timeTotals(rows: TimeActivity[]) {
+  return {
+    minutes: rows.reduce((s, t) => s + t.minutes, 0),
+    unbilled: rows.filter((t) => t.status === 'unbilled').reduce((s, t) => s + t.billableAmount, 0),
+  };
+}
+
 /** Entries for the name and status filters, with their totals. */
 export function filterTime(entries: TimeActivity[], worker: string, status: TimeStatus | 'all') {
   const w = parseWorker(worker);
@@ -25,11 +33,7 @@ export function filterTime(entries: TimeActivity[], worker: string, status: Time
       (!w || (t.workerType === w.workerType && t.workerId === w.workerId)) &&
       (status === 'all' || t.status === status),
   );
-  return {
-    rows,
-    minutes: rows.reduce((s, t) => s + t.minutes, 0),
-    unbilled: rows.filter((t) => t.status === 'unbilled').reduce((s, t) => s + t.billableAmount, 0),
-  };
+  return { rows, ...timeTotals(rows) };
 }
 
 export function TimeEntriesPage() {
@@ -47,6 +51,13 @@ export function TimeEntriesPage() {
   );
   const shown = entries.data?.rows.length ?? 0;
   const partial = entries.data ? shown < entries.data.total : false;
+  // The totals follow the table's column filters.
+  const [matching, setMatching] = useState<string[] | null>(null);
+  const totals = useMemo(() => {
+    if (!matching) return view;
+    const ids = new Set(matching);
+    return timeTotals(view.rows.filter((t) => ids.has(t.id)));
+  }, [view, matching]);
 
   return (
     <div className="mx-auto max-w-[1280px] px-6 py-5">
@@ -104,8 +115,8 @@ export function TimeEntriesPage() {
         </div>
         {partial ? null : (
           <p className="ml-auto text-sm text-muted" aria-live="polite">
-            <span className="num font-medium text-fg">{formatDuration(view.minutes)}</span> hours ·{' '}
-            <span className="num font-medium text-fg">{formatMoney(view.unbilled, { symbol: true })}</span>{' '}
+            <span className="num font-medium text-fg">{formatDuration(totals.minutes)}</span> hours ·{' '}
+            <span className="num font-medium text-fg">{formatMoney(totals.unbilled, { symbol: true })}</span>{' '}
             unbilled
           </p>
         )}
@@ -119,6 +130,8 @@ export function TimeEntriesPage() {
         ) : (
           <TimeEntriesTable
             entries={view.rows}
+            columnFilters={!partial}
+            onFilteredIds={setMatching}
             lookups={lookups}
             showLaborCost={can.viewCosts}
             emptyMessage={

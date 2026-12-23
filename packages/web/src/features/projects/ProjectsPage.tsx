@@ -63,7 +63,7 @@ export function ProjectsPage() {
       id,
       header,
       accessorFn: (p) => p.figures?.[id] ?? 0,
-      meta: { align: 'right', width: '130px' },
+      meta: { filterValue: (p) => p.figures?.[id] ?? null, align: 'right', width: '130px' },
       cell: ({ row: { original: p } }) =>
         p.figures ? (
           <Money className={cn(id === 'profit' && p.figures.profit < 0 && 'text-danger')}>
@@ -83,6 +83,7 @@ export function ProjectsPage() {
       { id: 'customer', header: 'Customer', accessorFn: (p) => p.customerName },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (p) => PROJECT_STATUS_LABEL[p.status],
         cell: ({ row: { original: p } }) => (

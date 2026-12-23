@@ -304,6 +304,7 @@ function ProjectTime({ projectId, can }: { projectId: string; can: ProjectAbilit
       <PartialListNotice shown={entries.data.rows.length} total={entries.data.total} />
       <TimeEntriesTable
         entries={entries.data.rows}
+        columnFilters={entries.data.rows.length >= entries.data.total}
         lookups={lookups}
         showLaborCost={can.viewCosts}
         emptyMessage="No time logged on this project yet. Choose Add time to record hours."

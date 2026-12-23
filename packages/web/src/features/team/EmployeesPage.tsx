@@ -115,7 +115,7 @@ export function EmployeesPage() {
               id: 'billRate',
               header: 'Bill rate (/hr)',
               accessorFn: (e) => e.defaultBillRate ?? 0,
-              meta: { align: 'right', width: '140px' },
+              meta: { filterValue: (e) => e.defaultBillRate ?? null, align: 'right', width: '140px' },
               cell: ({ row: { original: e } }) =>
                 e.defaultBillRate === null || e.defaultBillRate === undefined ? (
                   <span className="text-subtle">–</span>

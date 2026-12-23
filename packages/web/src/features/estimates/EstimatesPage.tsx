@@ -73,6 +73,7 @@ export function EstimatesPage() {
       },
       {
         id: 'status',
+        meta: { filter: 'choice' },
         header: 'Status',
         accessorFn: (e) => estimateStatus(e, today).label,
         cell: ({ row: { original: e } }) => {
