@@ -60,11 +60,11 @@ describe('<ImportHubPage />', () => {
   });
 
   it('disables steps the role cannot use and says why', async () => {
-    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role('Customer:View'));
+    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role('Customer:View', 'Customer:Create'));
     renderHub();
     await screen.findByRole('link', { name: 'Start Customers' });
     expect(screen.getByRole('button', { name: 'Start Chart of accounts' })).toBeDisabled();
-    expect(screen.getByText("Your role can't view accounts.")).toBeInTheDocument();
+    expect(screen.getByText("Your role can't add accounts, so you can't import them.")).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open Opening balances' })).toBeDisabled();
     expect(screen.getByText("Your role can't add journal entries.")).toBeInTheDocument();
   });
@@ -175,12 +175,12 @@ describe('<ImportWizardPage /> on sample data', () => {
     expect(screen.getByRole('listitem', { current: 'step' })).toHaveTextContent('Upload');
   });
 
-  it('lets a view-only role check a file but not import it', async () => {
-    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role('Vendor:View'));
+  it('lets a role without Edit check a file but not import it', async () => {
+    vi.spyOn(mockSource, 'abilities').mockResolvedValue(role('Vendor:View', 'Vendor:Create'));
     const user = userEvent.setup();
     renderWizard('vendors');
     await uploadAndCheck(user, 'Vendors file');
-    expect(await screen.findByText(/can't add vendors, so you can check this file/)).toBeInTheDocument();
+    expect(await screen.findByText(/can't edit vendors, so you can check this file/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Import \d/ })).not.toBeInTheDocument();
   });
 

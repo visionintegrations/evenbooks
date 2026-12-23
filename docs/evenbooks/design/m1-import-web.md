@@ -115,15 +115,15 @@ failed, rows: { row, key, id, action, error? }[] }`. Multipart fields: `file`, `
 
 | Resource              | Check (dry run)                                                     | Import (commit)                                                   |
 | --------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| accounts              | `Account` View                                                      | `Account` Create + Edit                                           |
-| customers             | `Customer` View                                                     | `Customer` Create + Edit                                          |
-| vendors               | `Vendor` View                                                       | `Vendor` Create + Edit                                            |
-| items                 | `Item` View                                                         | `Item` Create + Edit                                              |
-| invoices              | `SaleInvoice` View                                                  | `SaleInvoice` Create + Edit **and** `ManualJournal` Create + Edit |
-| bills                 | `Bill` View                                                         | `Bill` Create + Edit **and** `ManualJournal` Create + Edit        |
+| accounts              | `Account` View + Create                                             | `Account` Create + Edit                                           |
+| customers             | `Customer` View + Create                                            | `Customer` Create + Edit                                          |
+| vendors               | `Vendor` View + Create                                              | `Vendor` Create + Edit                                            |
+| items                 | `Item` View + Create                                                | `Item` Create + Edit                                              |
+| invoices              | `SaleInvoice` View + Create                                         | `SaleInvoice` Create + Edit **and** `ManualJournal` Create + Edit |
+| bills                 | `Bill` View + Create                                                | `Bill` Create + Edit **and** `ManualJournal` Create + Edit        |
 | opening balances card | `ManualJournal` Create + Edit (link only; Core's page gates itself) |
 
-No View → card disabled. View without commit rights → user can check a file; Import button hidden with a reason.
+No View + Create → card disabled. Without commit rights → user can check a file; Import button hidden with a reason.
 While the role loads every check is false (no flash); an unreadable role allows all (engine decides). A `403` from
 the engine shows "Your role doesn't allow this import."
 
@@ -236,7 +236,7 @@ http://localhost:8088`, server Jest for both follow-ups, web `typecheck`, `lint`
 2. Each resource runs upload → check → import → summary against the live engine; preview shows per-row action,
    errors and warnings, filterable; import is blocked on errors unless "skip rows with errors" is chosen.
 3. Re-importing the same file creates no duplicates (summary shows 0 created).
-4. Permission gates match the table; a View-only role can check but not import; ManualJournal is required for
+4. Permission gates match the table; a View-only role can neither check nor import; ManualJournal is required for
    invoices/bills.
 5. Every engine error code above maps to our own message; no QuickBooks sentence, label or help text is copied.
 6. Only the agreed shared-file edits appear in the diff (`ObPath` block, `router.tsx` block, one GearMenu line).
